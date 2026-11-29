@@ -94,6 +94,37 @@ def plan_excel_images(result, document_id: str, version_no: int, parse_job_id: s
     return plan
 
 
+def add_flow_images(plan: ExcelImagePlan, images: list[dict[str, Any]], document_id: str, version_no: int,
+                    parse_job_id: str) -> dict[str, str]:
+    """2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED, R3-4·R4-3): 구역별 PNG를 사진 자원 행으로 더한다.
+
+    resource_id ``{document_id}-v{version}-f{순번}``(엑셀 사진 ``-i``와 겹치지 않음), 역할 ``flowchart``(라벨 "흐름도").
+    배치 연결(``plan.items``)에는 넣지 않는다 — 흐름 청크의 ``meta.flow_image_keys``로만 연결. 반환: 구역 키 → resource_id.
+    """
+    import hashlib
+
+    mapping: dict[str, str] = {}
+    for seq, image in enumerate(images, 1):
+        resource_id = f"{document_id}-v{version_no}-f{seq:02d}"
+        digest = hashlib.sha256(image["png"]).hexdigest()
+        from_cell, to_cell = _cells(image.get("range"))
+        plan.rows.append({
+            "resource_id": resource_id, "document_id": document_id, "parse_job_id": parse_job_id,
+            "resource_type": "image",
+            "resource_path": f"documents/{document_id}/resources/{resource_id}/original/{digest}.png",
+            "content_hash": f"sha256:{digest}", "mime_type": "image/png", "file_size": len(image["png"]),
+            "sheet_name": image.get("sheet"), "from_cell": from_cell, "to_cell": to_cell,
+            "surrounding_range": image.get("range"), "surrounding_text": image.get("label"),
+            "status": "committed", "version_no": version_no, "role_cd": "flowchart", "section_type": "flowchart",
+            "step_no": None, "step_title": None, "anchor_type": None, "in_print_area": True,
+            "overlay_json": {"width": image.get("width"), "height": image.get("height")},
+            "link_method": "flowchart_render", "link_confidence": 1.0, "review_status": "auto",
+        })
+        plan._data[resource_id] = image["png"]
+        mapping[image["key"]] = resource_id
+    return mapping
+
+
 def write_excel_images(plan: ExcelImagePlan, resource_service) -> int:
     """원본 파일을 저장한다(같은 경로가 있으면 덮어씀 — 재시도에서도 같은 결과). 실패하면 예외."""
     for row in plan.rows:

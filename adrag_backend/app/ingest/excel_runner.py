@@ -15,7 +15,8 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
@@ -24,6 +25,8 @@ from excel_ingest.export_md import export_markdown, safe_name
 from excel_ingest.parser import ParseResult, parse_workbook
 
 from app.ingest.file_router import LEGACY_XLS_EXTENSION, file_extension
+# 2026.11.26(sooyeon.choi) 추가 - 흐름도 좌표 보강 + 이름 매칭(FLOWCHART_GEOM_ENABLED, A안)
+from app.ingest.excel_vlm.pipeline import FlowchartImageOptions, enrich_flowcharts, write_flow_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +44,11 @@ class ExcelIngestOutput:
     result: ParseResult
     doc_key: str
     md_dir: Optional[str]
+    # 2026.11.26(sooyeon.choi) 추가 - 흐름도 보강(꺼져 있으면 빈 값 → 요약·tb_flow_graphs 기존과 같음)
+    flow_graphs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    flowchart: Optional[dict[str, Any]] = None
+    # 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED): 구역별 PNG(사진 자원 행은 파이프라인에서)
+    flow_images: list[dict[str, Any]] = field(default_factory=list)
 
     def summary(self) -> dict[str, Any]:
         doc = self.result.ir.get("doc", {})
@@ -65,6 +73,8 @@ class ExcelIngestOutput:
                 for s in sections if s.get("revision")
             },
             "md_dir": self.md_dir,
+            # 2026.11.26(sooyeon.choi) 추가 - 흐름도 보강 결과(켜져 있을 때만)
+            **({"flowchart": self.flowchart} if self.flowchart is not None else {}),
         }
 
 
@@ -120,20 +130,44 @@ def run_excel_ingest(
     keep_last: int = 5,
     convert_timeout: int = 120,
     model: Optional[str] = None,
+    flowchart_geom: bool = False,
+    flowchart_append_stage_flow: bool = True,
+    excel_vlm_enabled: bool = False,
+    flowchart_image: Optional[FlowchartImageOptions] = None,
 ) -> ExcelIngestOutput:
     doc_key = doc_key_for(filename)
+    enrichment = None
     with tempfile.TemporaryDirectory(prefix="excel_ingest_") as work_dir:
         source = path
         if file_extension(filename) == LEGACY_XLS_EXTENSION:
             source = convert_xls_to_xlsx(path, work_dir, timeout=convert_timeout)
         try:
             # 2026.10.16 수정 - Phase 2: 제품 모델(비면 청크 머리말에 넣지 않음)
+            parse_started = time.perf_counter()
             result = parse_workbook(source, doc_key=doc_key, model=model or None)
+            parse_ms = round((time.perf_counter() - parse_started) * 1000)
         except ExcelIngestError:
             raise
         except Exception as exc:
             logger.error("[EXCEL][step=parse] 실패 filename=%s: %s", filename, exc, exc_info=True)
             raise ExcelIngestError(f"엑셀 파일을 읽지 못했습니다: {exc}") from exc
+        # 2026.11.26(sooyeon.choi) 추가 - 흐름도 보강은 변환본(.xls)이 남아 있는 이 안에서, md 출력 전에(chunks.md에 반영)
+        if flowchart_geom:
+            try:
+                enrichment = enrich_flowcharts(
+                    result, source, doc_key=doc_key, model=model or None, filename=filename,
+                    append_stage_flow=flowchart_append_stage_flow, vlm_enabled=excel_vlm_enabled,
+                    image_options=flowchart_image,
+                )
+                enrichment.summary["parse_ms"] = parse_ms
+                logger.info("[EXCEL][step=flowchart] 완료 filename=%s targets=%d done=%d failed=%d total_ms=%d parse_ms=%d",
+                            filename, len(enrichment.summary["targets"]),
+                            sum(1 for t in enrichment.summary["targets"] if t["status"] == "done"),
+                            sum(1 for t in enrichment.summary["targets"] if t["status"] == "failed"),
+                            enrichment.summary["total_ms"], parse_ms)
+            except Exception as exc:  # 보강 실패는 적재를 막지 않는다(XML 결과 유지)
+                logger.warning("[EXCEL][step=flowchart] 실패(XML 결과 유지) filename=%s: %s", filename, exc, exc_info=True)
+                enrichment = None
 
     md_dir = None
     if md_save_dir:
@@ -142,6 +176,10 @@ def run_excel_ingest(
         except Exception as exc:  # 확인용 출력 실패는 적재를 막지 않는다
             logger.warning("[EXCEL][step=md_export] 실패(무시) filename=%s job_id=%s: %s", filename, job_id, exc)
     output = ExcelIngestOutput(result=result, doc_key=doc_key, md_dir=md_dir)
+    if enrichment is not None:
+        output.flow_graphs, output.flowchart = enrichment.graphs, enrichment.summary
+        output.flow_images = enrichment.images
+        write_flow_markdown(md_dir, enrichment.graphs, filename)
     logger.info("[EXCEL][step=parse] 완료 filename=%s summary=%s", filename, output.summary())
     return output
 

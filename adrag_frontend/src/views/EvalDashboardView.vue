@@ -10,7 +10,8 @@
           <button class="btn-hamburger" @click="sidebarOpen = true"><i class="fa-solid fa-bars"></i></button>
           <div class="header-text">
             <h1>평가 대시보드 <span class="admin-badge">관리자</span></h1>
-            <p>실행(run) 간 주요 지표 5개와 보조 지표 2개의 추이 및 비교 결과를 확인합니다.</p>
+            <!-- 2026.11.25 수정 - 지표 개수를 실제 목록에서 표시(반환 시간은 단위가 달라 평가 실행 화면에서 확인) -->
+            <p>실행 간 주요 지표 {{ PRIMARY_KPI_METRICS.length }}개와 보조 지표 {{ SECONDARY_METRICS.length }}개의 추이와 비교 결과를 확인합니다. 반환 시간(지표 4)은 평가 실행 화면에서 확인하세요.</p>
           </div>
         </div>
         <div class="header-actions">
@@ -22,6 +23,41 @@
 
       <main class="admin-content">
         <div v-if="loadError" class="alert error"><i class="fa-solid fa-circle-exclamation"></i> {{ loadError }}</div>
+
+        <!-- 2026.11.26 추가 - 최신 실행 요약 타일(주요 지표 · 직전 실행 대비 · 목표 달성) -->
+        <section v-if="summary" class="card summary-card">
+          <div class="card-title">
+            <i class="fa-solid fa-gauge-high"></i> 최신 실행 요약
+            <span class="summary-run">
+              {{ summary.latest.history_sequence }}. {{ summary.latest.dataset_name || '-' }}<template
+                v-if="summary.latest.goldset_version"> v{{ summary.latest.goldset_version }}</template>
+              · {{ formatRunScope(summary.latest.run_type) }} · {{ formatRunDate(summary.latest.created_at) }}
+            </span>
+          </div>
+          <div class="summary-tiles">
+            <div v-for="t in summary.tiles" :key="t.key" class="summary-tile"
+                 :class="{ pass: t.pass === true, fail: t.pass === false, na: t.notApplicable || t.value == null }">
+              <div class="tile-label">{{ t.label }}</div>
+              <div class="tile-value">{{ t.notApplicable ? '해당 없음' : t.value == null ? '미측정' : formatPct(t.value) }}</div>
+              <div class="tile-meta">
+                <span v-if="t.delta != null" class="tile-delta" :class="t.delta > 0 ? 'up' : t.delta < 0 ? 'down' : ''">
+                  <i class="fa-solid" :class="t.delta > 0 ? 'fa-arrow-up' : t.delta < 0 ? 'fa-arrow-down' : 'fa-minus'"></i>
+                  {{ formatDelta(t.delta) }}
+                </span>
+                <span v-else-if="!t.notApplicable && t.value != null" class="muted">
+                  {{ summary.previous ? '직전 실행 값 없음' : '비교할 이전 실행 없음' }}
+                </span>
+                <span v-if="t.target != null && t.value != null" class="tile-target">
+                  목표 {{ (t.target * 100).toFixed(0) }}% {{ t.pass ? '달성' : '미달' }}
+                </span>
+              </div>
+            </div>
+          </div>
+          <p v-if="summary.previous" class="hint summary-hint">
+            변화는 같은 데이터셋·같은 범위의 직전 실행({{ summary.previous.history_sequence }}.)과 비교한 값입니다.
+            반환 시간(지표 4)은 평가 실행 화면에서 확인하세요.
+          </p>
+        </section>
 
         <!-- 추이 -->
         <section class="card">
@@ -159,6 +195,7 @@
 
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import {
   CategoryScale, Chart, Legend, LinearScale, LineController, LineElement, PointElement, Tooltip,
 } from 'chart.js';
@@ -175,6 +212,7 @@ const {
   trendRunIds, trendRunOptions, syncTrendRunSelection,
   compareRunIds, compareTable, compareDatasetFilter, compareRunOptions,
   loadTrend, loadRuns, loadCompare, toggleMetric, logout,
+  summary, loadSummary,
   formatCompareValue, compareValueClass, kpiTargetMark, kpiTarget, formatRunScope,
   TREND_METRICS, PRIMARY_KPI_METRICS, SECONDARY_METRICS, KPI_TARGETS,
 } = useEvalDashboard();
@@ -272,13 +310,40 @@ const onToggleMetric = async (key) => {
 };
 
 const refreshAll = async () => {
-  await Promise.all([loadRuns(), loadTrend()]);
+  await Promise.all([loadRuns(), loadTrend(), loadSummary()]);
 };
+
+// 2026.11.26 추가 - 요약 타일 표시 형식
+const formatPct = (v) => `${(v * 100).toFixed(1)}%`;
+const formatDelta = (d) => `${d > 0 ? '+' : ''}${(d * 100).toFixed(1)}%p`;
+const formatRunDate = (value) => (value ? String(value).slice(0, 16).replace('T', ' ') : '-');
 
 watch(trendChartData, renderChart, { deep: true });
 
+// 2026.11.25 추가 - 평가 실행 화면의 [대시보드에서 이전 실행과 비교]로 넘어온 경우
+//   ?dataset=이름 : 추이·비교 데이터셋 필터를 맞춤
+//   ?run=ID       : 그 실행과 같은 목록의 바로 이전 실행을 골라 비교를 바로 보여 줌
+const route = useRoute();
+const applyRouteQuery = async () => {
+  const dataset = route.query.dataset;
+  if (dataset && datasetOptions.value.includes(dataset)) {
+    trendDatasetFilter.value = dataset;
+    compareDatasetFilter.value = dataset;
+    syncTrendRunSelection();
+  }
+  const runId = Number(route.query.run);
+  const options = compareRunOptions.value;
+  const index = options.findIndex((r) => r.run_id === runId);
+  if (index < 0) return;
+  // 목록은 최신순이므로 다음 항목이 직전 실행
+  const previous = options[index + 1];
+  compareRunIds.value = previous ? [previous.run_id, runId] : [runId];
+  if (previous) await loadCompare();
+};
+
 onMounted(async () => {
   await refreshAll();
+  await applyRouteQuery();
   await renderChart();
 });
 
@@ -287,23 +352,29 @@ onBeforeUnmount(() => {
 });
 </script>
 
+<style scoped src="../styles/evalAdmin.css"></style>
+
 <style scoped>
-/* 기존 관리 화면(AdminStatisticsView/UserPermissionsView)과 동일한 레이아웃 여백 */
-/* 헤더 고정 + 콘텐츠 영역만 스크롤 (통계 화면과 동일 구조) */
-.admin-layout { display: flex; height: 100dvh; overflow: hidden; background: #f1f5f9; color: #0f172a;
-  font-family: Inter, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
-.admin-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
-.admin-header { display: flex; justify-content: space-between; align-items: center;
-  padding: 1.25rem 2rem; background: #fff; border-bottom: 1px solid #e2e8f0; flex-shrink: 0; gap: 1rem; }
-.header-left { display: flex; align-items: center; gap: 0.75rem; }
-.header-text h1 { font-size: 1.25rem; font-weight: 700; }
-.header-text p { color: #64748b; font-size: 0.85rem; margin-top: 2px; }
-.admin-badge { font-size: 0.65rem; background: #fef3c7; color: #b45309; padding: 2px 8px; border-radius: 10px; }
-.btn-hamburger { display: none; background: none; border: none; font-size: 1.2rem; cursor: pointer; }
-.refresh-btn { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; width: 36px; height: 36px; cursor: pointer; color: #475569; }
-.admin-content { flex: 1; padding: 1.5rem 2rem; overflow-y: auto; display: flex; flex-direction: column; gap: 1.25rem; }
-.card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.5rem; }
-.card-title { font-weight: 700; font-size: 0.95rem; margin-bottom: 0.9rem; display: flex; align-items: center; gap: 8px; }
+/* 2026.11.25 수정 - 레이아웃·카드·버튼·표 공통 규칙은 styles/evalAdmin.css로 이동. 아래는 이 화면 전용 */
+.header-actions .refresh-btn { width: 36px; height: 36px; border-radius: 8px; font-size: 0.9rem; }
+.card-title { margin-bottom: 0.9rem; }
+/* 2026.11.26 추가 - 최신 실행 요약 타일 */
+.summary-run { font-size: 0.8rem; font-weight: 400; color: #64748b; }
+.summary-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.8rem; }
+.summary-tile { border: 1px solid #e2e8f0; border-radius: 10px; padding: 0.8rem 0.95rem; }
+.summary-tile.pass { border-color: #86efac; background: #f0fdf4; }
+.summary-tile.fail { border-color: #fca5a5; background: #fef2f2; }
+.summary-tile.na { background: #f8fafc; }
+.tile-label { font-size: 0.76rem; color: #475569; line-height: 1.35; }
+.tile-value { font-size: 1.6rem; font-weight: 800; color: #0f172a; margin: 0.2rem 0; }
+.summary-tile.na .tile-value { font-size: 1.1rem; color: #94a3b8; font-weight: 700; }
+.tile-meta { display: flex; flex-wrap: wrap; gap: 0.3rem 0.75rem; font-size: 0.74rem; color: #64748b; }
+.tile-delta { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.tile-delta.up { color: #15803d; }
+.tile-delta.down { color: #b91c1c; }
+.summary-tile.pass .tile-target { color: #15803d; font-weight: 600; }
+.summary-tile.fail .tile-target { color: #b91c1c; font-weight: 600; }
+.summary-hint { margin-top: 0.7rem; font-size: 0.75rem; }
 .card-title .filters { margin-left: auto; display: flex; gap: 0.5rem; align-items: center; font-weight: 400; }
 .metric-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
 .metric-picker-label { align-self: center; color: #334155; font-size: 0.75rem; font-weight: 700; }
@@ -312,20 +383,17 @@ onBeforeUnmount(() => {
 .metric-chip.on { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
 .metric-chip input { display: none; }
 .chart-container { height: 320px; }
-.empty-state { text-align: center; color: #94a3b8; padding: 2.5rem 0; }
-.empty-state i { font-size: 1.6rem; margin-bottom: 0.5rem; }
 .run-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
 .run-chip { font-size: 0.76rem; border: 1px solid #cbd5e1; border-radius: 8px; padding: 4px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .run-chip.on { background: #eff6ff; border-color: #93c5fd; }
 .run-chip input { margin: 0; }
-.muted { color: #94a3b8; }
-.hint { color: #94a3b8; font-size: 0.82rem; }
 .compare-wrap { overflow-x: auto; }
-.data-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-.data-table th { text-align: left; color: #64748b; font-weight: 600; padding: 0.45rem 0.6rem; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
-.data-table td { padding: 0.4rem 0.6rem; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }
+.data-table td { white-space: nowrap; }
 .th-sub { font-size: 0.7rem; font-weight: 400; }
 .metric-col { min-width: 180px; }
+/* 2026.11.26 추가 - 비교 표를 가로로 넘겨도 지표 이름 열은 고정 */
+.data-table.compare .metric-col { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 1px 0 0 #e2e8f0; }
+.data-table.compare .group-row td { position: sticky; left: 0; }
 .group-row td { background: #f8fafc; font-weight: 700; color: #475569; font-size: 0.78rem; }
 .data-table td.good { color: #15803d; font-weight: 600; }
 .data-table td.bad { color: #b91c1c; font-weight: 600; }
@@ -347,32 +415,25 @@ onBeforeUnmount(() => {
 .compare-legend .lg-swatch.best { background: #f0fdf4; border: 1px solid #86efac; }
 .compare-legend .lg-swatch.worst { background: #fef2f2; border: 1px solid #fca5a5; }
 .compare-legend .lg-sep { color: #cbd5e1; margin: 0 2px; }
-.btn-mini { background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.35rem 0.8rem; font-size: 0.78rem; cursor: pointer; }
-.btn-mini:disabled { opacity: 0.5; cursor: not-allowed; }
 select { padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.8rem; }
-.alert.error { background: #fef2f2; color: #b91c1c; padding: 0.7rem 1rem; border-radius: 8px; font-size: 0.85rem; }
 /* 2026.11.02(woojin.jung) 수정 - 반응형(태블릿/모바일) 대응 */
 @media (max-width: 1024px) {
-  .admin-header { padding: 1rem 1.5rem; }
-  .admin-content { padding: 1.25rem 1.5rem; }
   .card-title { flex-wrap: wrap; }
   .chart-container { position: relative; min-width: 0; }
 }
-/* 2026.11.03(woojin.jung) 수정 - 태블릿 가로는 데스크톱, 세로는 모바일 레이아웃(사이드바 숨김) */
-@media (max-width: 768px), (max-width: 1024px) and (orientation: portrait), (max-width: 1024px) and (max-height: 500px) {
-  .btn-hamburger { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; }
-}
 @media (max-width: 768px) {
-  .admin-header { padding: 0.85rem 1rem; }
-  .header-text h1 { font-size: 1.1rem; }
-  .header-text p { display: none; }
-  .refresh-btn { width: 40px; height: 40px; flex-shrink: 0; }
-  .admin-content { padding: 1rem; gap: 1rem; }
-  .card { padding: 1rem; }
+  .header-actions .refresh-btn { width: 40px; height: 40px; }
   .card-title .filters { margin-left: 0; width: 100%; }
   .card-title .filters select { flex: 1; min-width: 0; }
   .btn-mini { min-height: 36px; }
   .chart-container { height: 380px; }
   .metric-col { min-width: 140px; }
+  /* 2026.11.26 추가 - 반응형 보완: 실행 칩이 많아도 화면을 덮지 않게, 터치 영역 확대 */
+  .run-picker { max-height: 168px; overflow-y: auto; padding: 2px; }
+  .run-chip, .metric-chip { min-height: 36px; }
+  .compare-legend { font-size: 0.7rem; }
+  .summary-tile { padding: 0.7rem 0.8rem; }
+  .tile-value { font-size: 1.35rem; }
+  .card-title .filters .btn-mini { flex: 0 0 auto; }
 }
 </style>

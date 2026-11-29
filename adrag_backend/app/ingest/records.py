@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional
 
 # 개정본(Phase 3) 전까지 업로드는 항상 v1
 INITIAL_VERSION = 1
@@ -70,10 +70,11 @@ def chunk_resource_links(chunks: Iterable) -> list[tuple[str, str, int]]:
     return links
 
 
-def flow_graph_rows(ir: dict[str, Any]) -> list[dict[str, Any]]:
+def flow_graph_rows(ir: dict[str, Any], overrides: Optional[dict[str, dict[str, Any]]] = None) -> list[dict[str, Any]]:
+    """2026.11.26(sooyeon.choi) 수정 - ``overrides``(시트명 → 흐름도 보강 그래프)가 있으면 그 시트는 보강본을 저장한다."""
     graphs = []
     for section in ir.get("sections", []):
-        graph = section.get("flow_graph")
+        graph = (overrides or {}).get(section.get("name")) or section.get("flow_graph")
         if not graph:
             continue
         graphs.append({

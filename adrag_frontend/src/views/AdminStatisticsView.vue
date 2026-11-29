@@ -1199,4 +1199,21 @@ td {
     min-height: 40px;
   }
 }
+
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (min-width: 1101px) {
+  .dept-grid table,
+  .bottom-grid table {
+    min-width: 420px;
+  }
+
+  .dept-grid th,
+  .bottom-grid th {
+    white-space: nowrap;
+  }
+
+  .doc-link span {
+    max-width: 200px;
+  }
+}
 </style>

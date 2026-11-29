@@ -46,12 +46,23 @@
                 : '답변을 생성하지 않고 검색 및 재정렬 품질만 빠르게 평가합니다.' }}</span>
             </div>
             <div class="form-grid">
-              <div><label>검색 후보 수 N</label><input type="number" v-model="runForm.retrieval_top_n" min="1" /></div>
-              <div><label>최종 문서 수 K</label><input type="number" v-model="runForm.rerank_top_k" min="1" :max="runForm.retrieval_top_n" /></div>
+              <!-- 2026.11.26 수정 - N/K 오류를 입력란 바로 아래에 표시하고, 오류가 있으면 실행 버튼을 막는다 -->
+              <div>
+                <label for="run-top-n">검색 후보 수 N</label>
+                <input id="run-top-n" type="number" v-model="runForm.retrieval_top_n" min="1"
+                       :class="{ invalid: runFormErrors.n }" :aria-invalid="!!runFormErrors.n" />
+                <span v-if="runFormErrors.n" class="field-error" role="alert">{{ runFormErrors.n }}</span>
+              </div>
+              <div>
+                <label for="run-top-k">최종 문서 수 K</label>
+                <input id="run-top-k" type="number" v-model="runForm.rerank_top_k" min="1" :max="runForm.retrieval_top_n"
+                       :class="{ invalid: runFormErrors.k }" :aria-invalid="!!runFormErrors.k" />
+                <span v-if="runFormErrors.k" class="field-error" role="alert">{{ runFormErrors.k }}</span>
+              </div>
             </div>
             <button class="btn-primary"
-                    :disabled="!runForm.goldset_id"
-                    @click="startRun">
+                    :disabled="!runForm.goldset_id || hasRunFormError"
+                    @click="onStartClick">
               <i class="fa-solid fa-play"></i> 실행 시작
             </button>
             <div v-if="!goldsets.length" class="goldset-empty-hint">
@@ -70,22 +81,22 @@
             </div>
             <p v-if="!runs.length" class="hint">실행 이력이 없습니다.</p>
             <div v-else class="history-scroll">
-            <table class="data-table">
+            <table class="data-table stack-table history-table">
               <thead><tr><th class="center">순번</th><th>데이터셋</th><th class="center">유형</th><th class="center">상태</th><th class="center">진행</th><th class="center">실행일</th><th class="center">다운로드</th><th class="center">삭제</th></tr></thead>
               <tbody>
                 <tr v-for="(r, index) in runs" :key="r.run_id" :class="{ sel: selectedRun && selectedRun.run_id === r.run_id }"
                     @click="selectRun(r)">
-                  <td class="center">{{ runs.length - index }}</td>
-                  <td class="ds-cell">
+                  <td class="center stack-seq">{{ runs.length - index }}</td>
+                  <td class="ds-cell stack-title">
                     <span class="strong">{{ r.dataset_name || r.collection_name || '-' }}</span>
                     <span v-if="r.dataset_kind === 'merged'" class="merged-badge">합본</span>
                     <span v-if="r.goldset_version" class="ver">v{{ r.goldset_version }}</span>
                   </td>
-                  <td class="center">{{ runTypeLabel(r.run_type) }}</td>
-                  <td class="center"><span class="status-badge" :class="r.status">{{ statusLabel(r.status) }}</span></td>
-                  <td class="center">{{ r.progress_done }}/{{ r.progress_total }}</td>
-                  <td class="center nowrap">{{ formatDate(r.created_at) }}</td>
-                  <td class="center">
+                  <td class="center" data-label="유형">{{ runTypeLabel(r.run_type) }}</td>
+                  <td class="center" data-label="상태"><span class="status-badge" :class="r.status">{{ statusLabel(r.status) }}</span></td>
+                  <td class="center" data-label="진행">{{ r.progress_done }}/{{ r.progress_total }}</td>
+                  <td class="center nowrap" data-label="실행일">{{ formatDate(r.created_at) }}</td>
+                  <td class="center stack-action-first">
                     <button class="btn-download-excel"
                             :disabled="r.status !== 'completed' || downloadingRunId !== null"
                             :title="r.status === 'completed'
@@ -124,6 +135,21 @@
             <div class="progress-bar"><div class="progress-fill" :style="{ width: progressPercent + '%' }"></div></div>
           </section>
 
+          <!-- 2026.11.26 추가 - 인증 기준 판정 요약(주요 지표 달성 수 · 미달 · 판정 불가) -->
+          <section v-if="verdict" class="verdict-banner" :class="verdict.tone" role="status">
+            <i class="fa-solid verdict-icon"
+               :class="verdict.tone === 'pass' ? 'fa-circle-check' : verdict.tone === 'fail' ? 'fa-circle-xmark' : 'fa-circle-half-stroke'"></i>
+            <div class="verdict-text">
+              <div class="verdict-title">인증 기준 <b>{{ verdict.passed }}/{{ verdict.total }}</b> 달성</div>
+              <div class="verdict-detail">
+                <span v-if="verdict.failed.length">미달: {{ verdict.failed.map((k) => k.label).join(', ') }}</span>
+                <span v-if="verdict.unjudged.length">판정 불가: {{ verdict.unjudged.map((k) => `${k.label}(${formatMetricState(k)})`).join(', ') }}</span>
+                <span v-if="!isFullRun">검색·재정렬 평가는 지표 1·2만 판정합니다. 지표 3·4는 전체 RAG 평가에서 확인하세요.</span>
+                <span v-if="verdict.tone === 'pass' && isFullRun">모든 주요 지표가 목표를 달성했습니다.</span>
+              </div>
+            </div>
+          </section>
+
           <section class="card run-settings" v-if="selectedRun.status === 'completed'">
             <div class="card-title"><i class="fa-solid fa-gear"></i> 실행 설정</div>
             <div class="run-contract-meta">
@@ -131,6 +157,10 @@
               검색 후보 N={{ runCutoffs.n }} · 최종 문서 K={{ runCutoffs.k }}
               <span v-if="selectedRun.legacy" class="mini-badge warn">과거 실행</span>
             </div>
+            <!-- 2026.11.25 추가 - 같은 데이터셋의 이전 실행과 대시보드에서 비교 -->
+            <button class="btn-secondary run-compare-link" @click="goDashboardCompare">
+              <i class="fa-solid fa-code-compare"></i> 대시보드에서 이전 실행과 비교
+            </button>
           </section>
 
           <!-- 주요 지표 -->
@@ -207,7 +237,8 @@
                 <i class="fa-solid fa-chevron-down secondary-metrics-chevron"></i>
               </span>
             </summary>
-            <p class="metric-section-desc">F2·인용·MRR·첫 토큰 시간 등은 내부 참고 지표이며 인증 합격 판정에 사용하지 않습니다.</p>
+            <!-- 2026.11.25 수정 - 첫 토큰 시간은 주요 지표 4(판정 기준)로 옮겨졌으므로 설명 정정 -->
+            <p class="metric-section-desc">보조 지표는 이 화면의 달성·미달 판정에 쓰지 않는 내부 참고 값입니다. 단, 전체 반환 시간은 합의서 시험 4 정의(≤ 15초)이므로 함께 확인하세요.</p>
             <div class="kpi-grid">
               <div v-for="kpi in secondaryKpis" :key="kpi.key" class="kpi-card" :title="kpi.desc">
                 <div class="kpi-label">{{ kpi.label }}</div>
@@ -248,7 +279,7 @@
             </div>
             <p v-if="!displayResults.length" class="hint">결과가 없습니다.</p>
             <div v-else class="results-table-scroll" :style="questionColumnStyle" @mousedown="startQuestionResizeFromHeader">
-            <table class="data-table results-table">
+            <table class="data-table stack-table results-table">
               <colgroup>
                 <col class="col-qa" />
                 <!-- 2026.11.20(sooyeon.choi) 수정 - 질의ID·(합본)법령 열 -->
@@ -261,21 +292,23 @@
                 <tr>
                   <th>번호</th><th>질의ID</th><th v-if="isMergedRun" class="center">법령</th><th class="center">유형</th><th class="question-header" title="오른쪽 경계를 드래그해 너비 조절">질문</th>
                   <!-- 2026.11.19(sooyeon.choi) 수정 - 주요 지표만 표시(인용 완전성·F2 유사도 등 보조 지표 제외) -->
-                  <th class="center" title="재랭킹 전 하이브리드 검색 상위 10개에 정답 근거 청크 포함 여부">지표 1 Recall@10</th>
-                  <th class="center" title="재랭킹 상위 5개 기준 NDCG">지표 2 NDCG@5</th>
-                  <th v-if="isFullRun" class="center" title="3종 LLM 심사(미구현)">지표 3 답변 정확도</th>
-                  <th v-if="isFullRun" class="center" title="첫 토큰 반환 시간(판정 기준) / 전체 반환 시간">지표 4 반환 시간</th>
+                  <!-- 2026.11.25 수정 - 머리글은 공통 지표 이름표(constants/evalMetrics.js) 기준 -->
+                  <th class="center" :title="`${metricLabel('retrieval.rrf.hit@10')}: 재랭킹 전 하이브리드 검색 상위 10개에 정답 근거 청크 포함 여부`">{{ metricShortLabel('retrieval.rrf.hit@10') }}</th>
+                  <th class="center" :title="`${metricLabel('retrieval.rerank.ndcg@5')}: 재랭킹 상위 5개 기준 NDCG`">{{ metricShortLabel('retrieval.rerank.ndcg@5') }}</th>
+                  <!-- 2026.11.26 수정 - 지표 3은 측정 전까지 열을 숨긴다(미측정은 주요 지표 카드·판정 배너에 표시) -->
+                  <th v-if="isFullRun && judgeMeasured" class="center" :title="`${metricLabel('answer.judge_accuracy')}: 3종 LLM 심사`">{{ metricShortLabel('answer.judge_accuracy') }}</th>
+                  <th v-if="isFullRun" class="center" :title="`${metricLabel('answer.first_token_ms')}: 첫 토큰 반환 시간(판정 기준) / ${metricLabel('answer.response_time_ms')}`">{{ metricShortLabel('answer.first_token_ms') }}</th>
                   <th class="center">상세보기</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="item in displayResults" :key="item.result_id">
-                  <td :title="`내부 QA ID: ${item.qa_id}`">{{ item.dataset_sequence ?? '-' }}</td>
-                  <td class="nowrap">{{ item.query_id || '-' }}</td>
+                  <td class="stack-seq" :title="`내부 QA ID: ${item.qa_id}`">{{ item.dataset_sequence ?? '-' }}</td>
+                  <td class="nowrap stack-qid">{{ item.query_id || '-' }}</td>
                   <td v-if="isMergedRun" class="center"><span class="merged-badge" :title="item.law_label">{{ lawShortLabel(item.law_label) || '-' }}</span></td>
                   <td class="center"><span class="type-badge">{{ questionTypeLabel(item.question_type) }}</span></td>
-                  <td class="q-cell" :class="{ expanded: isQuestionExpanded(item.result_id) }"
-                      title="더블클릭하여 질문 전체 보기/접기" @dblclick="toggleQuestion(item.result_id)">
+                  <td class="q-cell stack-full" :class="{ expanded: isQuestionExpanded(item.result_id) }"
+                      title="클릭하여 질문 전체 보기/접기" @click="toggleQuestion(item.result_id)">
                     <span class="question-text">{{ item.question || '' }}</span>
                     <span v-if="item.status !== 'ok'" class="evaluation-error-badge"
                           :title="item.error_message || '평가 처리 중 오류가 발생했습니다.'">
@@ -283,22 +316,22 @@
                     </span>
                     <span v-else-if="item._issueType === 'metric_error'" class="evaluation-error-badge">지표 오류</span>
                   </td>
-                  <td class="center">
+                  <td class="center" :data-label="metricShortLabel('retrieval.rrf.hit@10')">
                     <span class="mini-badge" :class="item.hit10Metric?.value === 1 ? 'good' : item.hit10Metric?.value === 0 ? 'bad' : 'na'">
                       {{ formatHit(item.hit10Metric) }}
                     </span>
                   </td>
-                  <td class="center">
+                  <td class="center" :data-label="metricShortLabel('retrieval.rerank.ndcg@5')">
                     <span class="mini-badge" :class="item.ndcg5Metric?.value == null ? 'na' : item.ndcg5Metric.value >= 0.8 ? 'good' : item.ndcg5Metric.value > 0 ? 'warn' : 'bad'">
                       {{ formatMetricState(item.ndcg5Metric) }}
                     </span>
                   </td>
-                  <td v-if="isFullRun" class="center"><span class="mini-badge na">미측정</span></td>
-                  <td v-if="isFullRun" class="center latency-cell">
+                  <td v-if="isFullRun && judgeMeasured" class="center" :data-label="metricShortLabel('answer.judge_accuracy')"><span class="mini-badge na">미측정</span></td>
+                  <td v-if="isFullRun" class="center latency-cell" :data-label="metricShortLabel('answer.first_token_ms')">
                     <span :class="{ 'latency-over': item.firstTokenMs != null && item.firstTokenMs > 5000 }">{{ formatSeconds(item.firstTokenMs) }}</span>
                     <span class="latency-total"> / {{ formatSeconds(item.latency_ms) }}</span>
                   </td>
-                  <td class="center"><button class="btn-detail" @click="showDetail(item)">상세</button></td>
+                  <td class="center stack-full detail-cell"><button class="btn-detail" @click="showDetail(item)">상세</button></td>
                 </tr>
               </tbody>
             </table>
@@ -315,8 +348,34 @@
       </main>
     </div>
 
+    <!-- 2026.11.26 추가 - 전체 RAG 평가 실행 전 확인(답변 생성이 포함돼 오래 걸리고 LLM 비용이 든다) -->
+    <div v-if="showRunConfirm" class="modal-overlay" @pointerdown.self="showRunConfirm = false">
+      <div class="modal narrow" role="dialog" aria-modal="true" aria-labelledby="run-confirm-title">
+        <div class="modal-head"><h3 id="run-confirm-title"><i class="fa-solid fa-play"></i> 전체 RAG 평가를 시작할까요?</h3></div>
+        <div class="detail-body">
+          <dl class="run-confirm-list">
+            <dt>골드셋</dt>
+            <dd>{{ selectedGoldset ? `${selectedGoldset.dataset_name || selectedGoldset.collection_name} v${selectedGoldset.version}` : '-' }}</dd>
+            <dt>문항 수</dt><dd>{{ selectedGoldset?.item_count ?? '-' }}건</dd>
+            <dt>평가 범위</dt><dd>전체 RAG (검색·재정렬 + 답변 생성·인용)</dd>
+            <dt>검색 설정</dt><dd>검색 후보 N={{ runForm.retrieval_top_n }} · 최종 문서 K={{ runForm.rerank_top_k }}</dd>
+            <dt>예상 소요</dt>
+            <dd>{{ estimatedDurationLabel }}</dd>
+          </dl>
+          <p class="run-confirm-note">
+            <i class="fa-solid fa-circle-info"></i>
+            문항마다 실제 답변을 생성하므로 시간이 오래 걸리고 LLM 호출 비용이 발생할 수 있습니다. 실행 중에도 취소할 수 있습니다.
+          </p>
+        </div>
+        <div class="modal-actions confirm-actions">
+          <button class="btn-cancel" @click="showRunConfirm = false">취소</button>
+          <button class="btn-primary" @click="confirmStartRun"><i class="fa-solid fa-play"></i> 실행 시작</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 실행 이력 삭제 확인 모달 -->
-    <div v-if="deleteRunId != null" class="modal-overlay delete-run-overlay" @click.self="closeDeleteRunModal">
+    <div v-if="deleteRunId != null" class="modal-overlay confirm-overlay" @pointerdown.self="closeDeleteRunModal">
       <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-run-title">
         <div class="confirm-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
         <h3 id="delete-run-title">평가 실행 이력을 삭제할까요?</h3>
@@ -325,7 +384,7 @@
           삭제 후에는 복구할 수 없습니다.
         </p>
         <div class="confirm-actions">
-          <button class="btn-secondary" :disabled="isDeletingRun" @click="closeDeleteRunModal">취소</button>
+          <button class="btn-cancel" :disabled="isDeletingRun" @click="closeDeleteRunModal">취소</button>
           <button class="btn-danger" :disabled="isDeletingRun" @click="confirmDeleteRun">
             <i class="fa-solid fa-trash"></i> {{ isDeletingRun ? '삭제 중…' : '삭제' }}
           </button>
@@ -334,13 +393,17 @@
     </div>
 
     <!-- 상세 모달: 답변 비교·인용 진단·근거 청크·채널 순위 -->
-    <div v-if="detailItem" class="modal-overlay" @click.self="closeDetail">
-      <div class="modal xwide">
+    <div v-if="detailItem" class="modal-overlay" @pointerdown.self="closeDetail">
+      <div class="modal xwide detail-modal">
         <div class="modal-head">
-          <h3><i class="fa-solid fa-magnifying-glass"></i> QA 결과 상세</h3>
+          <h3><i class="fa-solid fa-magnifying-glass"></i> QA 결과 상세
+            <span v-if="detailItem.query_id || detailItem.dataset_sequence != null" class="detail-id">
+              {{ detailItem.query_id || `#${detailItem.dataset_sequence}` }}
+            </span>
+          </h3>
           <button class="btn-icon" @click="closeDetail"><i class="fa-solid fa-xmark"></i></button>
         </div>
-        <div class="detail-body">
+        <div ref="detailBodyRef" class="detail-body">
           <div v-if="detailItem.error_message" class="alert error">
             <i class="fa-solid fa-circle-exclamation"></i> {{ detailItem.error_message }}
           </div>
@@ -350,6 +413,15 @@
             <span class="q-badge">Q</span> {{ detailItem.question }}
           </div>
 
+          <!-- 2026.11.26 추가 - 상세 내용을 탭으로 나눔(답변 / 근거·인용 / 검색 / 디버그) -->
+          <div class="detail-tabs" role="tablist" aria-label="결과 상세 구분">
+            <button v-for="tab in detailTabs" :key="tab.key" type="button" role="tab" class="detail-tab"
+                    :class="{ on: detailTab === tab.key }" :aria-selected="detailTab === tab.key" @click="detailTab = tab.key">
+              <i :class="tab.icon"></i> {{ tab.label }}
+            </button>
+          </div>
+
+          <template v-if="detailTab === 'answer'">
           <!-- 답변 비교: 골드 vs 시스템 -->
           <div class="answer-compare" v-if="detailItem.gold_answer || detailItem.answer_text">
             <div class="answer-col">
@@ -399,7 +471,7 @@
           </div>
 
           <div v-if="detailItem.correctnessV2F2Metric" class="detail-section">
-            <h4><i class="fa-solid fa-flask"></i> Answer Correctness v2 F2 Shadow</h4>
+            <h4><i class="fa-solid fa-flask"></i> {{ metricLabel('answer.correctness') }} (내부 참고)</h4>
             <div class="citation-metric-row">
               <span class="mini-badge na">
                 종합 {{ formatMetricState(detailItem.correctnessV2F2Metric) }}
@@ -414,6 +486,9 @@
             <p class="hint">기존 v2 임베딩 정렬 결과를 재사용하며 Gold Coverage에 더 높은 가중치를 둔 F2 점수입니다.</p>
           </div>
 
+          </template>
+
+          <template v-if="detailTab === 'evidence'">
           <div v-if="detailItem.citationDiagnostics && Object.keys(detailItem.citationDiagnostics).length"
                class="detail-section">
             <h4><i class="fa-solid fa-stethoscope"></i> Citation 진단</h4>
@@ -438,7 +513,7 @@
             <h4><i class="fa-solid fa-quote-left"></i> 근거인용 비교</h4>
             <div class="citation-metric-row">
               <span class="mini-badge na">
-                Citation Completeness {{ formatMetric(detailItem.citation.completeness) }}
+                {{ metricLabel('citation.completeness') }} {{ formatMetric(detailItem.citation.completeness) }}
               </span>
             </div>
             <div class="citation-compare">
@@ -498,8 +573,10 @@
             <pre v-for="(text, i) in detailItem.goldChunkTexts" :key="i" class="chunk-text">{{ text }}</pre>
           </div>
 
+          </template>
+
           <!-- 채널별 검색 결과 -->
-          <div v-if="detailItem.retrieval" class="detail-section">
+          <div v-if="detailTab === 'retrieval' && detailItem.retrieval" class="detail-section">
             <h4><i class="fa-solid fa-magnifying-glass-chart"></i> 채널별 검색 결과</h4>
             <table class="data-table mini">
               <thead><tr><th>채널</th><th class="center">Hit@5</th><th class="center">Recall@5</th><th class="center">MRR@5</th><th class="center">정답 청크 순위</th></tr></thead>
@@ -516,12 +593,21 @@
           </div>
 
           <!-- 원본 JSON (디버깅) -->
-          <details class="raw-json">
-            <summary>원본 JSON 보기 (디버깅용)</summary>
+          <div v-if="detailTab === 'debug'" class="detail-section">
+            <h4><i class="fa-solid fa-code"></i> 원본 JSON (디버깅용)</h4>
             <pre class="json-view">{{ prettyJson({ metrics: detailItem.metrics, retrieval: detailItem.retrieval, citation: detailItem.citation, citationDetail: detailItem.citationDetail }) }}</pre>
-          </details>
+          </div>
         </div>
-        <div class="modal-actions">
+        <!-- 2026.11.26 추가 - 이전·다음 항목 이동(페이지 경계에서는 이웃 페이지로) -->
+        <div class="modal-actions detail-nav">
+          <button class="btn-secondary" :disabled="!detailNav.hasPrev" @click="goDetail(-1)">
+            <i class="fa-solid fa-chevron-left"></i> 이전 항목
+          </button>
+          <span class="detail-pos">{{ detailNav.position }}</span>
+          <button class="btn-secondary" :disabled="!detailNav.hasNext" @click="goDetail(1)">
+            다음 항목 <i class="fa-solid fa-chevron-right"></i>
+          </button>
+          <span class="detail-nav-spacer"></span>
           <button class="btn-secondary" @click="closeDetail">닫기</button>
         </div>
       </div>
@@ -533,10 +619,12 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import AdminSidebar from '../components/AdminSidebar.vue';
 import AppToast from '../components/AppToast.vue';
 import { useEvalRuns } from '../composables/useEvalRuns';
+import { metricLabel, metricShortLabel } from '../constants/evalMetrics';
 
 const {
   isAdmin, displayName, sidebarOpen, isLoading, loadError, toast,
@@ -555,6 +643,116 @@ const {
   statusLabel, runTypeLabel, formatDate,
   channelLabel, goldRefs, systemRefs, openDocument, prettyJson, formatMetricState,
 } = useEvalRuns();
+
+// 2026.11.26 추가 - 실행 설정 입력 검증(입력란 아래 표시)
+const runFormErrors = computed(() => {
+  const n = Number(runForm.value.retrieval_top_n);
+  const k = Number(runForm.value.rerank_top_k);
+  const errors = { n: '', k: '' };
+  if (!Number.isInteger(n) || n < 1) errors.n = '1 이상의 정수를 입력하세요.';
+  if (!Number.isInteger(k) || k < 1) errors.k = '1 이상의 정수를 입력하세요.';
+  else if (!errors.n && k > n) errors.k = '검색 후보 수 N보다 클 수 없습니다.';
+  return errors;
+});
+const hasRunFormError = computed(() => !!(runFormErrors.value.n || runFormErrors.value.k));
+
+// 2026.11.26 추가 - 전체 RAG 평가는 확인 후 시작(검색·재정렬 평가는 바로 시작)
+const showRunConfirm = ref(false);
+const selectedGoldset = computed(() => goldsets.value.find((g) => g.goldset_id === runForm.value.goldset_id) || null);
+const parseTime = (value) => (value ? new Date(String(value).replace(' ', 'T')).getTime() : NaN);
+// 같은 범위로 최근 완료된 실행(최대 5건)의 문항당 평균 소요 시간 × 문항 수
+const estimatedSeconds = computed(() => {
+  const goldset = selectedGoldset.value;
+  if (!goldset?.item_count) return null;
+  const perItem = runs.value
+    .filter((r) => r.status === 'completed' && (r.scope || r.run_type) === runForm.value.scope && r.progress_total > 0)
+    .map((r) => (parseTime(r.finished_at) - parseTime(r.started_at)) / 1000 / r.progress_total)
+    .filter((v) => Number.isFinite(v) && v > 0)
+    .slice(0, 5);
+  if (!perItem.length) return null;
+  return (perItem.reduce((sum, v) => sum + v, 0) / perItem.length) * goldset.item_count;
+});
+const estimatedDurationLabel = computed(() => {
+  const sec = estimatedSeconds.value;
+  if (sec == null) return '이전 실행 기록이 없어 추정할 수 없습니다';
+  if (sec < 60) return '약 1분 이내 (최근 실행 기준)';
+  const minutes = Math.round(sec / 60);
+  if (minutes < 60) return `약 ${minutes}분 (최근 실행 기준)`;
+  return `약 ${Math.floor(minutes / 60)}시간 ${minutes % 60}분 (최근 실행 기준)`;
+});
+const onStartClick = () => {
+  if (!runForm.value.goldset_id || hasRunFormError.value) return;
+  if (runForm.value.scope === 'full') showRunConfirm.value = true;
+  else startRun();
+};
+const confirmStartRun = () => {
+  showRunConfirm.value = false;
+  startRun();
+};
+
+// 2026.11.26 추가 - 결과 상세 탭(내용이 있는 탭만 표시, 항목을 넘겨도 같은 탭 유지)
+const detailTab = ref('answer');
+// 2026.11.26 추가 - 모달 크기는 고정, 본문만 스크롤. 항목·탭을 바꾸면 본문을 맨 위로
+const detailBodyRef = ref(null);
+watch([() => detailItem.value?.result_id, detailTab], () => {
+  if (detailBodyRef.value) detailBodyRef.value.scrollTop = 0;
+}, { flush: 'post' });
+const detailTabs = computed(() => {
+  const item = detailItem.value;
+  if (!item) return [];
+  const tabs = [];
+  if (item.gold_answer || item.answer_text || item.correctnessV2F2Metric) {
+    tabs.push({ key: 'answer', label: '답변', icon: 'fa-solid fa-comment-dots' });
+  }
+  if ((item.citationDiagnostics && Object.keys(item.citationDiagnostics).length) || item.citation || item.goldChunkTexts?.length) {
+    tabs.push({ key: 'evidence', label: '근거·인용', icon: 'fa-solid fa-quote-left' });
+  }
+  if (item.retrieval) tabs.push({ key: 'retrieval', label: '검색', icon: 'fa-solid fa-magnifying-glass-chart' });
+  tabs.push({ key: 'debug', label: '디버그', icon: 'fa-solid fa-code' });
+  return tabs;
+});
+watch(detailTabs, (tabs) => {
+  if (tabs.length && !tabs.some((t) => t.key === detailTab.value)) detailTab.value = tabs[0].key;
+});
+
+// 2026.11.26 추가 - 결과 상세 이전·다음 이동
+const detailIndex = computed(() => (detailItem.value
+  ? displayResults.value.findIndex((r) => r.result_id === detailItem.value.result_id) : -1));
+const detailNav = computed(() => {
+  const index = detailIndex.value;
+  const count = displayResults.value.length;
+  const pageInfo = resultsTotalPages.value > 1 ? ` · ${resultsPage.value}/${resultsTotalPages.value}쪽` : '';
+  return {
+    hasPrev: index > 0 || resultsPage.value > 1,
+    hasNext: (index >= 0 && index < count - 1) || resultsPage.value < resultsTotalPages.value,
+    position: index >= 0 ? `${index + 1} / ${count}${pageInfo}` : '',
+  };
+});
+const goDetail = async (delta) => {
+  const list = displayResults.value;
+  const next = detailIndex.value + delta;
+  if (next >= 0 && next < list.length) { showDetail(list[next]); return; }
+  const targetPage = resultsPage.value + (delta > 0 ? 1 : -1);
+  if (targetPage < 1 || targetPage > resultsTotalPages.value) return;
+  await goToResultsPage(targetPage);
+  const items = displayResults.value;
+  if (items.length) showDetail(delta > 0 ? items[0] : items[items.length - 1]);
+};
+
+// 2026.11.26 추가 - 인증 기준 판정 요약
+const verdict = computed(() => {
+  if (selectedRun.value?.status !== 'completed') return null;
+  const list = [...searchKpis.value, ...answerKpis.value];
+  if (!list.length) return null;
+  const passed = list.filter((k) => k.pass === true).length;
+  const failed = list.filter((k) => k.pass === false);
+  const unjudged = list.filter((k) => k.pass == null);
+  const tone = failed.length ? 'fail' : unjudged.length ? 'partial' : 'pass';
+  return { total: list.length, passed, failed, unjudged, tone };
+});
+// 지표 3(LLM 심사)은 측정 전까지 항목별 결과 열을 숨긴다
+const judgeMeasured = computed(() => answerKpis.value.some(
+  (k) => k.key === 'answer.judge_accuracy' && k.status !== 'not_measured' && k.status !== 'measuring'));
 
 // 0~1 비율 값 색상 등급 (요약 타일 막대) — badgeClass와 동일 기준
 const pctClass = (v) => (v >= 0.8 ? 'good' : v >= 0.5 ? 'mid' : 'bad');
@@ -600,46 +798,89 @@ const toggleQuestion = (resultId) => {
   expandedQuestionIds.value = next;
 };
 
-onMounted(() => {
-  loadGoldsets();
-  loadRuns();
+// 2026.11.25 추가 - 페이지 연결·URL 상태
+//   ?goldset=ID : 평가 데이터셋 화면의 [평가 실행]에서 넘어오면 해당 골드셋을 미리 선택
+//   ?run=ID     : 선택한 실행을 URL에 남겨 새로고침·링크 공유 시 유지
+const route = useRoute();
+const router = useRouter();
+watch(() => selectedRun.value?.run_id, (id) => {
+  if (String(id ?? '') === String(route.query.run ?? '')) return;
+  router.replace({ query: { ...route.query, run: id ?? undefined } });
+});
+
+const goDashboardCompare = () => {
+  const run = selectedRun.value;
+  if (!run) return;
+  const datasetName = runs.value.find((r) => r.run_id === run.run_id)?.dataset_name || run.dataset_name;
+  router.push({ path: '/admin/eval/dashboard', query: { dataset: datasetName || undefined, run: run.run_id } });
+};
+
+onMounted(async () => {
+  await Promise.all([loadGoldsets(), loadRuns()]);
+  const goldsetId = Number(route.query.goldset);
+  if (goldsetId && goldsets.value.some((g) => g.goldset_id === goldsetId)) {
+    runForm.value.goldset_id = goldsetId;
+  }
+  if (route.query.goldset) await router.replace({ query: { ...route.query, goldset: undefined } });
+  const runId = Number(route.query.run);
+  const target = runId && runs.value.find((r) => r.run_id === runId);
+  if (target) await selectRun(target);
 });
 
 onBeforeUnmount(stopQuestionResize);
 </script>
 
+<style scoped src="../styles/evalAdmin.css"></style>
+
 <style scoped>
-/* 기존 관리 화면(AdminStatisticsView/UserPermissionsView)과 동일한 레이아웃 여백 */
-/* 헤더 고정 + 콘텐츠 영역만 스크롤 (통계 화면과 동일 구조) */
-.admin-layout { display: flex; height: 100dvh; overflow: hidden; background: #f1f5f9; color: #0f172a;
-  font-family: Inter, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
-.admin-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
-.admin-header { display: flex; justify-content: space-between; align-items: center;
-  padding: 1.25rem 2rem; background: #fff; border-bottom: 1px solid #e2e8f0; flex-shrink: 0; gap: 1rem; }
-.header-left { display: flex; align-items: center; gap: 0.75rem; }
-.header-text h1 { font-size: 1.25rem; font-weight: 700; }
-.header-text p { color: #64748b; font-size: 0.85rem; margin-top: 2px; }
-.admin-badge { font-size: 0.65rem; background: #fef3c7; color: #b45309; padding: 2px 8px; border-radius: 10px; vertical-align: middle; }
-.btn-hamburger { display: none; background: none; border: none; font-size: 1.2rem; cursor: pointer; }
-.admin-content { --evaluation-overview-card-height: clamp(390px, 45vh, 460px); flex: 1; padding: 1.5rem 2rem; overflow-y: auto; display: flex; flex-direction: column; gap: 1.25rem; }
+/* 2026.11.25 수정 - 레이아웃·카드·버튼·표·모달 공통 규칙은 styles/evalAdmin.css로 이동. 아래는 이 화면 전용 */
+.admin-content { --evaluation-overview-card-height: clamp(390px, 45vh, 460px); }
 .grid-2 { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 1.25rem; }
 .run-create-card, .history-card { min-height: var(--evaluation-overview-card-height); box-sizing: border-box; }
 .history-card { display: flex; flex-direction: column; }
 .history-scroll { flex: 1 1 0; height: 0; min-height: 0; overflow-y: auto; margin-top: 0.2rem; }
 /* 스크롤 중에도 헤더 고정 */
 .history-scroll thead th { position: sticky; top: 0; background: #fff; z-index: 1; }
-.count-hint { font-size: 0.8rem; font-weight: 400; color: #94a3b8; }
-.refresh-btn { margin-left: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px;
-  width: 30px; height: 30px; cursor: pointer; color: #475569; font-size: 0.8rem; flex-shrink: 0; }
-.refresh-btn:hover:not(:disabled) { background: #f8fafc; color: #2563eb; }
-.refresh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.card-title .refresh-btn { margin-left: auto; }
 .ds-cell .ver { margin-left: 6px; font-size: 0.72rem; color: #64748b; }
 .nowrap { white-space: nowrap; }
-.card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.5rem; }
 .run-settings { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; padding-top: 1rem; padding-bottom: 1rem; }
 .run-settings > .card-title { flex-shrink: 0; margin-bottom: 0; }
 .run-contract-meta { color: #64748b; font-size: 0.82rem; }
-.card-title { font-weight: 700; font-size: 0.95rem; margin-bottom: 0.9rem; display: flex; align-items: center; gap: 8px; }
+.run-settings .run-compare-link { margin-left: auto; }
+/* 2026.11.26 추가 - 판정 배너, 입력 오류, 실행 확인 모달 */
+.verdict-banner { display: flex; align-items: flex-start; gap: 0.85rem; border-radius: 12px; padding: 1rem 1.25rem; border: 1px solid; }
+.verdict-banner.pass { background: #f0fdf4; border-color: #86efac; color: #14532d; }
+.verdict-banner.fail { background: #fef2f2; border-color: #fca5a5; color: #7f1d1d; }
+.verdict-banner.partial { background: #fffbeb; border-color: #fcd34d; color: #78350f; }
+.verdict-icon { font-size: 1.5rem; margin-top: 2px; }
+.verdict-banner.pass .verdict-icon { color: #16a34a; }
+.verdict-banner.fail .verdict-icon { color: #dc2626; }
+.verdict-banner.partial .verdict-icon { color: #d97706; }
+.verdict-title { font-size: 1.05rem; font-weight: 700; }
+.verdict-title b { font-size: 1.2rem; }
+.verdict-detail { display: flex; flex-direction: column; gap: 2px; margin-top: 0.25rem; font-size: 0.8rem; line-height: 1.5; opacity: 0.9; }
+.field-error { display: block; margin-top: 3px; color: #b91c1c; font-size: 0.72rem; }
+input.invalid { border-color: #f87171; }
+.modal.narrow { width: min(480px, 92vw); }
+/* 2026.11.26 추가 - 결과 상세 탭·이동 */
+.detail-id { font-size: 0.78rem; font-weight: 600; color: #475569; background: #f1f5f9; border-radius: 6px; padding: 1px 8px; }
+.detail-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid #e2e8f0; margin-bottom: -0.4rem; }
+.detail-tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 0.5rem 0.85rem; font-size: 0.82rem;
+  color: #64748b; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; }
+.detail-tab:hover { color: #0f172a; }
+.detail-tab.on { color: #1d4ed8; border-bottom-color: #2563eb; font-weight: 600; }
+.detail-tabs + .detail-section, .detail-tabs + .answer-compare { border-top: 0; }
+.detail-nav { align-items: center; gap: 0.5rem; }
+.detail-pos { font-size: 0.8rem; color: #64748b; min-width: 90px; text-align: center; }
+.detail-nav-spacer { flex: 1; }
+.run-confirm-list { display: grid; grid-template-columns: max-content 1fr; gap: 0.45rem 1rem; margin: 0; font-size: 0.85rem; }
+.run-confirm-list dt { color: #64748b; }
+.run-confirm-list dd { margin: 0; color: #0f172a; font-weight: 500; }
+.run-confirm-note { display: flex; gap: 0.5rem; align-items: flex-start; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+  padding: 0.6rem 0.75rem; font-size: 0.78rem; line-height: 1.55; color: #475569; }
+.run-confirm-note i { margin-top: 3px; color: #2563eb; }
+.card-title { margin-bottom: 0.9rem; }
 .card-title .filters { margin-left: auto; display: flex; gap: 0.75rem; font-weight: 400; font-size: 0.8rem; align-items: center; }
 .form-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 0.7rem; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; margin-bottom: 0.7rem; }
@@ -650,44 +891,12 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
 .form-row select, .form-row input, .form-grid select, .form-grid input { width: 100%; }
 .card-title .filters label { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
 .card-title .filters select { min-width: 120px; }
-.btn-primary { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 0.6rem 1rem; font-size: 0.88rem; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0.4rem 0.8rem; cursor: pointer; }
 .btn-icon { background: none; border: none; color: #64748b; cursor: pointer; padding: 4px; }
 .btn-icon:hover { color: #ef4444; }
-/* 문서 관리(AdminView)·평가 데이터셋과 동일 스펙의 삭제 버튼 */
-.btn-delete-doc {
-  background: none;
-  border: 1px solid #fecaca;
-  color: #dc2626;
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  transition: all 0.15s;
-}
-.btn-delete-doc:hover:not(:disabled) { background: #fef2f2; }
-.btn-delete-doc:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-download-excel {
-  background: none; border: 1px solid #bbf7d0; color: #15803d; width: 30px; height: 30px;
-  border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  margin: 0 auto; font-size: 0.8rem; transition: all 0.15s;
-}
-.btn-download-excel:hover:not(:disabled) { background: #f0fdf4; }
-.btn-download-excel:disabled { opacity: 0.45; cursor: not-allowed; }
-.hint { color: #94a3b8; font-size: 0.8rem; margin-top: 0.5rem; }
+.hint { margin-top: 0.5rem; }
 .goldset-empty-hint { color: #94a3b8; margin-top: 1rem; }
 .goldset-empty-hint strong { display: block; color: #334155; font-size: 0.9rem; font-weight: 700; }
 .goldset-empty-hint span { display: block; margin-top: 0.2rem; font-size: 0.78rem; }
-.data-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-.data-table th { text-align: left; color: #64748b; font-weight: 600; padding: 0.4rem 0.5rem; border-bottom: 1px solid #e2e8f0; }
-.data-table td { padding: 0.45rem 0.5rem; border-bottom: 1px solid #f1f5f9; }
-.data-table th.center, .data-table td.center { text-align: center; }
-.data-table td.center .btn-delete-doc { margin: 0 auto; }
 .data-table tbody tr { cursor: pointer; }
 .data-table tbody tr.sel { background: #eff6ff; }
 .results-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -697,7 +906,6 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
 /* 2026.11.20(sooyeon.choi) 수정 - 질의ID·법령 열, 합본 표시 */
 .results-table .col-qid { width: 84px; }
 .results-table .col-law { width: 120px; }
-.merged-badge { display: inline-block; background: #f5f3ff; color: #7c3aed; border: 1px solid #ddd6fe; border-radius: 999px; padding: 0 0.45rem; font-size: 0.72rem; font-weight: 600; margin-left: 0.25rem; white-space: nowrap; }
 .merged-run-hint { color: #6d28d9; font-size: 0.78rem; margin: 0.2rem 0 0.6rem; }
 .kpi-law { margin: 0.2rem 0 0; padding-top: 0.25rem; border-top: 1px dashed #e2e8f0; font-size: 0.72rem; color: #475569; }
 .kpi-law span { color: #7c3aed; font-weight: 700; margin-right: 0.2rem; }
@@ -706,7 +914,7 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
 .results-table .question-header::after { content: '\2194'; position: absolute; top: 0; right: 0; bottom: 0; width: 18px;
   border-right: 2px solid #cbd5e1; color: #94a3b8; display: flex; align-items: center; justify-content: center; }
 .results-table .question-header:hover::after { border-right-color: #2563eb; color: #2563eb; }
-.q-cell { width: var(--question-column-width, 280px); max-width: var(--question-column-width, 280px); }
+.q-cell { width: var(--question-column-width, 280px); max-width: var(--question-column-width, 280px); cursor: pointer; }
 .q-cell .question-text { display: inline-block; max-width: calc(var(--question-column-width, 280px) - 70px); overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .q-cell.expanded { vertical-align: top; }
@@ -720,7 +928,6 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
 .latency-cell .latency-over { color: #b91c1c; font-weight: 600; }
 .btn-detail { padding: 6px 14px; border: 1px solid #dbe3ed; border-radius: 8px; background: #fff; color: #334155; font-size: 0.78rem; cursor: pointer; white-space: nowrap; }
 .btn-detail:hover { border-color: #94a3b8; background: #f8fafc; color: #0f172a; }
-.status-badge { font-size: 0.7rem; padding: 2px 8px; border-radius: 10px; background: #e2e8f0; color: #475569; }
 .status-badge.running, .status-badge.pending { background: #dbeafe; color: #1d4ed8; }
 .status-badge.completed, .status-badge.ok { background: #dcfce7; color: #15803d; }
 .status-badge.failed, .status-badge.error { background: #fee2e2; color: #b91c1c; }
@@ -761,33 +968,19 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
 .kpi-status { display: inline-block; padding: 0.08rem 0.65rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; }
 .kpi-card.pass .kpi-status { background: #dcfce7; color: #15803d; }
 .kpi-card.fail .kpi-status { background: #fee2e2; color: #b91c1c; }
-.pagination { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 0.9rem; font-size: 0.82rem; color: #475569; }
-.pagination button { padding: 0.35rem 0.9rem; border: 1px solid #cbd5e1; background: #fff; border-radius: 6px; cursor: pointer; }
-.pagination button:disabled { opacity: 0.4; cursor: not-allowed; }
 .mini-badge { font-size: 0.72rem; padding: 2px 7px; border-radius: 8px; background: #e2e8f0; color: #475569; }
 .mini-badge.good { background: #dcfce7; color: #15803d; }
 .mini-badge.warn { background: #fef9c3; color: #a16207; }
 .mini-badge.bad { background: #fee2e2; color: #b91c1c; }
 .mini-badge.na { background: #f1f5f9; color: #94a3b8; }
-.progress-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; font-size: 0.85rem; }
-.progress-bar { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; }
-.progress-fill { height: 100%; background: #2563eb; transition: width 0.3s; }
-.alert.error { background: #fef2f2; color: #b91c1c; padding: 0.7rem 1rem; border-radius: 8px; font-size: 0.85rem; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 60; }
-.delete-run-overlay { left: 260px; align-items: flex-start; padding: clamp(96px, 18vh, 180px) 1rem 1rem; box-sizing: border-box; }
-.modal { background: #fff; border-radius: 12px; width: min(680px, 92vw); max-height: 86vh; overflow: auto; }
+.modal { width: min(680px, 92vw); }
 .modal.xwide { width: min(920px, 94vw); }
+/* 2026.11.26 추가 - 결과 상세 모달은 내용과 관계없이 크기 고정(머리·하단 고정, 본문만 스크롤) */
+.modal.detail-modal { height: min(820px, calc(100dvh - 48px)); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.modal.detail-modal .modal-head, .modal.detail-modal .modal-actions { flex-shrink: 0; position: static; }
+.modal.detail-modal .detail-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid #e2e8f0; position: sticky; top: 0; background: #fff; z-index: 1; }
 .modal-head h3 { display: flex; align-items: center; gap: 8px; font-size: 1rem; font-weight: 700; }
-.confirm-modal { width: min(420px, 92vw); padding: 1.5rem; text-align: center; box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22); }
-.confirm-icon { width: 48px; height: 48px; margin: 0 auto 0.9rem; border-radius: 50%; display: grid; place-items: center; background: #fee2e2; color: #dc2626; font-size: 1.2rem; }
-.confirm-modal h3 { font-size: 1.05rem; font-weight: 700; color: #0f172a; }
-.confirm-modal p { margin: 0.75rem 0 1.25rem; color: #64748b; font-size: 0.88rem; line-height: 1.65; }
-.confirm-modal strong { color: #0f172a; }
-.confirm-actions { display: flex; justify-content: flex-end; gap: 0.6rem; }
-.btn-danger { border: 1px solid #dc2626; border-radius: 8px; padding: 0.5rem 0.9rem; background: #dc2626; color: #fff; font-weight: 600; cursor: pointer; }
-.btn-danger:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; }
-.btn-danger:disabled { opacity: 0.55; cursor: not-allowed; }
 
 /* ── 상세 모달 본문 (reference 이식) ── */
 .detail-body { padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: 1.1rem; }
@@ -841,46 +1034,26 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
 .raw-json summary { cursor: pointer; color: #64748b; }
 .json-view { background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 0.8rem; font-size: 0.72rem; overflow-x: auto; margin-top: 0.5rem; max-height: 320px; overflow-y: auto; }
 .modal-actions { padding: 0.8rem 1.25rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; position: sticky; bottom: 0; background: #fff; }
-.alert.error { background: #fef2f2; color: #b91c1c; padding: 0.7rem 1rem; border-radius: 8px; font-size: 0.85rem; }
 
 @media (max-width: 900px) {
-  .grid-2 { grid-template-columns: 1fr; }
-  .primary-metric-groups { grid-template-columns: 1fr; }
-  .primary-metric-divider.divided { margin: 1.25rem 0 0; padding: 1.25rem 0 0; border-top: 1px solid #e2e8f0; border-left: 0; }
   .answer-compare, .citation-compare { grid-template-columns: 1fr; }
 }
 
 /* 2026.11.02(woojin.jung) 수정 - 반응형(태블릿/모바일) 대응 */
 @media (max-width: 1024px) {
-  .admin-header { padding: 1rem 1.5rem; }
-  .admin-content { padding: 1.25rem 1.5rem; }
-  .modal-overlay { padding: 16px; box-sizing: border-box; }
-  .modal { width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+  .modal { width: min(680px, calc(100vw - 32px)); }
   .modal.xwide { width: min(920px, calc(100vw - 32px)); }
-  .confirm-modal { width: min(420px, calc(100vw - 32px)); }
   .card-title { flex-wrap: wrap; }
   .card-title .filters { flex-wrap: wrap; }
-}
-/* 2026.11.03(woojin.jung) 수정 - 태블릿 가로는 데스크톱, 세로는 모바일 레이아웃(사이드바 숨김) */
-@media (max-width: 768px), (max-width: 1024px) and (orientation: portrait), (max-width: 1024px) and (max-height: 500px) {
-  .btn-hamburger { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; }
-  .delete-run-overlay { left: 0; }
-}
-@media (max-width: 900px) {
   .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .primary-metric-groups { grid-template-columns: 1fr; }
+  .primary-metric-divider.divided { margin: 1.25rem 0 0; padding: 1.25rem 0 0; border-top: 1px solid #e2e8f0; border-left: 0; }
 }
 @media (max-width: 768px) {
-  .admin-header { padding: 0.85rem 1rem; }
-  .header-text h1 { font-size: 1.1rem; }
-  .header-text p { display: none; }
-  .admin-content { padding: 1rem; gap: 1rem; }
-  .card { padding: 1rem; }
-  .delete-run-overlay { padding-top: 12vh; }
   .card-title .filters { margin-left: 0; width: 100%; gap: 0.5rem; }
   .card-title .filters select { flex: 1 1 120px; }
   .history-scroll { overflow: auto; -webkit-overflow-scrolling: touch; }
   .history-scroll .data-table { min-width: 680px; }
-  .history-scroll .data-table th, .history-scroll .status-badge { white-space: nowrap; }
   .citation-metric-row { flex-wrap: wrap; }
   .detail-section { min-width: 0; overflow-x: auto; }
   .modal-head { padding: 0.85rem 1rem; }
@@ -888,5 +1061,38 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
   .modal-actions { padding: 0.7rem 1rem; }
   .btn-icon { width: 40px; height: 40px; }
   .btn-detail { min-height: 36px; }
+  .data-table.mini { min-width: 440px; }
 }
+/* 2026.11.26 추가 - 반응형 보완: 휴대폰은 실행 이력·항목별 결과를 카드로, 상세 모달 탭·이동 버튼 정리 */
+@media (max-width: 768px) {
+  .history-scroll { height: auto; max-height: 60dvh; flex: none; }
+  .history-scroll .data-table { min-width: 0; }
+  .history-table tbody td.stack-action-first { margin-left: auto; }
+  .run-create-card, .history-card { min-height: 0; }
+  .run-settings .run-compare-link { margin-left: 0; width: 100%; justify-content: center; }
+  .verdict-banner { padding: 0.85rem 1rem; }
+  .results-table-scroll { overflow-x: visible; }
+  .results-table.stack-table, .results-table.stack-table:has(.col-law) { min-width: 0; }
+  .results-table.stack-table td.q-cell, .results-table.stack-table td.q-cell .question-text {
+    width: auto; max-width: none; display: block; white-space: normal; overflow: visible; line-height: 1.5; }
+  .results-table.stack-table td.q-cell { display: block; font-size: 0.86rem; cursor: default; }
+  .results-table.stack-table .evaluation-error-badge { margin: 4px 0 0; }
+  .results-table.stack-table td.stack-qid { font-weight: 600; }
+  .results-table.stack-table td.detail-cell .btn-detail { width: 100%; min-height: 40px; }
+  .detail-tabs { overflow-x: auto; scrollbar-width: none; }
+  .detail-tab { white-space: nowrap; min-height: 40px; }
+  .detail-nav { flex-wrap: wrap; }
+  .detail-pos { flex: 0 0 100%; order: -1; }
+  .detail-nav .btn-secondary { flex: 1 1 0; justify-content: center; }
+  .detail-nav-spacer { display: none; }
+  .modal.detail-modal { height: calc(100dvh - 32px); }
+}
+@media (max-width: 480px) {
+  .form-grid { grid-template-columns: 1fr; }
+  .kpi-grid { grid-template-columns: 1fr; }
+  .verdict-icon { font-size: 1.25rem; }
+}
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+.results-table .merged-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.results-table:has(.col-law) { min-width: calc(var(--question-column-width, 280px) + 1040px); }
 </style>

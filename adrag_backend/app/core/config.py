@@ -284,6 +284,23 @@ class Settings(BaseSettings):
     drawing_render_max_px: int = Field(default=4000, ge=800)  # 전체 도면 이미지 긴 변
     drawing_render_timeout_sec: int = Field(default=90, gt=0)
     drawing_md_keep_last: int = Field(default=5, gt=0)
+    # 2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강(D-24, 설계 흐름도_VLM_보강_설계_v0.2.md)
+    #   VLM 서버(OpenAI 호환 vLLM). 비어 있으면 VLM 단계를 건너뛴다(skipped:vlm_unconfigured)
+    vlm_api_url: str = ""
+    vlm_api_key: str = ""
+    vlm_model_name: str = ""
+    #   false(기본): 기존 동작 그대로 — 흐름도는 XML 결과만 적재
+    excel_vlm_enabled: bool = False
+    excel_vlm_timeout: float = Field(default=180.0, gt=0)
+    excel_vlm_max_tokens: int = Field(default=4096, gt=0)
+    # 2026.11.26(sooyeon.choi) 추가 - 흐름도 좌표 보강 + 공정단계 이름 매칭(A안, VLM 없이 결정적 계산)
+    #   false(기본): 기존 동작 그대로. true: 흐름 청크 교체(flow_overview)·판단 청크(flow_branch) 추가·tb_flow_graphs 보강본 저장
+    flowchart_geom_enabled: bool = False
+    #   flowchart_geom_enabled일 때 공정단계 청크(flow_stage)에 흐름도 작업·이전/다음 작업·분기 줄을 붙인다
+    flowchart_append_stage_flow: bool = True
+    #   flowchart_geom_enabled일 때 흐름도를 도형 묶음 구역마다 PNG로 렌더링해 흐름 청크의 답변 사진으로 연결(구역당 약 5초, LibreOffice)
+    flowchart_image_enabled: bool = False
+    flowchart_image_dpi: int = Field(default=150, ge=72, le=300)
     # 2026.10.19 추가 - 문서 목록 [최신본 변경]
     document_version_replace_enabled: bool = True
     # 2026.11.06(sooyeon.choi) 수정 - 이전 버전 복원(UI-12, R1-5, D-22). 기본값은 기존 동작 그대로(둘 다 false)

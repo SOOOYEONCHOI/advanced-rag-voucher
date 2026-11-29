@@ -12,6 +12,8 @@ from app.evaluation.ports import SearchHit
 _reranker_client: RerankerClient | None = None
 
 
+# 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+# [AI+ 시험] NDCG@5 - 2) 임베딩 모델 및 Reranker 모델을 불러오는 코드 (⑤ Reranker 모델 클라이언트를 한 번 만들고 재사용)
 def _get_client() -> RerankerClient:
     global _reranker_client
     if _reranker_client is None:
@@ -41,6 +43,8 @@ class EvalReranker:
         from app.graphs.nodes.rerank import _build_rerank_text
         from app.graphs.utils import dedup_chunks_by_text
 
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] NDCG@5 - 4) 하이브리드 검색 결과를 Reranker 모델에 입력하여 질의와 문서 청크 간 관련도를 평가하고 검색 결과를 재정렬하는 코드 (② 본문 중복 제거 → Reranker 입력 구성 → Reranker 호출 → 청크ID 복원)
         chunks = dedup_chunks_by_text([
             {"chunk_id": chunk_id, "document_id": payload.get("document_id", ""),
              "text": payload.get("text", ""), "score": score, "metadata": payload}

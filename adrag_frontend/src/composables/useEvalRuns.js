@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { evalApi } from '../api/evalApi';
 import { useAuthStore } from '../stores/authStore';
+import { metricLabel } from '../constants/evalMetrics';
 
 const POLL_INTERVAL_MS = 3000;
 
@@ -101,7 +102,9 @@ export const useEvalRuns = () => {
     };
   });
 
-  const _catalogKpi = (metric) => {
+  const _catalogKpi = (rawMetric) => {
+    // 2026.11.25 수정 - 화면 표기는 공통 지표 이름표 기준(없는 키는 서버 label 사용)
+    const metric = { ...rawMetric, label: metricLabel(rawMetric.key, rawMetric.label) };
     // 인증 목표는 서버 카탈로그에 정의된 공식 지표에만 적용한다.
     const target = metric.target ?? null;
     const invert = metric.direction === 'le';

@@ -245,4 +245,14 @@ const submit = () => emit('submit', { reasons: selected.value, comment: comment.
     padding: 8px 16px;
   }
 }
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@container (max-width: 640px) {
+  .feedback-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .feedback-submit {
+    padding: 8px 16px;
+  }
+}
 </style>

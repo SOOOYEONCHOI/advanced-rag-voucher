@@ -756,5 +756,20 @@ td {
     min-height: 40px;
   }
 }
+
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (min-width: 1101px) {
+  .bottom-grid table {
+    min-width: 420px;
+  }
+
+  .bottom-grid th {
+    white-space: nowrap;
+  }
+
+  .doc-link span {
+    max-width: 200px;
+  }
+}
 </style>
 

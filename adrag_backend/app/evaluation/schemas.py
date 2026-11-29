@@ -40,6 +40,11 @@ class BulkReviewRequest(BaseModel):
     action: Literal["approve", "reject"]
 
 
+# 2026.11.26 추가 - 검수 상태 되돌리기(반려 실행 취소 등). 문항 내용은 바꾸지 않는다.
+class ReviewStatusRequest(BaseModel):
+    review_status: Literal["pending", "approved", "edited", "rejected"]
+
+
 class FinalizeRequest(BaseModel):
     note: str = ""
 

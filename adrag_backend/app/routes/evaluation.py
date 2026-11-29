@@ -32,6 +32,7 @@ from app.evaluation.schemas import (
     FinalizeRequest,
     GoldsetImportRequest,
     QaItemUpdateRequest,
+    ReviewStatusRequest,
     RunCreateRequest,
 )
 from app.utils.encryption import decrypt_api_key, encrypt_api_key
@@ -475,6 +476,19 @@ async def reject_qa_item(qa_id: int, admin: dict = Depends(get_current_admin)):
     _ensure_item_not_merged(repo, qa_id)  # 2026.11.20(sooyeon.choi) 수정 - 합본 문항 수정 금지
     repo.update_qa_item(qa_id, review_status="rejected", reviewed_by=admin.get("admin_id"))
     return {"qa_id": qa_id, "review_status": "rejected"}
+
+
+@router.post("/items/{qa_id}/review-status")
+async def set_qa_review_status(
+    qa_id: int,
+    body: ReviewStatusRequest,
+    admin: dict = Depends(get_current_admin),
+):
+    """2026.11.26 추가 - 검수 상태를 지정한 값으로 되돌린다(검수 화면의 [실행 취소]용, 문항 내용은 그대로)."""
+    repo = _repo()
+    _ensure_item_not_merged(repo, qa_id)  # 합본 문항 수정 금지
+    repo.update_qa_item(qa_id, review_status=body.review_status, reviewed_by=admin.get("admin_id"))
+    return {"qa_id": qa_id, "review_status": body.review_status}
 
 
 @router.post("/items/bulk-review")

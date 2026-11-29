@@ -282,6 +282,27 @@ footer {
     flex: 1;
   }
 }
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (max-height: 500px) {
+  .image-viewer-overlay {
+    padding: 8px;
+  }
+  header {
+    min-height: 44px;
+  }
+  .viewer-stage {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    padding: 8px 56px;
+  }
+  footer {
+    flex-shrink: 0;
+    max-height: 40%;
+    padding: 8px 16px 10px;
+    overflow-y: auto;
+  }
+}
 </style>
 
 <style>

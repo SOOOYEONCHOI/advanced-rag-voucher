@@ -44,6 +44,10 @@ export const evalApi = {
   rejectQaItem(qaId) {
     return http.post(`/eval/items/${qaId}/reject`, null, adminAuthConfig());
   },
+  // 2026.11.26 추가 - 검수 상태 되돌리기(반려 실행 취소 등)
+  setQaReviewStatus(qaId, reviewStatus) {
+    return http.post(`/eval/items/${qaId}/review-status`, { review_status: reviewStatus }, adminAuthConfig());
+  },
   bulkReview(qaIds, action) {
     return http.post('/eval/items/bulk-review', { qa_ids: qaIds, action }, adminAuthConfig());
   },

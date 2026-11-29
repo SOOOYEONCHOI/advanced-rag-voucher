@@ -2494,4 +2494,52 @@ export default {
     display: none;
   }
 }
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+.chat-column {
+  container-type: inline-size;
+}
+@container (max-width: 640px) {
+  .header-model {
+    display: none;
+  }
+  :deep(.page-header) {
+    padding: 1rem 1.25rem;
+  }
+  :deep(.page-header h1) {
+    font-size: 1.1rem;
+    white-space: nowrap;
+  }
+  .chat-scroll-area {
+    padding: 1rem;
+    padding-bottom: 200px;
+  }
+  .chat-scroll-area.has-voice-panel {
+    padding-bottom: 360px;
+  }
+  .message {
+    max-width: 95%;
+    gap: 0.6rem;
+  }
+  .avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 0.75rem;
+  }
+  .bubble {
+    padding: 0.8rem 0.95rem;
+  }
+  .input-wrapper {
+    padding: 1rem;
+  }
+}
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (max-height: 500px) {
+  .voice-preview {
+    max-height: calc(100dvh - 190px);
+    overflow-y: auto;
+  }
+  .chat-scroll-area.has-voice-panel {
+    padding-bottom: 200px;
+  }
+}
 </style>

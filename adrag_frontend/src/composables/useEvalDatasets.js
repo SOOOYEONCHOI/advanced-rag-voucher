@@ -99,12 +99,18 @@ export const useEvalDatasets = () => {
   const finalizeNote = ref('');
 
   // 2026.07.23(sychoi) 추가 - 다른 관리자 화면과 동일한 AppToast 알림 (useUserPermissions 패턴)
-  const toast = ref({ visible: false, message: '', type: 'success' });
+  const toast = ref({ visible: false, message: '', type: 'success', action: null });
   let toastTimer = null;
-  const showToast = (message, type = 'success') => {
+  // 2026.11.26 수정 - action({ label, handler }): 토스트에 [실행 취소] 같은 버튼을 붙인다(누를 시간을 위해 5초 표시)
+  const showToast = (message, type = 'success', action = null) => {
     if (toastTimer) clearTimeout(toastTimer);
-    toast.value = { visible: true, message, type };
-    toastTimer = setTimeout(() => { toast.value.visible = false; }, 2500);
+    toast.value = { visible: true, message, type, action };
+    toastTimer = setTimeout(() => { toast.value.visible = false; }, action ? 5000 : 2500);
+  };
+  const runToastAction = async () => {
+    const action = toast.value.action;
+    toast.value.visible = false;
+    if (action?.handler) await action.handler();
   };
 
   let pollTimer = null;
@@ -214,6 +220,28 @@ export const useEvalDatasets = () => {
       && selectedQaIds.value.length === selectedScopeTotal.value;
   });
   const approvedCount = computed(() => selectedDataset.value?.approved_count ?? 0);
+
+  // 2026.11.26 추가 - 검수 상태별 문항 수(상태 칩·확정 확인용). 전용 API가 없어 상태별 목록 total만 받는다.
+  const REVIEW_STATUSES = ['pending', 'approved', 'edited', 'rejected'];
+  const reviewCounts = ref({ pending: 0, approved: 0, edited: 0, rejected: 0 });
+  const loadReviewCounts = async () => {
+    const dataset = selectedDataset.value;
+    if (!dataset) return;
+    try {
+      const totals = await Promise.all(REVIEW_STATUSES.map((status) =>
+        evalApi.listQaItems(dataset.dataset_id, { status, page: 1, pageSize: 1 })
+          .then(({ data }) => data.total || 0)));
+      if (selectedDataset.value?.dataset_id !== dataset.dataset_id) return;
+      reviewCounts.value = Object.fromEntries(REVIEW_STATUSES.map((status, i) => [status, totals[i]]));
+      // 목록 전체를 다시 불러오지 않고 승인 수(승인+수정)만 맞춘다
+      const approved = reviewCounts.value.approved + reviewCounts.value.edited;
+      selectedDataset.value.approved_count = approved;
+      const row = datasets.value.find((d) => d.dataset_id === dataset.dataset_id);
+      if (row) row.approved_count = approved;
+    } catch {
+      // 개수는 보조 정보라 실패해도 검수는 계속할 수 있다
+    }
+  };
   const datasetItemCount = computed(() => selectedDataset.value?.item_count ?? qaTotal.value);
   const undetectedCount = computed(() => qaItems.value.filter((i) => i.self_valid_rank == null).length);
 
@@ -377,7 +405,8 @@ export const useEvalDatasets = () => {
     qaPage.value = 1;
     selectedQaIds.value = [];
     selectedScopeTotal.value = 0;
-    await Promise.all([loadQaItems(), loadGoldsets()]);
+    reviewCounts.value = { pending: 0, approved: 0, edited: 0, rejected: 0 };
+    await Promise.all([loadQaItems(), loadGoldsets(), loadReviewCounts()]);
     startPollingIfGenerating();
   };
 
@@ -436,9 +465,12 @@ export const useEvalDatasets = () => {
     try {
       const { data } = await evalApi.getDataset(selectedDataset.value.dataset_id);
       selectedDataset.value = { ...selectedDataset.value, ...data };
+      // 2026.11.26 추가 - 목록 행의 생성 진행률(%)도 함께 갱신
+      const row = datasets.value.find((d) => d.dataset_id === selectedDataset.value.dataset_id);
+      if (row) Object.assign(row, { status: data.status, progress_done: data.progress_done, progress_total: data.progress_total });
       if (data.status !== 'generating') {
         stopPolling();
-        await Promise.all([loadQaItems(), loadDatasets()]);
+        await Promise.all([loadQaItems(), loadDatasets(), loadReviewCounts()]);
       }
     } catch {
       stopPolling();
@@ -497,14 +529,18 @@ export const useEvalDatasets = () => {
     }
   };
 
+  // 2026.11.26 수정 - 검수할 때마다 데이터셋 목록 전체를 다시 불러오지 않고 상태별 개수만 갱신(화면 깜빡임 방지).
+  //   성공 여부를 돌려줘 화면에서 다음 문항으로 넘어갈 수 있게 한다.
   const approveItem = async (item) => {
     try {
       await evalApi.approveQaItem(item.qa_id);
       item.review_status = 'approved';
-      await loadDatasets();
+      loadReviewCounts();
       showToast('QA 항목을 승인했습니다.');
+      return true;
     } catch (e) {
       showToast(e.response?.data?.detail || '승인에 실패했습니다.', 'error');
+      return false;
     }
   };
   // 2026.11.19(sooyeon.choi) 추가 - '검색 확인 필요' + 법령 조항·일반 문서 방식 문항만 같은 근거로 다시 생성
@@ -523,7 +559,7 @@ export const useEvalDatasets = () => {
       item.review_status = data.review_status;
       item.tags_parsed = data.tags || [];
       item.source_meta = data.source_meta || item.source_meta;
-      await loadDatasets();
+      loadReviewCounts();
       showToast(data.self_valid_rank == null
         ? '다시 생성했습니다. 여전히 검색 확인이 필요합니다.'
         : `다시 생성했습니다(검색 순위 ${data.self_valid_rank}위). 검수 대기로 돌아갔습니다.`);
@@ -534,14 +570,31 @@ export const useEvalDatasets = () => {
     }
   };
 
+  // 2026.11.26 추가 - 반려 [실행 취소]: 반려 전 상태로 되돌린다(문항 내용은 그대로)
+  const restoreReviewStatus = async (item, reviewStatus) => {
+    try {
+      await evalApi.setQaReviewStatus(item.qa_id, reviewStatus);
+      item.review_status = reviewStatus;
+      loadReviewCounts();
+      showToast(`반려를 취소했습니다(${reviewLabel(reviewStatus)}).`);
+    } catch (e) {
+      showToast(e.response?.data?.detail || '반려를 취소하지 못했습니다.', 'error');
+    }
+  };
   const rejectItem = async (item) => {
+    const previousStatus = item.review_status;
     try {
       await evalApi.rejectQaItem(item.qa_id);
       item.review_status = 'rejected';
-      await loadDatasets();
-      showToast('QA 항목을 반려했습니다.');
+      loadReviewCounts();
+      const undo = previousStatus && previousStatus !== 'rejected'
+        ? { label: '실행 취소', handler: () => restoreReviewStatus(item, previousStatus) }
+        : null;
+      showToast('QA 항목을 반려했습니다.', 'success', undo);
+      return true;
     } catch (e) {
       showToast(e.response?.data?.detail || '반려에 실패했습니다.', 'error');
+      return false;
     }
   };
   const bulkApprove = async () => {
@@ -551,7 +604,7 @@ export const useEvalDatasets = () => {
       await evalApi.bulkReview(selectedQaIds.value, 'approve');
       selectedQaIds.value = [];
       selectedScopeTotal.value = 0;
-      await Promise.all([loadQaItems(), loadDatasets()]);
+      await Promise.all([loadQaItems(), loadReviewCounts()]);
       showToast(`${count}건을 일괄 승인했습니다.`);
     } catch (e) {
       showToast(e.response?.data?.detail || '일괄 승인에 실패했습니다.', 'error');
@@ -564,7 +617,7 @@ export const useEvalDatasets = () => {
       await evalApi.bulkReview(selectedQaIds.value, 'reject');
       selectedQaIds.value = [];
       selectedScopeTotal.value = 0;
-      await Promise.all([loadQaItems(), loadDatasets()]);
+      await Promise.all([loadQaItems(), loadReviewCounts()]);
       showToast(`${count}건을 일괄 반려했습니다.`);
     } catch (e) {
       showToast(e.response?.data?.detail || '일괄 반려에 실패했습니다.', 'error');
@@ -593,7 +646,7 @@ export const useEvalDatasets = () => {
     try {
       await evalApi.updateQaItem(qa_id, { question, gold_answer, expected_behavior, tags });
       editingItem.value = null;
-      await Promise.all([loadQaItems(), loadDatasets()]);
+      await Promise.all([loadQaItems(), loadReviewCounts()]);
       showToast('QA 항목을 수정했습니다.');
     } catch (e) {
       showToast(e.response?.data?.detail || 'QA 수정에 실패했습니다.', 'error');
@@ -601,12 +654,26 @@ export const useEvalDatasets = () => {
   };
   const cancelEdit = () => { editingItem.value = null; };
 
+  // 2026.11.26 추가 - 골드셋 확정 전 확인 모달(포함·제외 문항 수 안내)
+  const showFinalizeModal = ref(false);
+  const isFinalizing = ref(false);
+  const openFinalizeModal = async () => {
+    if (!approvedCount.value) return;
+    showFinalizeModal.value = true;
+    await loadReviewCounts();
+  };
+  const closeFinalizeModal = () => {
+    if (!isFinalizing.value) showFinalizeModal.value = false;
+  };
+
   const finalizeDataset = async () => {
-    if (!selectedDataset.value) return;
+    if (!selectedDataset.value || isFinalizing.value) return;
     const datasetName = selectedDataset.value.name;
+    isFinalizing.value = true;
     try {
       const { data } = await evalApi.finalizeDataset(selectedDataset.value.dataset_id, finalizeNote.value);
       finalizeNote.value = '';
+      showFinalizeModal.value = false;
       await Promise.all([loadGoldsets(), loadDatasets()]);
       // 2026.07.23(sychoi) 수정 - window.alert → AppToast 알림으로 통일
       // 2026.07.23(sychoi) 수정 - 내부 ID(#n) 대신 '데이터셋명 + 골드셋 버전'으로 식별
@@ -616,10 +683,13 @@ export const useEvalDatasets = () => {
         ? `'${created.dataset_name || datasetName}' 골드셋 v${created.version}`
         : `'${datasetName}' 골드셋`;
       // 2026.08.03(sooyeon.choi) 수정 - 완료 결과와 후속 안내를 분리해 표시
-      showToast(`${label} 확정 완료.\n'평가 실행' 화면에서 사용할 수 있습니다.`);
+      // 2026.11.25 수정 - 골드셋 버전 목록의 [평가 실행] 버튼으로 바로 이동하도록 안내
+      showToast(`${label} 확정 완료.\n골드셋 버전 목록의 [평가 실행]으로 바로 평가할 수 있습니다.`);
       return data.goldset_id;
     } catch (e) {
       showToast(e.response?.data?.detail || '골드셋 확정에 실패했습니다.', 'error');
+    } finally {
+      isFinalizing.value = false;
     }
   };
 
@@ -704,5 +774,7 @@ export const useEvalDatasets = () => {
     queryIdPrefix, mergePrefixClashes, prefixTarget, prefixInput, isSavingPrefix, openPrefixModal, closePrefixModal, savePrefix,
     statusLabel, typeLabel, reviewLabel, tagLabel, behaviorLabel, formatDate,
     EXPECTED_BEHAVIOR_OPTIONS, AVAILABLE_TAGS,
+    // 2026.11.26 추가 - 상태별 개수·토스트 동작(실행 취소)·골드셋 확정 확인
+    reviewCounts, runToastAction, showFinalizeModal, isFinalizing, openFinalizeModal, closeFinalizeModal,
   };
 };

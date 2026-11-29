@@ -76,6 +76,7 @@ def excel_chunks_to_documents(
     resource_lookup: Optional[Callable[[Optional[str], Optional[list[str]]], list[str]]] = None,
     resource_ids_by_index: Optional[dict[int, list[str]]] = None,
     keep_indexes: Iterable[int] = (),
+    flow_image_resources: Optional[dict[str, str]] = None,
 ) -> list[LCDocument]:
     """2026.10.22(sooyeon.choi) 추가 - ``resource_ids_by_index``(청크 순번 → 사진, ``link_excel_images`` 결과)가 있으면
     ``resource_lookup``(Step ``image_ids`` 기준) 대신 쓰고, ``keep_indexes``의 이미지 청크는 적재한다."""
@@ -99,6 +100,10 @@ def excel_chunks_to_documents(
             resource_ids = list(resource_ids_by_index.get(index, []))
         else:
             resource_ids = resource_lookup(chunk.get("sheet"), meta.get("image_ids")) if resource_lookup else []
+        # 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED): 흐름 청크는 흐름도 구역 그림을 맨 앞에
+        flow_ids = [flow_image_resources[k] for k in meta.get("flow_image_keys") or [] if k in (flow_image_resources or {})]
+        if flow_ids:
+            resource_ids = flow_ids + [r for r in resource_ids if r not in flow_ids]
         pieces = split_text(text, max_chunk_size)
         for part_no, piece in enumerate(pieces):
             documents.append(LCDocument(

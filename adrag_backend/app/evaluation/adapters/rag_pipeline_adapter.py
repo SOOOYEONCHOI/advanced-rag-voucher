@@ -48,6 +48,8 @@ async def _repair_missing_citations(result: Dict[str, Any], initial_state: Dict[
         logger.warning("[eval] 답변 인용 보정 실패: %s", type(exc).__name__)
 
 
+# 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+# [AI+ 시험] 반환 시간 - 2) 시험 데이터를 We.RAG에 입력하여 질의별 답변 생성을 요청하는 코드 (⑤ 운영 챗봇과 같은 RAG 그래프를 한 번 만들고 재사용)
 def _get_graph():
     global _graph
     if _graph is None:
@@ -70,6 +72,8 @@ class EvalRagPipeline:
     ) -> Dict[str, Any]:
         settings = get_settings()
 
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 2) 시험 데이터를 We.RAG에 입력하여 질의별 답변 생성을 요청하는 코드 (④ 운영 RAG 그래프 입력 구성(질의 원문·컬렉션, 세션 미사용))
         initial_state = make_initial_state(
             user_id="eval_runner",
             session_id=None,               # 세션 미사용 (멀티턴 컨텍스트 배제)
@@ -92,11 +96,19 @@ class EvalRagPipeline:
 
         # 2026.11.17(sooyeon.choi) 추가 - 응답시간은 그래프 실행(검색→재랭킹→답변 생성)만 측정.
         #   아래 평가 전용 인용 보정 LLM 호출과 지표 계산 시간은 제외한다.
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 3) 질의별 답변 생성 요청 시작 시점부터 문서 검색, 재랭킹 및 최종 답변 생성 완료 시점까지의 소요 시간을 측정하는 코드 (① 그래프 실행 직전 시작 시각 기록)
         started = time.monotonic()
         started_wall = time.time()  # 2026.11.18(sooyeon.choi) 추가 - 첫 토큰 시각(epoch)과 같은 기준
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 2) 시험 데이터를 We.RAG에 입력하여 질의별 답변 생성을 요청하는 코드 (⑥ 그래프 실행(질의 분석 → 문서 검색 → 재랭킹 → 답변 생성))
         result = await _get_graph().ainvoke(initial_state)
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 3) 질의별 답변 생성 요청 시작 시점부터 문서 검색, 재랭킹 및 최종 답변 생성 완료 시점까지의 소요 시간을 측정하는 코드 (③ 최종 답변 생성 완료 직후 시각 - 시작 시각 = 반환 시간(ms))
         latency_ms = int((time.monotonic() - started) * 1000)
         # 2026.11.18(sooyeon.choi) 추가 - 첫 토큰 시간(ms) = 그래프 시작 → LLM 첫 답변 토큰. timing_json에 함께 저장
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 3) 질의별 답변 생성 요청 시작 시점부터 문서 검색, 재랭킹 및 최종 답변 생성 완료 시점까지의 소요 시간을 측정하는 코드 (④ (참고) 첫 토큰 시각 - 시작 시각 = 첫 토큰 시간(ms))
         timing = dict(result.get("timing") or {})
         first_token_at = timing.pop(FIRST_TOKEN_AT_KEY, None)
         timing["first_token_ms"] = (

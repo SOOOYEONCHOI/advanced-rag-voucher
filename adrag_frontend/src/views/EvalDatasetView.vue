@@ -55,24 +55,24 @@
             <p>생성된 데이터셋이 없습니다. "테스트셋 생성"으로 시작하세요.</p>
           </div>
           <div v-else class="dataset-table-scroll" role="region" aria-label="평가 데이터셋 목록" tabindex="0">
-            <table class="data-table">
+            <table class="data-table stack-table">
               <thead>
-                <tr><th v-if="mergeEnabled" class="center" title="합본에 넣을 확정 데이터셋 선택">선택</th><th class="center">순번</th><th>이름</th><th>컬렉션</th><th class="center" title="시험 데이터셋 Excel의 질의ID 앞부분(예: 산안 → 산안-001)">질의ID 접두어</th><th class="center">상태</th><th class="center">QA (승인/전체)</th><th class="center">생성일</th><th class="center">최종 수정일</th><th class="center">다운로드</th><th class="center">삭제</th></tr>
+                <tr><th v-if="mergeEnabled" class="center" title="합본에 넣을 확정 데이터셋 선택">선택</th><th class="center">순번</th><th>이름</th><th>컬렉션</th><th class="center" title="시험 데이터셋 Excel의 질의ID 앞부분(예: 산안 → 산안-001)">질의ID 접두어</th><th class="center">상태</th><th class="center">QA 승인 진척</th><th class="center" title="마우스를 올리면 생성일을 볼 수 있습니다">최종 수정일</th><th class="center">관리</th></tr>
               </thead>
               <tbody>
                 <tr v-for="(d, index) in datasets" :key="d.dataset_id"
                     :class="{ selected: selectedDataset && selectedDataset.dataset_id === d.dataset_id }"
-                    @click="selectDataset(d)">
+                    @click="onSelectRow(d)">
                   <td v-if="mergeEnabled" class="center" @click.stop>
                     <input type="checkbox" :checked="isMergeSelected(d)" :disabled="!canMergeSelect(d)"
                            :title="isMerged(d) ? '합본은 다시 합칠 수 없습니다' : (canMergeSelect(d) ? '합본에 넣기' : '확정(골드셋)된 데이터셋만 합칠 수 있습니다')"
                            :aria-label="`${d.name} 합본 선택`" @change="toggleMergeSelect(d)" />
                   </td>
-                  <td class="center">{{ datasets.length - index }}</td>
-                  <td class="strong">{{ d.name }} <span v-if="isMerged(d)" class="merged-badge">합본</span></td>
-                  <td>{{ collectionLabel(d) }}</td>
+                  <td class="center stack-seq">{{ datasets.length - index }}</td>
+                  <td class="strong stack-title">{{ d.name }} <span v-if="isMerged(d)" class="merged-badge">합본</span></td>
+                  <td data-label="컬렉션">{{ collectionLabel(d) }}</td>
                   <!-- 2026.11.23(sooyeon.choi) 추가 - 질의ID 접두어 표시·변경(확정 데이터셋 포함, 합본은 원본 질의ID 유지) -->
-                  <td class="center" @click.stop>
+                  <td class="center" data-label="질의ID 접두어" @click.stop>
                     <span v-if="isMerged(d)" class="prefix-muted" title="합본은 원본 질의ID를 그대로 씁니다">원본 유지</span>
                     <template v-else>
                       <code class="prefix-code">{{ queryIdPrefix(d) }}</code>
@@ -83,12 +83,23 @@
                       </button>
                     </template>
                   </td>
-                  <td class="center"><span class="status-badge" :class="d.status">{{ statusLabel(d.status) }}</span></td>
-                  <td class="center">{{ d.approved_count ?? 0 }} / {{ d.item_count ?? 0 }}</td>
-                  <td class="center">{{ formatDate(d.created_at) }}</td>
-                  <!-- 최종 수정일 (생성 진행/상태 변경 + QA 검수 시 갱신) -->
-                  <td class="center">{{ formatDate(d.updated_at) }}</td>
-                  <td class="center">
+                  <!-- 2026.11.26 수정 - 생성 중이면 진행률(%)을 함께 표시 -->
+                  <td class="center" data-label="상태">
+                    <span class="status-badge" :class="d.status">{{ statusLabel(d.status) }}<template
+                      v-if="d.status === 'generating' && d.progress_total"> {{ rowProgress(d) }}%</template></span>
+                  </td>
+                  <!-- 2026.11.26 수정 - 승인/전체를 진척 막대로 -->
+                  <td class="center" data-label="QA 승인" :title="`승인 ${d.approved_count ?? 0} / 전체 ${d.item_count ?? 0}`">
+                    <div class="qa-progress-cell">
+                      <div class="qa-progress"><div class="qa-progress-fill" :style="{ width: approvalPercent(d) + '%' }"></div></div>
+                      <span class="qa-progress-text">{{ d.approved_count ?? 0 }} / {{ d.item_count ?? 0 }}</span>
+                    </div>
+                  </td>
+                  <!-- 최종 수정일 (생성 진행/상태 변경 + QA 검수 시 갱신). 생성일은 툴팁 -->
+                  <td class="center" data-label="최종 수정일" :title="`생성일 ${formatDate(d.created_at)}`">{{ formatDate(d.updated_at) }}</td>
+                  <!-- 2026.11.26 수정 - 다운로드·삭제를 한 열(관리)로 -->
+                  <td class="center" data-label="관리" @click.stop>
+                    <div class="row-actions">
                     <!-- 2026.11.19(sooyeon.choi) 수정 - 다운로드를 하나로 통합(질의·정답 근거·검수 정보·요약).
                          승인 QA Excel 버튼은 내용이 겹쳐 숨김(API approved-items.xlsx는 유지) -->
                     <button class="btn-download-excel"
@@ -98,13 +109,12 @@
                       <i class="fa-solid"
                          :class="downloadingDatasetId === d.dataset_id ? 'fa-spinner fa-spin' : 'fa-file-excel'"></i>
                     </button>
-                  </td>
-                  <td class="center">
                     <button class="btn-delete-doc" :disabled="d.status === 'generating'"
                             :title="d.status === 'generating' ? '생성 중에는 삭제할 수 없습니다' : '데이터셋 삭제'"
                             @click.stop="deleteDataset(d)">
                       <i class="fa-solid fa-trash"></i>
                     </button>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -113,6 +123,8 @@
         </section>
 
         <template v-if="selectedDataset">
+          <!-- 2026.11.26 추가 - 목록에서 행을 누르면 이 위치(상세)로 스크롤 -->
+          <div ref="detailAnchor" class="detail-anchor" aria-hidden="true"></div>
           <!-- 생성 진행률 -->
           <section class="card" v-if="isGenerating">
             <div class="progress-head">
@@ -125,23 +137,31 @@
           <section class="card" v-else>
             <div class="card-header">
               <div class="card-title"><i class="fa-solid fa-list-check"></i> QA 검토 — {{ selectedDataset.name }}</div>
-              <div class="counts">
-                승인 <b>{{ approvedCount }}</b> / {{ datasetItemCount }}
-                <!-- 2026.11.19(sooyeon.choi) 수정 - '미검출' → '검색 확인 필요' -->
-                <span v-if="undetectedCount" class="warn-inline">
-                  · 검색 확인 필요 <b>{{ undetectedCount }}</b>
-                </span>
+              <div class="card-header-actions">
+                <div class="counts">
+                  승인 <b>{{ approvedCount }}</b> / {{ datasetItemCount }}
+                  <!-- 2026.11.19(sooyeon.choi) 수정 - '미검출' → '검색 확인 필요' -->
+                  <span v-if="undetectedCount" class="warn-inline">
+                    · 검색 확인 필요 <b>{{ undetectedCount }}</b>
+                  </span>
+                </div>
+                <!-- 2026.11.26 수정 - 골드셋 확정 버튼을 검토 카드 상단으로 옮기고 확인 단계를 거친다 -->
+                <button v-if="!selectedIsMerged" class="btn-primary" :disabled="!approvedCount" @click="openFinalizeModal">
+                  <i class="fa-solid fa-flag-checkered"></i> 골드셋 확정 ({{ approvedCount }}건)
+                </button>
               </div>
             </div>
 
+            <!-- 2026.11.26 추가 - 검수 상태 칩(개수 표시, 누르면 해당 상태로 필터) -->
+            <div class="status-chips" role="group" aria-label="검수 상태 필터">
+              <button v-for="chip in statusChips" :key="chip.value" type="button" class="status-chip"
+                      :class="[chip.value || 'all', { on: statusFilter === chip.value }]"
+                      :aria-pressed="statusFilter === chip.value" @click="setStatusFilter(chip.value)">
+                {{ chip.label }} <b>{{ chip.count }}</b>
+              </button>
+            </div>
+
             <div class="filter-row">
-              <select v-model="statusFilter" @change="applyFilters">
-                <option value="">전체 상태</option>
-                <option value="pending">검토 대기</option>
-                <option value="approved">승인</option>
-                <option value="edited">수정됨</option>
-                <option value="rejected">반려</option>
-              </select>
               <select v-model="typeFilter" @change="applyFilters">
                 <option value="">전체 유형</option>
                 <option value="factual">사실형</option>
@@ -186,10 +206,11 @@
               <p>{{ undetectedOnly ? '검색 확인이 필요한 항목이 없습니다.' : 'QA 항목이 없습니다.' }}</p>
             </div>
             <div v-else class="qa-list">
-              <article v-for="item in displayQaItems" :key="item.qa_id" class="qa-item" :class="item.review_status">
+              <article v-for="item in displayQaItems" :key="item.qa_id" class="qa-item"
+                       :class="[item.review_status, { focused: focusedQaId === item.qa_id }]" :data-qa-id="item.qa_id">
                 <div class="qa-row">
                   <input v-if="!selectedIsMerged" type="checkbox" :value="item.qa_id" v-model="selectedQaIds" />
-                  <div class="qa-body" @click="toggleExpand(item)">
+                  <div class="qa-body" @click="focusItem(item); toggleExpand(item)">
                     <div class="qa-meta">
                       <!-- 2026.11.20(sooyeon.choi) 수정 - 합본 문항의 질의ID·법령 -->
                       <span v-if="item.source_meta?.query_id" class="type-badge">{{ item.source_meta.query_id }}</span>
@@ -211,9 +232,9 @@
                   </div>
                   <div class="qa-actions">
                     <template v-if="!selectedIsMerged">
-                      <button class="icon-btn approve" title="승인" @click.stop="approveItem(item)"><i class="fa-solid fa-check"></i></button>
-                      <button class="icon-btn edit" title="수정" @click.stop="startEdit(item)"><i class="fa-solid fa-pen"></i></button>
-                      <button class="icon-btn reject" title="반려" @click.stop="rejectItem(item)"><i class="fa-solid fa-xmark"></i></button>
+                      <button class="icon-btn approve" title="승인" @click.stop="onApprove(item)"><i class="fa-solid fa-check"></i></button>
+                      <button class="icon-btn edit" title="수정" @click.stop="focusItem(item); startEdit(item)"><i class="fa-solid fa-pen"></i></button>
+                      <button class="icon-btn reject" title="반려" @click.stop="onReject(item)"><i class="fa-solid fa-xmark"></i></button>
                     </template>
                     <!-- 2026.11.19(sooyeon.choi) 추가 - '검색 확인 필요' 문항만 같은 조항(섹션)으로 다시 생성 -->
                     <button v-if="canRegenerate(item)" class="icon-btn edit" :title="regenerateLabel(item)"
@@ -247,20 +268,21 @@
           <section class="card" v-if="!isGenerating">
             <div class="card-title"><i class="fa-solid fa-medal"></i> 골드셋 버전</div>
             <p v-if="selectedIsMerged" class="hint">합본은 만들 때 확정(v1)됩니다. 원본을 고쳤다면 합본을 다시 만들어 주세요.</p>
-            <form v-else class="finalize-row" @submit.prevent="finalizeDataset">
-              <input v-model="finalizeNote" placeholder="버전 메모 (예: 초기 30문항)" />
-              <button type="submit" class="btn-primary" :disabled="!approvedCount">
-                <i class="fa-solid fa-flag-checkered"></i> 승인 항목으로 골드셋 확정 ({{ approvedCount }}건)
-              </button>
-            </form>
-            <table v-if="goldsets.length" class="data-table">
-              <thead><tr><th class="center">버전</th><th class="center">항목 수</th><th>메모</th><th class="center">확정일</th></tr></thead>
+            <p v-else class="hint">QA 검토 카드 상단의 [골드셋 확정]으로 승인·수정 문항을 새 버전으로 확정합니다.</p>
+            <table v-if="goldsets.length" class="data-table stack-table goldset-table">
+              <thead><tr><th class="center">버전</th><th class="center">항목 수</th><th>메모</th><th class="center">확정일</th><th class="center">평가</th></tr></thead>
               <tbody>
                 <tr v-for="g in goldsets" :key="g.goldset_id">
-                  <td class="center strong">v{{ g.version }}</td>
-                  <td class="center">{{ g.item_count }}</td>
-                  <td>{{ g.note || '-' }}</td>
-                  <td class="center">{{ formatDate(g.created_at) }}</td>
+                  <td class="center strong stack-title">v{{ g.version }}</td>
+                  <td class="center" data-label="항목 수">{{ g.item_count }}</td>
+                  <td data-label="메모">{{ g.note || '-' }}</td>
+                  <td class="center" data-label="확정일">{{ formatDate(g.created_at) }}</td>
+                  <!-- 2026.11.25 추가 - 확정한 골드셋으로 바로 평가 실행 화면 이동(골드셋 미리 선택) -->
+                  <td class="center stack-full">
+                    <button class="btn-secondary" @click.stop="goRunWithGoldset(g)">
+                      <i class="fa-solid fa-play"></i> 평가 실행
+                    </button>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -291,17 +313,24 @@
             </select>
           </div>
           <!-- 2026.11.19(sooyeon.choi) 추가 - 생성 방식. 단일 출처 = 질의 1건당 근거 청크 1개, 질문 유형 구분 없음 -->
+          <!-- 2026.11.26 수정 - 생성 방식을 설명·예시가 있는 카드로 선택 -->
           <div class="form-row">
-            <label>생성 방식</label>
-            <select v-model="createForm.generation_mode">
-              <option value="typed">유형별 (사실·절차·비교·멀티홉)</option>
-              <option value="law_article">법령 조항 (조항별 고르게)</option>
-              <option value="single_section">일반 문서 (섹션별 고르게)</option>
-            </select>
+            <label id="gen-mode-label">생성 방식</label>
+            <div class="mode-cards" role="radiogroup" aria-labelledby="gen-mode-label">
+              <label v-for="mode in GENERATION_MODES" :key="mode.value" class="mode-card"
+                     :class="{ on: createForm.generation_mode === mode.value }">
+                <input type="radio" name="generation-mode" :value="mode.value" v-model="createForm.generation_mode" />
+                <span class="mode-title"><i :class="mode.icon"></i> {{ mode.title }}</span>
+                <span class="mode-desc">{{ mode.desc }}</span>
+                <span class="mode-example">예) {{ mode.example }}</span>
+              </label>
+            </div>
           </div>
           <div class="form-row">
             <label>생성 목표 건수 <span class="label-hint">5~200{{ createForm.generation_mode === 'law_article' ? ' · 법령별 60 권장' : '' }}</span></label>
-            <input type="number" v-model="createForm.target_count" min="5" max="200" />
+            <input type="number" v-model="createForm.target_count" min="5" max="200"
+                   :aria-invalid="!!targetCountError" :class="{ invalid: targetCountError }" />
+            <span v-if="targetCountError" class="field-error" role="alert">{{ targetCountError }}</span>
           </div>
           <template v-if="createForm.generation_mode === 'law_article'">
             <div class="form-row">
@@ -473,7 +502,7 @@
       </div>
     </div>
 
-    <div v-if="deleteDatasetTarget" class="modal-overlay delete-dataset-overlay" @pointerdown.self="closeDeleteDatasetModal">
+    <div v-if="deleteDatasetTarget" class="modal-overlay confirm-overlay" @pointerdown.self="closeDeleteDatasetModal">
       <div class="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="delete-dataset-title">
         <div class="confirm-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
         <h3 id="delete-dataset-title">평가 데이터셋을 삭제할까요?</h3>
@@ -491,13 +520,48 @@
       </div>
     </div>
 
+    <!-- 2026.11.26 추가 - 골드셋 확정 확인 모달 -->
+    <div v-if="showFinalizeModal && selectedDataset" class="modal-overlay" @pointerdown.self="closeFinalizeModal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="finalize-title">
+        <div class="modal-head"><h3 id="finalize-title"><i class="fa-solid fa-flag-checkered"></i> 골드셋 확정</h3></div>
+        <form @submit.prevent="finalizeDataset">
+          <div class="modal-body">
+            <p class="finalize-summary">
+              <b>{{ selectedDataset.name }}</b>의 승인·수정 문항 <b>{{ approvedCount }}건</b>을
+              골드셋 <b>v{{ nextGoldsetVersion }}</b>로 확정합니다.
+            </p>
+            <p v-if="reviewCounts.pending || reviewCounts.rejected" class="finalize-warn" role="alert">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <span>
+                <template v-if="reviewCounts.pending">검토 대기 <b>{{ reviewCounts.pending }}건</b></template>
+                <template v-if="reviewCounts.pending && reviewCounts.rejected">, </template>
+                <template v-if="reviewCounts.rejected">반려 <b>{{ reviewCounts.rejected }}건</b></template>은 골드셋에 포함되지 않습니다.
+              </span>
+            </p>
+            <div class="form-row">
+              <label for="finalize-note">버전 메모 <span class="label-hint">선택</span></label>
+              <input id="finalize-note" v-model="finalizeNote" maxlength="200" placeholder="예: 초기 30문항" />
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn-cancel" :disabled="isFinalizing" @click="closeFinalizeModal">취소</button>
+            <button type="submit" class="btn-primary" :disabled="isFinalizing || !approvedCount">
+              <i class="fa-solid" :class="isFinalizing ? 'fa-spinner fa-spin' : 'fa-flag-checkered'"></i>
+              {{ isFinalizing ? '확정 중…' : `${approvedCount}건 확정` }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <AppToast :message="toast.visible ? toast.message : ''" :type="toast.type" admin-position
-      @close="toast.visible = false" />
+      :action-label="toast.action?.label || ''" @action="runToastAction" @close="toast.visible = false" />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import AdminSidebar from '../components/AdminSidebar.vue';
 import AppToast from '../components/AppToast.vue';
 import { useEvalDatasets } from '../composables/useEvalDatasets';
@@ -525,6 +589,8 @@ const {
   toggleMergeSelect, clearMergeSelection, openMergeModal, submitMerge,
   // 2026.11.23(sooyeon.choi) 추가 - 질의ID 접두어 변경
   queryIdPrefix, mergePrefixClashes, prefixTarget, prefixInput, isSavingPrefix, openPrefixModal, closePrefixModal, savePrefix,
+  // 2026.11.26 추가 - 상태별 개수·토스트 동작(실행 취소)·골드셋 확정 확인
+  reviewCounts, runToastAction, showFinalizeModal, isFinalizing, openFinalizeModal, closeFinalizeModal,
 } = useEvalDatasets();
 
 // 2026.07.24(sychoi) 추가 - 평가 전용 OpenAI 키 1회 저장/재사용
@@ -532,7 +598,12 @@ const { hasOpenAIKey, keyInput, savingKey, keyError, loadKeyStatus, saveKey } = 
 const changingKey = ref(false);
 const onSaveKey = async () => { if (await saveKey()) changingKey.value = false; };
 // 2026.11.18(sooyeon.choi) 수정 - vLLM은 모델 목록을 다 불러온 뒤에만 생성 가능
-const canCreateDataset = computed(() => !isGenerating.value
+// 2026.11.26 추가 - 생성 목표 건수 범위(5~200) 검증
+const targetCountError = computed(() => {
+  const n = Number(createForm.value.target_count);
+  return Number.isInteger(n) && n >= 5 && n <= 200 ? '' : '5~200 사이의 정수를 입력하세요.';
+});
+const canCreateDataset = computed(() => !isGenerating.value && !targetCountError.value
   && (createForm.value.llm_backend !== 'openai' || hasOpenAIKey.value)
   && (createForm.value.llm_backend !== 'vllm' || !genModelsLoading.value));
 const submitCreateDataset = () => {
@@ -547,37 +618,104 @@ const openCreate = () => {
   loadGenModels();
 };
 
-onMounted(loadDatasets);
+// 2026.11.25 추가 - 선택한 데이터셋을 URL(?dataset=ID)에 남겨 새로고침·링크 공유 시 유지
+const route = useRoute();
+const router = useRouter();
+watch(() => selectedDataset.value?.dataset_id, (id) => {
+  const current = route.query.dataset;
+  if (String(id ?? '') === String(current ?? '')) return;
+  router.replace({ query: { ...route.query, dataset: id ?? undefined } });
+});
+
+const goRunWithGoldset = (goldset) => {
+  router.push({ path: '/admin/eval/runs', query: { goldset: goldset.goldset_id } });
+};
+
+// 2026.11.26 추가 - 생성 방식 카드(설명·예시 질문)
+const GENERATION_MODES = [
+  { value: 'typed', title: '유형별', icon: 'fa-solid fa-shapes',
+    desc: '사실·절차·비교·멀티홉 4가지 질문 유형을 섞어 만듭니다.',
+    example: '두 절차의 신고 기한은 어떻게 다른가요? (비교형)' },
+  { value: 'law_article', title: '법령 조항', icon: 'fa-solid fa-scale-balanced',
+    desc: '조항별로 고르게 만들고, 질문마다 근거 조항 1개를 둡니다.',
+    example: '안전보건교육은 얼마나 자주 실시해야 하나요?' },
+  { value: 'single_section', title: '일반 문서', icon: 'fa-solid fa-file-lines',
+    desc: '문서 섹션별로 고르게 만들고, 질문마다 근거 섹션 1개를 둡니다.',
+    example: '출장비 정산 때 제출할 서류는 무엇인가요?' },
+];
+
+// 2026.11.26 추가 - 목록 진척 표시
+const approvalPercent = (d) => (d.item_count ? Math.round(((d.approved_count ?? 0) / d.item_count) * 100) : 0);
+const rowProgress = (d) => (d.progress_total ? Math.round(((d.progress_done ?? 0) / d.progress_total) * 100) : 0);
+
+// 2026.11.26 추가 - 행을 누르면 상세(QA 검토)로 스크롤
+const detailAnchor = ref(null);
+const onSelectRow = async (dataset) => {
+  await selectDataset(dataset);
+  await nextTick();
+  detailAnchor.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
+// 2026.11.26 추가 - 검수 상태 칩
+const statusChips = computed(() => [
+  { value: '', label: '전체', count: datasetItemCount.value },
+  { value: 'pending', label: '검토 대기', count: reviewCounts.value.pending },
+  { value: 'approved', label: '승인', count: reviewCounts.value.approved },
+  { value: 'edited', label: '수정됨', count: reviewCounts.value.edited },
+  { value: 'rejected', label: '반려', count: reviewCounts.value.rejected },
+]);
+const setStatusFilter = (value) => {
+  if (statusFilter.value === value) return;
+  statusFilter.value = value;
+  applyFilters();
+};
+const nextGoldsetVersion = computed(() =>
+  (goldsets.value.length ? Math.max(...goldsets.value.map((g) => Number(g.version) || 0)) : 0) + 1);
+
+// 2026.11.26 추가 - 검수 포커스: 승인·반려 뒤 다음 검토 대기 문항으로 이동·강조 (2026.11.26 단축키는 제거)
+const focusedQaId = ref(null);
+const focusItem = (item) => { focusedQaId.value = item?.qa_id ?? null; };
+const scrollFocusedIntoView = async () => {
+  await nextTick();
+  document.querySelector(`[data-qa-id="${focusedQaId.value}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+};
+// 승인·반려 뒤에는 아래쪽의 다음 '검토 대기' 문항으로(없으면 바로 다음 문항으로) 넘어간다
+const advanceAfterReview = (item) => {
+  const list = displayQaItems.value;
+  const rest = list.slice(list.findIndex((i) => i.qa_id === item.qa_id) + 1);
+  const next = rest.find((i) => i.review_status === 'pending') || rest[0];
+  if (!next) return;
+  focusItem(next);
+  scrollFocusedIntoView();
+};
+const onApprove = async (item) => {
+  focusItem(item);
+  if (await approveItem(item)) advanceAfterReview(item);
+};
+const onReject = async (item) => {
+  focusItem(item);
+  if (await rejectItem(item)) advanceAfterReview(item);
+};
+onMounted(async () => {
+  await loadDatasets();
+  const queryId = Number(route.query.dataset);
+  if (!queryId || selectedDataset.value?.dataset_id === queryId) return;
+  const target = datasets.value.find((d) => d.dataset_id === queryId);
+  if (target) await selectDataset(target);
+});
 </script>
 
-<style scoped>
-/* 헤더 고정 + 콘텐츠 영역만 스크롤 (기존 관리 화면과 동일 구조·여백) */
-.admin-layout { display: flex; height: 100dvh; overflow: hidden; background: #f1f5f9; color: #0f172a;
-  font-family: Inter, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; }
-.admin-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
-.admin-header { display: flex; justify-content: space-between; align-items: center;
-  padding: 1.25rem 2rem; background: #fff; border-bottom: 1px solid #e2e8f0; flex-shrink: 0; gap: 1rem; }
-.header-left { display: flex; align-items: center; gap: 0.75rem; }
-.header-text h1 { font-size: 1.25rem; font-weight: 700; }
-.header-text p { color: #64748b; font-size: 0.85rem; margin-top: 2px; }
-.admin-badge { font-size: 0.65rem; background: #fef3c7; color: #b45309; padding: 2px 8px; border-radius: 10px; }
-.btn-hamburger { display: none; background: none; border: none; font-size: 1.2rem; cursor: pointer; }
-.admin-content { --evaluation-overview-card-height: clamp(390px, 45vh, 460px); flex: 1; padding: 1.5rem 2rem; overflow-y: auto; display: flex; flex-direction: column; gap: 1.25rem; }
+<style scoped src="../styles/evalAdmin.css"></style>
 
-.card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.5rem; }
-.card-title { font-weight: 700; font-size: 0.95rem; display: flex; align-items: center; gap: 8px; }
-.card-title .count-hint { font-size: 0.8rem; font-weight: 400; color: #94a3b8; }
-.card-title .refresh-btn { margin-left: auto; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px;
-  width: 30px; height: 30px; cursor: pointer; color: #475569; font-size: 0.8rem; flex-shrink: 0; }
-.card-title .refresh-btn:hover:not(:disabled) { background: #f8fafc; color: #2563eb; }
-.card-title .refresh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+<style scoped>
+/* 2026.11.25 수정 - 레이아웃·카드·버튼·표·모달 공통 규칙은 styles/evalAdmin.css로 이동. 아래는 이 화면 전용 */
+.admin-content { --evaluation-overview-card-height: clamp(390px, 45vh, 460px); }
+
+.card-title .refresh-btn { margin-left: auto; }
 .card-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.9rem; }
 .counts { font-size: 0.82rem; color: #64748b; }
 .counts b { color: #0f172a; }
 .warn-inline { color: #b45309; }
-.muted { color: #94a3b8; }
-.strong { font-weight: 600; }
-.hint { color: #94a3b8; font-size: 0.82rem; }
 /* 2026.11.20(sooyeon.choi) 수정 - 합본 데이터셋 */
 .merge-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 0.5rem 0.75rem; margin-bottom: 0.6rem; font-size: 0.82rem; color: #1e3a8a; }
 .merge-sum { color: #475569; }
@@ -585,7 +723,6 @@ onMounted(loadDatasets);
 .merge-hint { color: #64748b; font-size: 0.78rem; margin: 0 0 0.5rem; }
 .btn-merge { background: #7c3aed; border: 1px solid #7c3aed; color: #fff; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.78rem; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
 .btn-merge:disabled { opacity: 0.45; cursor: not-allowed; }
-.merged-badge { display: inline-block; background: #f5f3ff; color: #7c3aed; border: 1px solid #ddd6fe; border-radius: 999px; padding: 0 0.5rem; font-size: 0.72rem; font-weight: 600; margin-left: 0.25rem; }
 .merged-note { background: #f5f3ff; border: 1px dashed #a78bfa; color: #4c1d95; border-radius: 8px; padding: 0.6rem 0.8rem; margin: 0.6rem 0; font-size: 0.8rem; line-height: 1.6; }
 .merge-list { margin: 0.2rem 0 0; padding-left: 1.2rem; font-size: 0.85rem; line-height: 1.7; color: #334155; }
 .merge-rules { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.78rem; line-height: 1.7; color: #64748b; }
@@ -604,8 +741,6 @@ onMounted(loadDatasets);
 .key-edit input { flex: 1; min-width: 0; }
 .link-btn { background: none; border: none; color: #2563eb; font-size: 0.78rem; cursor: pointer; padding: 0; }
 .key-error { color: #b91c1c; font-size: 0.75rem; }
-.btn-mini { background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.4rem 0.7rem; font-size: 0.78rem; cursor: pointer; white-space: nowrap; }
-.btn-mini:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* 미선택 상태 안내 (데이터셋 목록 제목 바로 아래 한 줄) */
 .list-guide { display: flex; align-items: center; gap: 6px; margin-top: 0.5rem;
@@ -614,14 +749,7 @@ onMounted(loadDatasets);
 /* 안내 문구가 있을 때 아래 표와의 간격 확보 */
 .list-guide + .dataset-table-scroll { margin-top: 1.7rem; }
 
-.empty-state { text-align: center; color: #94a3b8; padding: 2rem 0; }
-.empty-state i { font-size: 1.6rem; margin-bottom: 0.5rem; display: block; }
-
-.data-table { width: 100%; border-collapse: collapse; font-size: 0.83rem; margin-top: 0.9rem; }
-.data-table th { text-align: left; color: #64748b; font-weight: 600; padding: 0.5rem 0.6rem; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
-.data-table td { padding: 0.55rem 0.6rem; border-bottom: 1px solid #f1f5f9; }
-.data-table th.center, .data-table td.center { text-align: center; }
-.data-table td.center .btn-delete-doc { margin: 0 auto; }
+.data-table { margin-top: 0.9rem; }
 .data-table tbody tr { cursor: pointer; }
 .data-table tbody tr:hover { background: #f8fafc; }
 .data-table tbody tr.selected { background: #eff6ff; }
@@ -656,7 +784,6 @@ onMounted(loadDatasets);
 /* 배지는 좁아져도 세로로 쪼개지지 않도록 */
 .qa-meta > span { white-space: nowrap; }
 .type-badge { font-size: 0.7rem; background: #e0e7ff; color: #4338ca; padding: 2px 7px; border-radius: 8px; }
-.status-badge { font-size: 0.7rem; padding: 2px 8px; border-radius: 10px; background: #e2e8f0; color: #475569; }
 .status-badge.generating { background: #dbeafe; color: #1d4ed8; }
 .status-badge.review, .status-badge.pending { background: #fef9c3; color: #a16207; }
 .status-badge.finalized, .status-badge.approved, .status-badge.edited { background: #dcfce7; color: #15803d; }
@@ -666,47 +793,43 @@ onMounted(loadDatasets);
 .behavior-badge { font-size: 0.7rem; background: #fae8ff; color: #a21caf; padding: 2px 7px; border-radius: 8px; }
 .tag { font-size: 0.68rem; background: #ecfeff; color: #0e7490; padding: 2px 6px; border-radius: 8px; }
 
-.pagination { display: flex; justify-content: center; align-items: center; gap: 0.8rem; margin-top: 1rem; font-size: 0.82rem; }
-.pagination button { background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0.35rem 0.8rem; cursor: pointer; }
-.pagination button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* 2026.11.26 추가 - 검토 카드 상단(개수 + 골드셋 확정), 상태 칩, 포커스, 단축키 안내, 확정 확인 */
+.card-header-actions { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; justify-content: flex-end; }
+.status-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.7rem; }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #cbd5e1; border-radius: 999px;
+  padding: 0.3rem 0.8rem; font-size: 0.78rem; color: #475569; cursor: pointer; }
+.status-chip b { font-weight: 700; color: #0f172a; }
+.status-chip:hover { background: #f8fafc; }
+.status-chip.on { background: #eff6ff; border-color: #60a5fa; color: #1d4ed8; }
+.status-chip.on b { color: #1d4ed8; }
+.status-chip.pending b { color: #a16207; }
+.status-chip.rejected b { color: #b91c1c; }
+.qa-item.focused { box-shadow: 0 0 0 2px #93c5fd; border-color: #60a5fa; }
+/* 2026.11.26 추가 - 목록 진척 막대·관리 열·상세 위치·생성 방식 카드 */
+.qa-progress-cell { display: flex; align-items: center; gap: 0.5rem; justify-content: center; }
+.qa-progress { width: 72px; height: 6px; background: #e2e8f0; border-radius: 3px; overflow: hidden; flex-shrink: 0; }
+.qa-progress-fill { height: 100%; background: #22c55e; }
+.qa-progress-text { font-size: 0.78rem; color: #475569; white-space: nowrap; min-width: 52px; text-align: left; }
+.row-actions { display: flex; gap: 6px; justify-content: center; }
+.row-actions .btn-download-excel { margin: 0; }
+.detail-anchor { scroll-margin-top: 0.5rem; height: 0; margin-bottom: -1.25rem; }
+.mode-cards { display: grid; gap: 0.5rem; }
+.mode-card { position: relative; display: flex; flex-direction: column; gap: 2px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0.6rem 0.75rem; cursor: pointer; }
+.mode-card:hover { background: #f8fafc; }
+.mode-card.on { border-color: #60a5fa; background: #eff6ff; box-shadow: 0 0 0 1px #60a5fa; }
+.mode-card input { position: absolute; opacity: 0; pointer-events: none; }
+.mode-card:focus-within { outline: 2px solid #93c5fd; outline-offset: 1px; }
+.mode-title { font-size: 0.85rem; font-weight: 700; color: #0f172a; display: inline-flex; align-items: center; gap: 6px; }
+.mode-title i { color: #2563eb; width: 16px; }
+.mode-desc { font-size: 0.76rem; color: #475569; }
+.mode-example { font-size: 0.72rem; color: #94a3b8; }
+.finalize-summary { font-size: 0.88rem; line-height: 1.6; color: #334155; margin-bottom: 0.75rem; }
+.finalize-warn { display: flex; gap: 0.5rem; align-items: flex-start; background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+  border-radius: 8px; padding: 0.55rem 0.7rem; font-size: 0.8rem; line-height: 1.55; margin-bottom: 1rem; }
+.finalize-warn i { margin-top: 3px; }
+.field-error { color: #b91c1c; font-size: 0.75rem; }
+.modal-body input.invalid { border-color: #f87171; }
 
-.progress-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; margin-bottom: 0.6rem; }
-.progress-bar { height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; }
-.progress-fill { height: 100%; background: #2563eb; transition: width 0.3s; }
-
-.finalize-row { display: flex; gap: 0.5rem; margin-top: 0.9rem; }
-.finalize-row input { flex: 1; }
-
-.btn-primary { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 0.55rem 1rem; font-size: 0.85rem; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: #fff; border: 1px solid #cbd5e1; color: #475569; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.78rem; cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
-.btn-secondary.danger { color: #b91c1c; border-color: #fca5a5; }
-.btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-cancel { background: #fff; border: 1px solid #cbd5e1; color: #475569; border-radius: 8px; padding: 0.55rem 1.1rem; font-size: 0.85rem; cursor: pointer; }
-/* 문서 관리(AdminView)의 .btn-delete-doc과 동일 스펙 */
-.btn-delete-doc {
-  background: none;
-  border: 1px solid #fecaca;
-  color: #dc2626;
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  transition: all 0.15s;
-}
-.btn-delete-doc:hover:not(:disabled) { background: #fef2f2; }
-.btn-delete-doc:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-download-excel {
-  background: none; border: 1px solid #bbf7d0; color: #15803d; width: 30px; height: 30px;
-  border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  margin: 0 auto; font-size: 0.8rem; transition: all 0.15s;
-}
-.btn-download-excel:hover:not(:disabled) { background: #f0fdf4; }
-.btn-download-excel:disabled { opacity: 0.45; cursor: not-allowed; }
 .icon-btn { background: none; border: 1px solid transparent; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; color: #64748b; }
 .icon-btn.approve:hover { color: #15803d; background: #dcfce7; }
 .icon-btn.edit:hover { color: #1d4ed8; background: #dbeafe; }
@@ -716,20 +839,9 @@ input, select, textarea { padding: 0.5rem 0.6rem; border: 1px solid #cbd5e1; bor
   font-size: 0.85rem; box-sizing: border-box; font-family: inherit; }
 input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; margin-top: 3px; }
 .filter-row select { min-width: 130px; }
-.alert.error { background: #fef2f2; color: #b91c1c; padding: 0.7rem 1rem; border-radius: 8px; font-size: 0.85rem; }
 
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; z-index: 60; padding: 1rem; }
-.delete-dataset-overlay { left: 260px; align-items: flex-start; padding: clamp(96px, 18vh, 180px) 1rem 1rem; box-sizing: border-box; }
-.modal { background: #fff; border-radius: 14px; width: min(440px, 92vw); box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18); max-height: 90vh; overflow-y: auto; }
+.modal { width: min(440px, 92vw); }
 .modal.wide { width: min(620px, 94vw); }
-.confirm-modal { width: min(420px, 92vw); padding: 1.5rem; text-align: center; }
-.confirm-icon { width: 48px; height: 48px; margin: 0 auto 0.9rem; border-radius: 50%; display: grid; place-items: center; background: #fee2e2; color: #dc2626; font-size: 1.2rem; }
-.confirm-modal h3 { font-size: 1.05rem; font-weight: 700; color: #0f172a; }
-.confirm-modal p { margin: 0.75rem 0 1.25rem; color: #64748b; font-size: 0.88rem; line-height: 1.65; }
-.confirm-modal strong { color: #0f172a; }
-.confirm-actions { display: flex; justify-content: flex-end; gap: 0.6rem; }
-.btn-danger { background: #dc2626; color: #fff; border: none; border-radius: 8px; padding: 0.55rem 1rem; font-size: 0.85rem; cursor: pointer; }
-.btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
 .modal-head { padding: 1.4rem 1.5rem 0.4rem; }
 .modal-head h3 { font-size: 1.05rem; font-weight: 700; display: flex; align-items: center; gap: 9px; }
 .modal-head h3 i { color: #2563eb; }
@@ -746,26 +858,13 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
 
 /* 2026.11.02(woojin.jung) 수정 - 반응형(태블릿/모바일) 대응 */
 @media (max-width: 1024px) {
-  .admin-header { padding: 1rem 1.5rem; }
-  .admin-content { padding: 1.25rem 1.5rem; }
   .dataset-table-scroll .data-table td.center { white-space: nowrap; }
-  .modal { width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+  .modal { width: min(440px, calc(100vw - 32px)); }
   .modal.wide { width: min(620px, calc(100vw - 32px)); }
-  .confirm-modal { width: min(420px, calc(100vw - 32px)); }
-}
-/* 2026.11.03(woojin.jung) 수정 - 태블릿 가로는 데스크톱, 세로는 모바일 레이아웃(사이드바 숨김) */
-@media (max-width: 768px), (max-width: 1024px) and (orientation: portrait), (max-width: 1024px) and (max-height: 500px) {
-  .btn-hamburger { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; }
-  .delete-dataset-overlay { left: 0; }
 }
 @media (max-width: 768px) {
-  .admin-header { padding: 0.85rem 1rem; flex-wrap: wrap; }
+  .admin-header { flex-wrap: wrap; }
   .header-left { min-width: 0; flex: 1 1 auto; }
-  .header-text h1 { font-size: 1.1rem; }
-  .header-text p { display: none; }
-  .admin-content { padding: 1rem; gap: 1rem; }
-  .card { padding: 1rem; }
-  .delete-dataset-overlay { padding-top: 12vh; }
   .card-header { flex-wrap: wrap; gap: 0.4rem 1rem; }
   .card-header .card-title { min-width: 0; overflow-wrap: anywhere; }
   .filter-row select { flex: 1 1 130px; }
@@ -773,16 +872,40 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
   .qa-row { flex-wrap: wrap; }
   .qa-actions { width: 100%; justify-content: flex-end; }
   .icon-btn { width: 40px; height: 40px; }
-  .finalize-row { flex-wrap: wrap; }
-  .finalize-row input { flex: 1 1 100%; }
-  .finalize-row .btn-primary { flex: 1 1 100%; justify-content: center; white-space: normal; }
+  .card-header-actions { width: 100%; justify-content: space-between; }
   .modal-head { padding: 1.1rem 1rem 0.3rem; }
   .modal-body { padding: 0.6rem 1rem 0.3rem; }
   .modal-actions { padding: 0.6rem 1rem 1rem; }
   .key-edit { flex-wrap: wrap; }
 }
+/* 2026.11.26 추가 - 반응형 보완: 휴대폰은 목록·골드셋 표를 카드로, 상태 칩·확정 버튼 터치 영역 확대 */
+@media (max-width: 768px) {
+  .dataset-table-scroll .data-table { min-width: 0; }
+  .dataset-table-scroll { border: 0; border-radius: 0; }
+  .dataset-table-scroll .data-table tbody tr { border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 0.5rem; }
+  .dataset-table-scroll .data-table tbody tr.selected { border-color: #93c5fd; }
+  .dataset-table-scroll .data-table.stack-table td.strong, .dataset-table-scroll .data-table.stack-table td.strong + td { min-width: 0; }
+  .qa-progress-cell { justify-content: flex-start; }
+  .row-actions { justify-content: flex-start; }
+  .goldset-table td.stack-full .btn-secondary { width: 100%; justify-content: center; }
+  .status-chip { min-height: 36px; }
+  .card-header-actions .btn-primary { flex: 1 1 auto; justify-content: center; }
+  .merge-bar .btn-secondary, .merge-bar .btn-merge { flex: 1 1 auto; justify-content: center; min-height: 40px; }
+}
 @media (max-width: 480px) {
   .header-actions .btn-primary { padding: 0.55rem 0.75rem; }
   .filter-row .btn-secondary { flex: 1 1 auto; justify-content: center; min-height: 36px; }
+}
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (max-width: 1280px) {
+  .dataset-table-scroll .data-table td.center { white-space: nowrap; }
+  .dataset-table-scroll .data-table td.strong { min-width: 140px; }
+  .dataset-table-scroll .data-table td.strong + td { min-width: 160px; }
+}
+.modal-head { position: sticky; top: 0; z-index: 1; background: #fff; }
+.modal-actions { position: sticky; bottom: 0; background: #fff; }
+@media (max-width: 768px), (max-height: 500px) {
+  .dataset-list-card { height: auto; min-height: 0; }
+  .dataset-table-scroll { flex: none; max-height: max(240px, 55dvh); }
 }
 </style>

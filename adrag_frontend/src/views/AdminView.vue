@@ -2462,4 +2462,24 @@ code {
     align-items: flex-start;
   }
 }
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+.doc-table:has(.btn-drawing-result) {
+  min-width: calc(var(--filename-column-width, 340px) + 1180px);
+}
+.doc-table:has(.btn-drawing-result) .col-actions {
+  width: 380px;
+}
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (max-width: 768px) {
+  .topic-filter-bar {
+    position: relative;
+  }
+  .topic-more {
+    position: static;
+  }
+  .topic-menu {
+    width: min(280px, 100%);
+    box-sizing: border-box;
+  }
+}
 </style>

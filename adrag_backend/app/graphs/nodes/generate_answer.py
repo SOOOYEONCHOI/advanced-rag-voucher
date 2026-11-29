@@ -66,6 +66,8 @@ async def generate_answer(state: PipelineState, deps: GraphDependencies | None =
         timing = state.get("timing")
         if isinstance(timing, dict):
             timing.pop(FIRST_TOKEN_AT_KEY, None)
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 3) 질의별 답변 생성 요청 시작 시점부터 문서 검색, 재랭킹 및 최종 답변 생성 완료 시점까지의 소요 시간을 측정하는 코드 (② (참고) 답변 첫 토큰 수신 시각 기록)
         async for token in llm_service.chat_stream(messages, usage_sink=usage):
             if not answer_parts and isinstance(timing, dict):
                 timing[FIRST_TOKEN_AT_KEY] = time.time()

@@ -47,6 +47,8 @@ class RerankerClient:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] NDCG@5 - 2) 임베딩 모델 및 Reranker 모델을 불러오는 코드 (⑥ Reranker 모델 이름·GPU 서버 주소·시간 제한·출력 개수 설정)
         self.top_k = settings.reranker_top_k
         # 2026.04.21(sooyeon.choi) 수정 - 로컬 모델 로드 제거, vLLM API URL/모델명 사용
         self.api_url = settings.reranker_api_url.rstrip("/")
@@ -80,6 +82,8 @@ class RerankerClient:
         if not documents:
             return []
 
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] NDCG@5 - 4) 하이브리드 검색 결과를 Reranker 모델에 입력하여 질의와 문서 청크 간 관련도를 평가하고 검색 결과를 재정렬하는 코드 (⑤ 질의–청크 관련도 점수 계산 후 점수 순 정렬, 상위 개수 반환)
         scores = await self._call_score_api(query, documents)
 
         scored = list(enumerate(scores))
@@ -90,6 +94,8 @@ class RerankerClient:
     # ── 내부 HTTP 호출 ────────────────────────────────────
 
     # 2026.04.21(sooyeon.choi) 수정 - vLLM /v1/score 엔드포인트 호출 메서드 추가
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] NDCG@5 - 4) 하이브리드 검색 결과를 Reranker 모델에 입력하여 질의와 문서 청크 간 관련도를 평가하고 검색 결과를 재정렬하는 코드 (⑥ GPU 서버 Reranker 모델(vLLM /v1/score) 점수 요청)
     async def _call_score_api(
         self,
         query: str,

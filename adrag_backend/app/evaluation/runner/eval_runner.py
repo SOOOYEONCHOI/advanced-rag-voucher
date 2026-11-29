@@ -52,6 +52,10 @@ async def _execute_run(run_id: int) -> None:
         run = repo.get_run(run_id)
         if not run:
             return
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] Recall@10 - 1) 시험 데이터 및 정답 데이터를 불러오는 코드 (① 골드셋(시험 데이터셋) 문항 목록·검색 컬렉션 로드)
+        # [AI+ 시험] NDCG@5 - 1) 시험 데이터 및 정답 데이터를 불러오는 코드 (① 골드셋(시험 데이터셋) 문항 목록·검색 컬렉션 로드)
+        # [AI+ 시험] 반환 시간 - 1) 시험 데이터를 불러오는 코드 (① 골드셋(시험 데이터셋) 문항 목록 로드)
         goldset = repo.get_goldset(run["goldset_id"])
         items = json.loads(goldset["items_snapshot_json"])
         config = json.loads(run["config_json"])
@@ -65,6 +69,8 @@ async def _execute_run(run_id: int) -> None:
 
         run_type = run["run_type"]
         # 시험 4: 답변 생성 시간이 포함된 평가는 질의를 순차 실행한다.
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 2) 시험 데이터를 We.RAG에 입력하여 질의별 답변 생성을 요청하는 코드 (① 전체 RAG 평가는 1건씩 순차 실행)
         semaphore = asyncio.Semaphore(1 if run_type in ("full", "end_to_end") else int(config.get("concurrency", 3)))
 
         async def _process(item: Dict[str, Any]) -> None:
@@ -76,6 +82,8 @@ async def _execute_run(run_id: int) -> None:
                 try:
                     # 2026.11.20(sooyeon.choi) 수정 - 합본 문항은 원본 컬렉션에서 검색(없으면 골드셋 컬렉션, 기존 동작)
                     fields = await _evaluate_item(item, run_type, config, item_collection(item, collection_name))
+                    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+                    # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (④ 문항 1건 끝날 때마다 결과 저장)
                     repo.insert_item_result(run_id, qa_id, **fields)
                 except Exception as e:
                     logger.error(f"[eval] run {run_id} qa {qa_id} 실패: {e}")
@@ -92,6 +100,10 @@ async def _execute_run(run_id: int) -> None:
             repo.update_run_status(run_id, "cancelled")
             logger.info(f"[eval] run {run_id} 취소됨")
         else:
+            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (① 전 문항 평가 후 전체 집계 시작)
+            # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (① 전 문항 평가 후 전체 집계 시작)
+            # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (① 전 문항 평가 후 전체 집계 시작)
             _aggregate_and_save_metrics(repo, run_id, items)
             repo.update_run_status(run_id, "completed")
             logger.info(f"[eval] run {run_id} 완료")
@@ -120,13 +132,19 @@ async def _evaluate_item(
         # 운영 RAG 1회 실행 결과로 검색·답변·Citation을 함께 평가한다.
         from app.evaluation.runner.e2e_evaluator import evaluate_end_to_end
         # 운영 RAG 파이프라인 실행
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 2) 시험 데이터를 We.RAG에 입력하여 질의별 답변 생성을 요청하는 코드 (② 문항마다 답변 생성 평가 호출)
         e2e_fields = await evaluate_end_to_end(item, config, collection_name)
         fields.update(e2e_fields)
 
     # 2026.11.17(sooyeon.choi) 수정 - full은 그래프 실행 시간(어댑터 측정)을 쓰고, 없을 때만 항목 전체 시간
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (② 반환 시간이 비었을 때만 항목 전체 시간으로 보완)
     if fields.get("latency_ms") is None:
         fields["latency_ms"] = int((time.monotonic() - started) * 1000)
     # 2026.11.19(sooyeon.choi) 수정 - 반환 시간 지표(시험 4)를 넣기 위해 latency_ms 확정 뒤에 정규화
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (③ 저장 전 문항 지표 정리 호출)
     fields["metric_status_json"] = _build_item_metric_status(fields, run_type, config)
     return fields
 
@@ -143,6 +161,8 @@ def _timing_metrics(latency_ms: Any, timing: Any) -> Dict[str, MetricResult]:
         except json.JSONDecodeError:
             timing = {}
     output: Dict[str, MetricResult] = {}
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (③ 반환 시간·첫 토큰 시간을 지표 키로 정리, 없으면 측정 누락)
     latency = _number(latency_ms)
     output[RESPONSE_TIME_KEY] = (
         MetricResult(latency, "evaluated") if latency is not None else MetricResult(None, "excluded", "missing_latency")
@@ -198,6 +218,8 @@ def _build_item_metric_status(
                 reason if reason else ("missing_gold_chunks" if value is None else None),
             ).as_dict()
 
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (③ 반환 시간·첫 토큰 시간 지표 정리 호출)
     if scope in ("full", "end_to_end"):
         for key, result in _timing_metrics(fields.get("latency_ms"), fields.get("timing_json")).items():
             output[key] = result.as_dict()
@@ -222,6 +244,9 @@ async def _evaluate_retrieval(
     from app.evaluation.adapters.retrieval_adapter import EvalRetriever
     from app.evaluation.adapters.reranker_adapter import EvalReranker
 
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] Recall@10 - 1) 시험 데이터 및 정답 데이터를 불러오는 코드 (③ 문항별 질의문·정답 청크ID 집합·검색 후보 수 N)
+    # [AI+ 시험] NDCG@5 - 1) 시험 데이터 및 정답 데이터를 불러오는 코드 (③ 문항별 질의문·정답 청크ID 집합·최종 문서 수 K)
     question = item["question"]
     gold_ids: Set[str] = set(_parse_json_list(item.get("gold_chunk_ids")))
     top_k = int(config.get("retrieval_top_n", config.get("top_k", 10)))
@@ -237,16 +262,23 @@ async def _evaluate_retrieval(
             for channel in [*channels, *(["rerank"] if config.get("enable_rerank", True) else [])]
         }
 
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] Recall@10 - 2) 임베딩 모델 및 하이브리드 검색에 필요한 구성 요소를 불러오는 코드 (① 평가용 검색기 생성)
+    # [AI+ 시험] NDCG@5 - 2) 임베딩 모델 및 Reranker 모델을 불러오는 코드 (① 평가용 검색기 생성)
     retriever = EvalRetriever()
     result: Dict[str, Any] = {}
     rrf_hits = None
 
     for channel in channels:
         if channel == "rrf":
+            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # [AI+ 시험] Recall@10 - 3) 시험 데이터를 입력하여 임베딩 기반 의미 검색과 BM25 기반 키워드 검색을 수행하는 코드 (① 시험 질의로 하이브리드 검색 요청, 상위 N=10)
             hits = await retriever.search_rrf(question, top_k, collection_name)
             rrf_hits = hits
         else:
             hits = await retriever.search_channel(channel, question, top_k, collection_name)
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] Recall@10 - 5) 상위 10개 검색 결과와 정답 데이터를 비교하여 정답 근거 청크의 포함 여부를 확인하는 코드 (① 검색 청크ID 목록과 정답 청크ID를 지표 계산에 전달)
         retrieved_ids = [chunk_id for chunk_id, _, _ in hits]
         retrieval_k_values = tuple(sorted(set((*_K_VALUES, top_k))))
         # 2026.11.17(sooyeon.choi) 삭제 - 문서 단위(document_*) 지표(청크 정답 기준과 이중 집계)
@@ -261,12 +293,18 @@ async def _evaluate_retrieval(
         # 2026.11.17(sooyeon.choi) 수정 - 재랭킹 입력·출력 수를 운영과 맞춤
         #   기존: RRF 상위 N(10)개만 재랭킹해 상위 K(5)개 → 운영(후보 candidate_top_k개 → reranker_top_k개)보다
         #   후보가 적어 NDCG@5가 운영과 다르게 나왔다. 지표 cutoff는 1,3,5,10 + K로 통일(full 평가와 동일).
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] NDCG@5 - 3) 시험 데이터를 입력하여 임베딩 기반 의미 검색과 BM25 기반 키워드 검색을 수행하는 코드 (① 운영과 같은 후보 수(candidate_top_k)로 하이브리드 검색)
         candidate_top_k = max(top_k, int(settings.candidate_top_k))
         rerank_output_k = max(rerank_top_k, int(settings.reranker_top_k))
         if rrf_hits is None or len(rrf_hits) < candidate_top_k:
             rrf_hits = await retriever.search_rrf(question, candidate_top_k, collection_name)
         try:
+            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # [AI+ 시험] NDCG@5 - 4) 하이브리드 검색 결과를 Reranker 모델에 입력하여 질의와 문서 청크 간 관련도를 평가하고 검색 결과를 재정렬하는 코드 (① 검색 후보·질의를 Reranker에 전달)
             reranked = await EvalReranker().rerank(question, rrf_hits, top_k=rerank_output_k)
+            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # [AI+ 시험] NDCG@5 - 5) 재정렬된 상위 5개 문서 청크의 관련도 및 순위를 정답 데이터와 비교하여 질의별 NDCG@5를 산출하는 코드 (① 재정렬 청크ID 목록과 정답 청크ID를 지표 계산에 전달)
             reranked_ids = [chunk_id for chunk_id, _, _ in reranked]
             rerank_metrics = compute_channel_metrics(
                 reranked_ids, gold_ids, tuple(sorted({*_K_VALUES, rerank_top_k}))
@@ -334,6 +372,10 @@ def _aggregate_and_save_metrics(
     items: List[Dict[str, Any]],
 ) -> None:
     """항목별 결과를 세그먼트(all + type:* + tag:*)로 집계해 저장한다."""
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (② 저장된 문항별 결과 조회, 결과 없는 문항은 오류로 추가)
+    # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (② 저장된 문항별 결과 조회, 결과 없는 문항은 오류로 추가)
+    # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (② 저장된 문항별 결과 조회, 결과 없는 문항은 오류로 추가)
     results = repo.list_item_results(run_id, page_size=10000)["items"]
     result_ids = {row["qa_id"] for row in results}
     results = [*results, *[
@@ -365,11 +407,16 @@ def _aggregate_and_save_metrics(
         if row["status"] != "ok":
             error_count += 1
             # 단계 결과가 남아 있으면 검색·재랭킹은 독립적으로 집계한다.
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (② 실행 오류 문항은 오류로 수집, ④에서 0으로 계산)
+        # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (② 실행 오류 문항은 오류로 수집, ④에서 0으로 계산)
         if row["status"] != "ok" and not row.get("retrieval_json"):
             for key in official_keys:
                 if key in (RESPONSE_TIME_KEY, FIRST_TOKEN_KEY):
                     continue
                 add(segments, key, MetricResult(None, "error", "item_execution_error"))
+            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (② 실행 오류 문항의 반환 시간 수집)
             if scope in ("full", "end_to_end"):
                 for key, result in _timing_metrics(row.get("latency_ms"), row.get("timing_json")).items():
                     add(segments, key, result)
@@ -380,6 +427,9 @@ def _aggregate_and_save_metrics(
             for channel, metrics in retrieval.items():
                 if not isinstance(metrics, dict):
                     continue
+                # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+                # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (② 검색 오류·제외 문항은 오류·제외로 수집, ④에서 0으로 계산)
+                # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (② 재랭킹 오류·제외 문항은 오류·제외로 수집, ④에서 0으로 계산)
                 if metrics.get("skipped") or metrics.get("error"):
                     status = "excluded" if metrics.get("skipped") else "error"
                     reason = metrics.get("reason") or f"{channel}_error"
@@ -393,6 +443,9 @@ def _aggregate_and_save_metrics(
                     #   rerank mrr@k 별칭 삭제
                     if not is_aggregated_retrieval_metric(key):
                         continue
+                    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+                    # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (② 질의별 retrieval.rrf.hit@10 값 수집)
+                    # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (② 질의별 retrieval.rerank.ndcg@5 값 수집)
                     metric_key = f"retrieval.{channel}.{key}"
                     if isinstance(value, (int, float)) and not isinstance(value, bool):
                         add(segments, metric_key, MetricResult(float(value), "evaluated"))
@@ -436,6 +489,8 @@ def _aggregate_and_save_metrics(
             add_bool_rate(segments, "answer.refusal_correct_rate", guardrail.get("refusal_correct"))
 
         # 2026.11.19(sooyeon.choi) 추가 - 시험 4 답변 생성 평균 반환 시간(ms)·첫 토큰 시간(전체 RAG 평가만)
+        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (② 질의별 반환 시간·첫 토큰 시간 수집)
         if scope in ("full", "end_to_end"):
             for key, result in _timing_metrics(row.get("latency_ms"), row.get("timing_json")).items():
                 add(segments, key, result)
@@ -444,14 +499,21 @@ def _aggregate_and_save_metrics(
     for seg, kv in buckets.items():
         seg_metrics: Dict[str, Any] = {}
         for key, results_for_key in kv.items():
+            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (④ 측정값 합계 ÷ 건수 평균)
             aggregate = MetricAggregate.from_results(results_for_key)
             value = aggregate.as_dict()
             # 시험 4: 측정 누락을 제외한 부분 평균을 공식 평균으로 표시하지 않는다.
+            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (⑤ 측정 누락 시 공식 평균 비움)
             if key == RESPONSE_TIME_KEY and aggregate.evaluated_count != aggregate.total_count:
                 value["value"] = None
                 value["std"] = None
             # 2026.11.19(sooyeon.choi) 추가 - 합의서 시험 1·2 계산식: 분모 = 전체 시험 질의 수.
             #   실행 오류·정답 없음(제외) 질의는 0으로 센다(평가 건수·제외·오류 건수는 그대로 표시)
+            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (④ 질의별 값 합계 ÷ 전체 시험 질의 수)
+            # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (④ 질의별 값 합계 ÷ 전체 시험 질의 수)
             if key in ALL_DENOMINATOR_KEYS and aggregate.total_count:
                 evaluated_sum = sum(float(r.value) for r in results_for_key if r.status == "evaluated")
                 value["value"] = evaluated_sum / aggregate.total_count
@@ -470,4 +532,8 @@ def _aggregate_and_save_metrics(
     total = len(results)
     if total:
         metrics.setdefault("all", {})["run.error_rate"] = error_count / total
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (⑤ 집계 결과 저장)
+    # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (⑤ 집계 결과 저장)
+    # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (⑥ 집계 결과 저장)
     repo.save_run_metrics(run_id, metrics)

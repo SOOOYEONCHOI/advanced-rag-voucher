@@ -159,6 +159,7 @@ def _render_sheet_preview(
     python_executable: str,
     soffice_executable: str,
     timeout_seconds: int,
+    highlight: bool = True,
 ) -> bytes:
     if not worker_path.is_file():
         raise SheetPreviewError("시트 미리보기 Worker를 찾을 수 없습니다.")
@@ -188,6 +189,9 @@ def _render_sheet_preview(
             "--profile", str(profile_dir),
             "--soffice", soffice_executable,
         ]
+        # 2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강: VLM 입력용 렌더링은 강조 도형을 넣지 않는다
+        if not highlight:
+            command.append("--no-highlight")
         process = subprocess.Popen(
             command,
             stdout=subprocess.PIPE,

@@ -60,6 +60,8 @@ async def evaluate_end_to_end(
     collection_name: str,
 ) -> Dict[str, Any]:
     """QA 1건의 end-to-end 평가 결과 필드를 반환한다."""
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] 반환 시간 - 1) 시험 데이터를 불러오는 코드 (③ 문항별 질의문 추출)
     question = item["question"]
     gold_answer = item.get("gold_answer", "")
     gold_chunk_ids: Set[str] = set(_parse_list(item.get("gold_chunk_ids")))
@@ -67,6 +69,8 @@ async def evaluate_end_to_end(
     expected_behavior = item.get("expected_behavior", "answer")
 
     # 1) RAG 전체 실행 (그래프 직접 호출 — reranked_chunks에 chunk_id 포함)
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] 반환 시간 - 2) 시험 데이터를 We.RAG에 입력하여 질의별 답변 생성을 요청하는 코드 (③ 시험 질의문을 RAG 파이프라인에 넣어 실행 요청)
     result = await _get_pipeline().run(
         query=question,
         collection_name=collection_name,
@@ -75,6 +79,8 @@ async def evaluate_end_to_end(
     )
 
     system_answer = result["answer"]
+    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (① 측정한 반환 시간(latency_ms)·첫 토큰 시간(timing_json)을 문항 결과에 담음)
     fields: Dict[str, Any] = {
         # 2026.11.17(sooyeon.choi) 추가 - 응답시간은 그래프 실행(검색→재랭킹→답변 생성)만 측정
         "latency_ms": result.get("latency_ms"),

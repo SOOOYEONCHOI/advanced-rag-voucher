@@ -3,6 +3,8 @@
     <div v-if="message" class="app-toast" :class="[type, { 'admin-position': adminPosition }]" role="status" aria-live="polite">
       <i class="app-toast-icon" :class="type === 'success' ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-exclamation'"></i>
       <span class="app-toast-text">{{ message }}</span>
+      <!-- 2026.11.26 추가 - 선택 동작 버튼(예: 실행 취소). actionLabel이 없으면 표시하지 않음 -->
+      <button v-if="actionLabel" class="app-toast-action" type="button" @click="$emit('action')">{{ actionLabel }}</button>
       <button class="app-toast-close" type="button" aria-label="알림 닫기" @click="$emit('close')">
         <i class="fa-solid fa-xmark"></i>
       </button>
@@ -13,11 +15,12 @@
 <script>
 export default {
   name: 'AppToast',
-  emits: ['close'],
+  emits: ['close', 'action'],
   props: {
     message: { type: String, default: '' },
     type: { type: String, default: 'success' },
     adminPosition: { type: Boolean, default: false },
+    actionLabel: { type: String, default: '' },
   },
 };
 </script>
@@ -85,6 +88,22 @@ export default {
   transition:
     background 0.15s ease,
     color 0.15s ease;
+}
+.app-toast-action {
+  background: none;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 3px 12px;
+  color: #2563eb;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.app-toast-action:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
 }
 .app-toast-close:hover {
   background: #f1f5f9;

@@ -1,0 +1,562 @@
+/* 2026.11.25 추가 - RAG 평가 화면(평가 데이터셋·평가 실행·평가 대시보드) 공통 스타일.
+   각 화면에서 <style scoped src="../styles/evalAdmin.css"> 로 불러온다(scoped 유지).
+   화면마다 의미가 다른 것(상태 배지 색, 유형 배지, 모달 폭, 입력 요소)은 각 화면에 둔다. */
+
+/* ── 레이아웃: 헤더 고정 + 콘텐츠 영역만 스크롤 (기존 관리 화면과 동일 구조·여백) ── */
+.admin-layout {
+  display: flex;
+  height: 100dvh;
+  overflow: hidden;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-family: Inter, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+}
+.admin-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.admin-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1.25rem 2rem;
+  background: #fff;
+  border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0;
+  gap: 1rem;
+}
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.header-text h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.header-text p {
+  color: #64748b;
+  font-size: 0.85rem;
+  margin-top: 2px;
+}
+.admin-badge {
+  font-size: 0.65rem;
+  background: #fef3c7;
+  color: #b45309;
+  padding: 2px 8px;
+  border-radius: 10px;
+  vertical-align: middle;
+}
+.btn-hamburger {
+  display: none;
+  background: none;
+  border: none;
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+.admin-content {
+  flex: 1;
+  padding: 1.5rem 2rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* ── 카드 ── */
+.card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+.card-title {
+  font-weight: 700;
+  font-size: 0.95rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.count-hint {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: #94a3b8;
+}
+.muted {
+  color: #94a3b8;
+}
+.strong {
+  font-weight: 600;
+}
+.hint {
+  color: #94a3b8;
+  font-size: 0.82rem;
+}
+.empty-state {
+  text-align: center;
+  color: #94a3b8;
+  padding: 2rem 0;
+}
+.empty-state i {
+  font-size: 1.6rem;
+  margin-bottom: 0.5rem;
+  display: block;
+}
+.alert.error {
+  background: #fef2f2;
+  color: #b91c1c;
+  padding: 0.7rem 1rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+/* ── 버튼 ── */
+.btn-primary {
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 0.55rem 1rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-secondary {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  border-radius: 6px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.btn-secondary:hover:not(:disabled) {
+  background: #f8fafc;
+}
+.btn-secondary.danger {
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-cancel {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  border-radius: 8px;
+  padding: 0.55rem 1.1rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.btn-danger {
+  background: #dc2626;
+  color: #fff;
+  border: 1px solid #dc2626;
+  border-radius: 8px;
+  padding: 0.55rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+.btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-mini {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn-mini:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.refresh-btn {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+  color: #475569;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+}
+.refresh-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  color: #2563eb;
+}
+.refresh-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* 문서 관리(AdminView)의 .btn-delete-doc과 동일 스펙 */
+.btn-delete-doc {
+  background: none;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  transition: all 0.15s;
+}
+.btn-delete-doc:hover:not(:disabled) {
+  background: #fef2f2;
+}
+.btn-delete-doc:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-download-excel {
+  background: none;
+  border: 1px solid #bbf7d0;
+  color: #15803d;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+  font-size: 0.8rem;
+  transition: all 0.15s;
+}
+.btn-download-excel:hover:not(:disabled) {
+  background: #f0fdf4;
+}
+.btn-download-excel:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── 배지 (상태별 색은 화면마다 의미가 달라 각 화면에 둔다) ── */
+.status-badge {
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #e2e8f0;
+  color: #475569;
+  white-space: nowrap;
+}
+.merged-badge {
+  display: inline-block;
+  background: #f5f3ff;
+  color: #7c3aed;
+  border: 1px solid #ddd6fe;
+  border-radius: 999px;
+  padding: 0 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  margin-left: 0.25rem;
+  white-space: nowrap;
+}
+
+/* ── 표 ── */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.data-table th {
+  text-align: left;
+  color: #64748b;
+  font-weight: 600;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+.data-table td {
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+.data-table th.center,
+.data-table td.center {
+  text-align: center;
+}
+.data-table td.center .btn-delete-doc {
+  margin: 0 auto;
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  font-size: 0.82rem;
+  color: #475569;
+}
+.pagination button {
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.35rem 0.85rem;
+  cursor: pointer;
+}
+.pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ── 진행률 ── */
+.progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.85rem;
+  margin-bottom: 0.6rem;
+}
+.progress-bar {
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: #2563eb;
+  transition: width 0.3s;
+}
+
+/* ── 모달 (폭·머리 모양은 화면마다 다름) ── */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+  padding: 1rem;
+  box-sizing: border-box;
+}
+.modal {
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+/* 삭제 확인 모달: 사이드바를 피해 콘텐츠 영역 위쪽에 띄운다 */
+.confirm-overlay {
+  left: 260px;
+  align-items: flex-start;
+  padding: clamp(96px, 18vh, 180px) 1rem 1rem;
+}
+.confirm-modal {
+  width: min(420px, 92vw);
+  padding: 1.5rem;
+  text-align: center;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22);
+}
+.confirm-icon {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 0.9rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fee2e2;
+  color: #dc2626;
+  font-size: 1.2rem;
+}
+.confirm-modal h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.confirm-modal p {
+  margin: 0.75rem 0 1.25rem;
+  color: #64748b;
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+.confirm-modal strong {
+  color: #0f172a;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+/* ── 반응형(태블릿/모바일) — 2026.11.02·11.03(woojin.jung) 기준 ── */
+@media (max-width: 1024px) {
+  .admin-header {
+    padding: 1rem 1.5rem;
+  }
+  .admin-content {
+    padding: 1.25rem 1.5rem;
+  }
+  .modal {
+    max-height: calc(100dvh - 32px);
+  }
+  .confirm-modal {
+    width: min(420px, calc(100vw - 32px));
+  }
+}
+/* 태블릿 가로는 데스크톱, 세로는 모바일 레이아웃(사이드바 숨김) */
+@media (max-width: 768px), (max-width: 1024px) and (orientation: portrait), (max-width: 1024px) and (max-height: 500px) {
+  .btn-hamburger {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+  .confirm-overlay {
+    left: 0;
+  }
+}
+@media (max-width: 768px) {
+  .admin-header {
+    padding: 0.85rem 1rem;
+  }
+  .header-text h1 {
+    font-size: 1.1rem;
+  }
+  .header-text p {
+    display: none;
+  }
+  .admin-content {
+    padding: 1rem;
+    gap: 1rem;
+  }
+  .card {
+    padding: 1rem;
+  }
+  .confirm-overlay {
+    padding-top: 12vh;
+  }
+}
+@media (max-height: 500px) {
+  .confirm-overlay {
+    align-items: center;
+    padding: 16px;
+  }
+}
+
+/* 2026.11.26 추가 - 반응형 보완(다른 관리 화면 패턴 적용)
+   - 휴대폰 너비: 표(.stack-table)를 카드로 쌓아 가로 스크롤 없이 보이게(사용자 권한 화면 2026.11.23 방식)
+     · td[data-label]은 "라벨 + 값" 한 줄, td.stack-title은 카드 제목, td.stack-seq는 "#번호"
+   - 터치 영역 40px, 헤더 줄바꿈, 입력 높이 40px */
+@media (max-width: 768px) {
+  .admin-header {
+    flex-wrap: wrap;
+  }
+  .header-left {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .btn-primary,
+  .btn-secondary,
+  .btn-cancel,
+  .btn-danger,
+  .btn-mini {
+    min-height: 40px;
+  }
+  .refresh-btn,
+  .btn-delete-doc,
+  .btn-download-excel {
+    width: 40px;
+    height: 40px;
+  }
+  .pagination button {
+    min-height: 40px;
+    min-width: 64px;
+  }
+  select,
+  input:not([type='checkbox']):not([type='radio']) {
+    min-height: 40px;
+  }
+
+  .data-table.stack-table,
+  .data-table.stack-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .data-table.stack-table thead,
+  .data-table.stack-table colgroup {
+    display: none;
+  }
+  .data-table.stack-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 0.8rem 0.9rem;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .data-table.stack-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .data-table.stack-table tbody td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    max-width: none;
+    padding: 2px 0;
+    border-bottom: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .data-table.stack-table tbody td[data-label],
+  .data-table.stack-table tbody td.stack-full {
+    flex: 0 0 100%;
+  }
+  .data-table.stack-table tbody td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 84px;
+    color: #94a3b8;
+    font-size: 0.72rem;
+  }
+  .data-table.stack-table tbody td.stack-title {
+    flex: 1 1 0;
+    min-width: 0;
+    font-weight: 600;
+    font-size: 0.88rem;
+  }
+  .data-table.stack-table tbody td.stack-seq {
+    color: #94a3b8;
+    font-size: 0.75rem;
+  }
+  .data-table.stack-table tbody td.stack-seq::before {
+    content: '#';
+  }
+  .data-table.stack-table td .btn-delete-doc,
+  .data-table.stack-table td .btn-download-excel {
+    margin: 0;
+  }
+}

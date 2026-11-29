@@ -908,4 +908,22 @@ onUnmounted(() => {
 .source-card.active {
   animation: highlightPulse 0.8s ease-out;
 }
+
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+.doc-preview :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.doc-preview :deep(th),
+.doc-preview :deep(td) {
+  min-width: 4.5em;
+  word-break: keep-all;
+}
+
+.doc-preview :deep(.sc-resource) {
+  white-space: nowrap;
+}
 </style>

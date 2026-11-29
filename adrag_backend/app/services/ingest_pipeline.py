@@ -18,7 +18,10 @@ from app.core.config import get_settings
 from app.services.parser_resource_puller import pull_parser_resources
 # 2026.10.16 추가 - Phase 1 엑셀 전용 처리기 분기
 from app.ingest.excel_chunks import EXCEL_ENGINE, excel_chunks_to_documents
-from app.ingest.excel_images import link_excel_images, plan_excel_images, resource_ids_for, write_excel_images
+from app.ingest.excel_images import (
+    add_flow_images, link_excel_images, plan_excel_images, resource_ids_for, write_excel_images,
+)
+from app.ingest.excel_vlm.pipeline import FlowchartImageOptions
 from app.ingest.excel_runner import doc_key_for, run_excel_ingest
 from app.ingest.records import (
     INITIAL_VERSION,
@@ -64,6 +67,19 @@ def _sha256_of(path: str) -> Optional[str]:
 #   전환 전·실패 시에는 검색 제외 조건(version_visibility)이 새 버전 포인트를 가리므로 기존 최신본으로 검색된다.
 def _version_of(request: Dict[str, Any]) -> int:
     return int(request.get("version_no") or INITIAL_VERSION)
+
+
+# 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림은 흐름도 보강(FLOWCHART_GEOM_ENABLED)이 켜져 있을 때만
+def _flowchart_image_options(settings) -> FlowchartImageOptions | None:
+    if not (getattr(settings, "flowchart_geom_enabled", False) and getattr(settings, "flowchart_image_enabled", False)):
+        return None
+    return FlowchartImageOptions(
+        work_root=settings.sheet_preview_work_root,
+        python_executable=settings.sheet_preview_python,
+        soffice_executable=settings.sheet_preview_soffice,
+        timeout_seconds=settings.sheet_preview_timeout_seconds,
+        dpi=getattr(settings, "flowchart_image_dpi", 150),
+    )
 
 
 def _is_new_version(request: Dict[str, Any]) -> bool:
@@ -186,6 +202,12 @@ class ChunkStep:
             keep_last=settings.excel_md_keep_last,
             convert_timeout=settings.excel_xls_convert_timeout,
             model=request.get("product_model"),
+            # 2026.11.26(sooyeon.choi) 추가 - 흐름도 좌표 보강 + 이름 매칭(D-24 A안, 기본 꺼짐)
+            flowchart_geom=getattr(settings, "flowchart_geom_enabled", False),
+            flowchart_append_stage_flow=getattr(settings, "flowchart_append_stage_flow", True),
+            excel_vlm_enabled=getattr(settings, "excel_vlm_enabled", False),
+            # 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED, 기본 꺼짐)
+            flowchart_image=_flowchart_image_options(settings),
         )
         # 2026.10.16 추가 - Phase 2: 사진 배치(resource_id 발급)·청크↔사진 연결·긴 청크 분할
         # 2026.10.19 수정 - 사진 ID·청크 ID에 실제 버전 사용(최신본 변경)
@@ -194,6 +216,11 @@ class ChunkStep:
             parse_job_id=f"excel-{request.get('job_id') or context.document_id}",
         )
         # 2026.10.22(sooyeon.choi) 추가 - EXCEL_IMAGE_LINK_ALL: 장식·양식 머리글을 뺀 모든 사진을 셀 위치 기준으로 청크에 연결
+        # 2026.11.26(sooyeon.choi) 추가 - 흐름도 구역 그림을 사진 자원 행으로(흐름 청크에만 연결)
+        flow_image_resources = add_flow_images(
+            image_plan, getattr(output, "flow_images", None) or [], context.document_id, _version_of(request),
+            parse_job_id=f"excel-{request.get('job_id') or context.document_id}",
+        )
         image_links = (
             link_excel_images(output.result, image_plan)
             if getattr(settings, "excel_image_link_all", False) else None
@@ -207,9 +234,11 @@ class ChunkStep:
             resource_lookup=lambda sheet, image_ids: resource_ids_for(image_plan, sheet, image_ids),
             resource_ids_by_index=image_links.by_chunk if image_links else None,
             keep_indexes=image_links.keep_image_chunks if image_links else (),
+            flow_image_resources=flow_image_resources,
         )
         context.data["excel_image_plan"] = image_plan
-        context.data["excel_flow_graphs"] = flow_graph_rows(output.result.ir)
+        # 2026.11.26(sooyeon.choi) 수정 - 흐름도 보강본이 있으면 그 그래프를 저장
+        context.data["excel_flow_graphs"] = flow_graph_rows(output.result.ir, getattr(output, "flow_graphs", None))
         context.data["doc_key"] = output.doc_key
         if not chunks:
             raise ValueError("엑셀에서 적재할 내용을 찾지 못했습니다. 시트 내용을 확인해 주세요.")

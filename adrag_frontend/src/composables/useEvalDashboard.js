@@ -4,57 +4,37 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { evalApi } from '../api/evalApi';
 import { useAuthStore } from '../stores/authStore';
+import { KPI_TARGETS, metricLabel, metricNo } from '../constants/evalMetrics';
 
 // 2026.11.19(sooyeon.choi) 수정 - 주요 지표를 AI+ 인증 시험 합의서(시험 1~3) 기준으로 변경.
 //   반환 시간(시험 4, ms)은 비율 차트와 단위가 달라 실행 결과 화면에서만 보여 준다.
 //   그 밖의 지표는 보조 지표(이전 실행의 옛 키도 라벨 유지).
-export const KPI_TARGETS = Object.freeze({
-  'retrieval.rrf.hit@10': 0.80,
-  'retrieval.rerank.ndcg@5': 0.80,
-  'answer.judge_accuracy': 0.80,
-});
+// 2026.11.25 수정 - 지표 이름·목표는 constants/evalMetrics.js 이름표를 함께 쓴다(평가 실행 화면과 동일 표기).
+export { KPI_TARGETS };
 
-export const PRIMARY_KPI_METRICS = [
-  { key: 'retrieval.rrf.hit@10', label: '검색 완전성 Recall@10' },
-  { key: 'retrieval.rerank.ndcg@5', label: '검색 최종 정합성 NDCG@5' },
-  { key: 'answer.judge_accuracy', label: '답변 생성 정확도 (LLM 심사)' },
+const PRIMARY_KEYS = ['retrieval.rrf.hit@10', 'retrieval.rerank.ndcg@5', 'answer.judge_accuracy'];
+const SECONDARY_KEYS = [
+  'retrieval.rrf.recall@10', 'retrieval.rerank.hit@5', 'retrieval.rerank.rr@5', 'retrieval.rrf.ndcg@10',
+  'answer.correctness', 'citation.correctness', 'citation.completeness',
+];
+// 하위 호환 — 이전 평가 run 표시용(비교 표에만 나타남)
+const LEGACY_KEYS = [
+  'answer.correctness.v1', 'answer.correctness.v2', 'answer.correctness.judge', 'answer.correctness.f2',
+  'answer.correctness_v2_shadow', 'answer.correctness_v2_f2_shadow', 'retrieval.rerank.mrr@5',
 ];
 
-export const SECONDARY_METRICS = [
-  { key: 'retrieval.rrf.recall@10', label: '정답 청크 커버율 Recall@10' },
-  { key: 'retrieval.rerank.hit@5', label: '재랭킹 적중률 Hit@5' },
-  { key: 'retrieval.rerank.rr@5', label: 'Reranked MRR@5' },
-  { key: 'retrieval.rrf.ndcg@10', label: 'Retriever NDCG@10' },
-  { key: 'answer.correctness', label: 'Answer Correctness (F2)' },
-  { key: 'citation.correctness', label: 'Citation Correctness' },
-  { key: 'citation.completeness', label: 'Citation Completeness' },
-];
+export const PRIMARY_KPI_METRICS = PRIMARY_KEYS.map((key) => ({ key, label: metricLabel(key) }));
+export const SECONDARY_METRICS = SECONDARY_KEYS.map((key) => ({ key, label: metricLabel(key) }));
 
 export const TREND_METRICS = [
   ...PRIMARY_KPI_METRICS,
   ...SECONDARY_METRICS,
 ];
 
-const METRIC_META = {
-  'retrieval.rrf.hit@10': { group: '주요 지표', label: '검색 완전성 Recall@10', pct: true },
-  'retrieval.rerank.ndcg@5': { group: '주요 지표', label: '검색 최종 정합성 NDCG@5', pct: true },
-  'answer.judge_accuracy': { group: '주요 지표', label: '답변 생성 정확도 (LLM 심사)', pct: true },
-  'retrieval.rrf.recall@10': { group: '보조 지표', label: '정답 청크 커버율 Recall@10', pct: true },
-  'retrieval.rerank.hit@5': { group: '보조 지표', label: '재랭킹 적중률 Hit@5', pct: true },
-  'retrieval.rerank.rr@5': { group: '보조 지표', label: 'Reranked MRR@5', pct: true },
-  'retrieval.rrf.ndcg@10': { group: '보조 지표', label: 'Retriever NDCG@10', pct: true },
-  'answer.correctness': { group: '보조 지표', label: 'Answer Correctness (F2)', pct: true },
-  'citation.correctness': { group: '보조 지표', label: 'Citation Correctness', pct: true },
-  'citation.completeness': { group: '보조 지표', label: 'Citation Completeness', pct: true },
-  // 하위 호환 — 이전 평가 run 표시용
-  'answer.correctness.v1': { group: '보조 지표', label: 'Answer Correctness (v1)', pct: true },
-  'answer.correctness.v2': { group: '보조 지표', label: 'Answer Correctness (v2)', pct: true },
-  'answer.correctness.judge': { group: '보조 지표', label: 'Answer Correctness (Judge)', pct: true },
-  'answer.correctness.f2': { group: '보조 지표', label: 'Answer Correctness (F2)', pct: true },
-  'answer.correctness_v2_shadow': { group: '보조 지표', label: 'Answer Correctness (F1, legacy)', pct: true },
-  'answer.correctness_v2_f2_shadow': { group: '보조 지표', label: 'Answer Correctness (F2, legacy)', pct: true },
-  'retrieval.rerank.mrr@5': { group: '보조 지표', label: 'Reranked MRR@5 (legacy)', pct: true },
-};
+const METRIC_META = Object.fromEntries([
+  ...PRIMARY_KEYS.map((key) => [key, { group: '주요 지표', label: metricLabel(key), no: metricNo(key), pct: true }]),
+  ...[...SECONDARY_KEYS, ...LEGACY_KEYS].map((key) => [key, { group: '보조 지표', label: metricLabel(key), pct: true }]),
+]);
 const GROUP_ORDER = ['주요 지표', '보조 지표'];
 const DASHBOARD_METRIC_KEYS = new Set(Object.keys(METRIC_META));
 const metaFor = (key) => METRIC_META[key] || { group: '기타', label: key, pct: false };
@@ -171,7 +151,7 @@ export const useEvalDashboard = () => {
     }
     const groups = GROUP_ORDER.filter((g) => byGroup.has(g)).map((g) => ({
       name: g,
-      items: byGroup.get(g).sort((a, b) => a.label.localeCompare(b.label)),
+      items: byGroup.get(g).sort((a, b) => (a.no ?? 99) - (b.no ?? 99) || a.label.localeCompare(b.label)),
     }));
     return { groups, runs: runsData };
   });
@@ -201,6 +181,43 @@ export const useEvalDashboard = () => {
       runs.value = [];
     }
   };
+
+  // 2026.11.26 추가 - 상단 요약 타일: 최신 완료 실행의 주요 지표와, 같은 데이터셋·같은 범위 직전 실행 대비 변화
+  const summaryItems = ref([]);
+  const loadSummary = async () => {
+    try {
+      const { data } = await evalApi.trend(PRIMARY_KEYS, undefined, 100);
+      summaryItems.value = data.items || [];
+    } catch {
+      summaryItems.value = [];
+    }
+  };
+  const summary = computed(() => {
+    const latest = runs.value[0]; // 목록은 최신순
+    if (!latest) return null;
+    const previous = runs.value.find((r) => r.run_id !== latest.run_id
+      && r.dataset_name === latest.dataset_name && r.run_type === latest.run_type) || null;
+    const valueOf = (runId, key) => {
+      const value = summaryItems.value.find((i) => i.run_id === runId && i.metric_key === key)?.metric_value;
+      return typeof value === 'number' ? value : null;
+    };
+    const tiles = PRIMARY_KEYS.map((key) => {
+      const value = valueOf(latest.run_id, key);
+      const prev = previous ? valueOf(previous.run_id, key) : null;
+      const target = KPI_TARGETS[key] ?? null;
+      return {
+        key,
+        label: metricLabel(key),
+        // 검색·재정렬 평가에는 답변 지표가 없다
+        notApplicable: latest.run_type !== 'full' && key.startsWith('answer.'),
+        value,
+        delta: value != null && prev != null ? value - prev : null,
+        target,
+        pass: value == null || target == null ? null : value >= target,
+      };
+    });
+    return { latest, previous, tiles };
+  });
 
   const loadCompare = async () => {
     if (compareRunIds.value.length < 2) {
@@ -274,6 +291,7 @@ export const useEvalDashboard = () => {
     trendRunIds, trendRunOptions, syncTrendRunSelection,
     compareRunIds, compareItems, compareTable, compareDatasetFilter, compareRunOptions,
     loadTrend, loadRuns, loadCompare, toggleMetric, logout,
+    summary, loadSummary,
     formatCompareValue, compareValueClass, kpiTargetMark, kpiTarget, formatRunScope,
     TREND_METRICS, PRIMARY_KPI_METRICS, SECONDARY_METRICS, KPI_TARGETS,
   };

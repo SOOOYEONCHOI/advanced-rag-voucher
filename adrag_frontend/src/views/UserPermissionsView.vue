@@ -2096,7 +2096,7 @@ button.role-choice-item {
     border-bottom: 0;
   }
 
-  .dept-panel-head .input,
+  .dept-search,
   .dept-list {
     display: none;
   }

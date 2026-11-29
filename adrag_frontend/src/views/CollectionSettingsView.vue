@@ -1433,4 +1433,32 @@ export default {
     padding: 1.25rem;
   }
 }
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (max-width: 900px) {
+  .readonly-banner {
+    margin: 1rem 1rem 0;
+  }
+}
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (max-width: 480px) {
+  .tab {
+    padding: 0.6rem 0.6rem;
+  }
+}
+/* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */
+@media (max-width: 1024px) and (max-height: 500px) {
+  .admin-main {
+    overflow-y: auto;
+  }
+  .admin-header {
+    padding: 0.5rem 1rem;
+  }
+  .admin-header p {
+    display: none;
+  }
+  .settings-body {
+    flex: none;
+    height: 560px;
+  }
+}
 </style>

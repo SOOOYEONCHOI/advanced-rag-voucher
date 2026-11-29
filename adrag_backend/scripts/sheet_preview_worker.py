@@ -146,7 +146,8 @@ def _configure_print_area(document: object, sheet: object, target: object) -> No
             pass
 
 
-def _render(input_path: Path, output_path: Path, sheet_name: str, source_range: str, soffice: str, profile_dir: Path) -> None:
+def _render(input_path: Path, output_path: Path, sheet_name: str, source_range: str, soffice: str, profile_dir: Path,
+            highlight: bool = True) -> None:
     port = _free_port()
     process = _start_libreoffice(soffice, profile_dir, port)
     document = None
@@ -188,7 +189,9 @@ def _render(input_path: Path, output_path: Path, sheet_name: str, source_range: 
         # 2026.10.28(woojin.jung) 수정 - 전체 시트 대신 근거 셀 범위만 PDF 첫 페이지에 출력
         _configure_print_area(document, target_sheet, target)
         # 2026.10.28(woojin.jung) 수정 - 범위 밖 행·열 정리 후 변경된 셀 좌표에 강조 도형 배치
-        _add_highlight(document, target_sheet, normalized_range)
+        # 2026.11.26(sooyeon.choi) 수정 - 흐름도 VLM 보강: VLM 입력 이미지는 강조 없이 그린다(--no-highlight)
+        if highlight:
+            _add_highlight(document, target_sheet, normalized_range)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         document.storeToURL(
             uno.systemPathToFileUrl(str(output_path.resolve())),
@@ -235,6 +238,8 @@ def main() -> int:
     parser.add_argument("--range", dest="source_range", required=True)
     parser.add_argument("--profile", required=True)
     parser.add_argument("--soffice", required=True)
+    # 2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강: 강조 도형 없이 출력(기본은 기존처럼 강조)
+    parser.add_argument("--no-highlight", dest="highlight", action="store_false")
     args = parser.parse_args()
 
     input_path = Path(args.input).resolve()
@@ -244,7 +249,7 @@ def main() -> int:
         print("입력 Excel 파일을 찾을 수 없습니다.", file=sys.stderr)
         return 2
     try:
-        _render(input_path, output_path, args.sheet, args.source_range, args.soffice, profile_dir)
+        _render(input_path, output_path, args.sheet, args.source_range, args.soffice, profile_dir, args.highlight)
         return 0
     except (ValueError, LookupError) as exc:
         print(str(exc), file=sys.stderr)
