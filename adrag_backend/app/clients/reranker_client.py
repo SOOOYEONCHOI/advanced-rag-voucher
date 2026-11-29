@@ -53,6 +53,7 @@ class RerankerClient:
         # 2026.04.21(sooyeon.choi) 수정 - 로컬 모델 로드 제거, vLLM API URL/모델명 사용
         self.api_url = settings.reranker_api_url.rstrip("/")
         self.api_key = settings.reranker_api_key
+        # [AI+ 시험] NDCG@5 - 2) 임베딩 모델 및 Reranker 모델을 불러오는 코드 (Reranker 모델)
         self.model_name = settings.reranker_model_name
         self.timeout = settings.reranker_timeout
         # 2026.07.07(sooyeon.choi) 수정 - 모델 입력 한도 초과 시 vLLM 기본 truncation 사용

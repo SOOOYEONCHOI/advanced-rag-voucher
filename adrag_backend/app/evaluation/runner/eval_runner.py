@@ -153,6 +153,7 @@ def _number(value: Any) -> Any:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+# [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (질의별 반환 시간·첫 토큰 시간을 지표 값으로 정리)
 def _timing_metrics(latency_ms: Any, timing: Any) -> Dict[str, MetricResult]:
     """2026.11.19(sooyeon.choi) 추가 - 시험 4 답변 생성 반환 시간(ms)·첫 토큰 시간(ms) 항목 지표."""
     if isinstance(timing, str):

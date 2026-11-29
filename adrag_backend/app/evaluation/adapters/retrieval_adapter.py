@@ -174,4 +174,5 @@ class EvalRetriever:
         # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
         # [AI+ 시험] Recall@10 - 4) 검색 결과를 통합하여 질의별 상위 10개 문서 청크를 추출하는 코드 (③ 통합 순위에서 질의별 상위 10개(top_k) 청크 추출)
         boosted = apply_soft_boost(merged, {"keywords": []})
+        # [AI+ 시험] Recall@10 - 4) 검색 결과를 통합하여 질의별 상위 10개 문서 청크를 추출하는 코드
         return boosted[:top_k]

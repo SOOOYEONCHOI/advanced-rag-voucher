@@ -83,6 +83,7 @@ async def evaluate_end_to_end(
     # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (① 측정한 반환 시간(latency_ms)·첫 토큰 시간(timing_json)을 문항 결과에 담음)
     fields: Dict[str, Any] = {
         # 2026.11.17(sooyeon.choi) 추가 - 응답시간은 그래프 실행(검색→재랭킹→답변 생성)만 측정
+        # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드
         "latency_ms": result.get("latency_ms"),
         "answer_text": system_answer,
         "timing_json": result["timing"],

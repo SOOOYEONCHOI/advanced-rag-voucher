@@ -17,6 +17,7 @@ _reranker_client: RerankerClient | None = None
 def _get_client() -> RerankerClient:
     global _reranker_client
     if _reranker_client is None:
+        # [AI+ 시험] NDCG@5 - 2) 임베딩 모델 및 Reranker 모델을 불러오는 코드 (Reranker 모델)
         _reranker_client = RerankerClient(get_settings())
     return _reranker_client
 
