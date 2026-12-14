@@ -30,11 +30,11 @@ def _ensure_document(db, document_id="doc-1"):
         "INSERT INTO tb_collections (display_name, qdrant_name) VALUES ('parts', 'parts') RETURNING collection_id"
     )[0][0]
     db.execute_update(
-        "INSERT INTO tb_documents (document_id, collection_id, source_path, status) VALUES (?,?,?,'ready')",
+        "INSERT INTO tb_documents (document_id, collection_id, source_path, status) VALUES (%s,%s,%s,'ready')",
         (document_id, collection_id, f"data/{document_id}.xlsx"),
     )
     db.execute_update(
-        "INSERT INTO tb_document_versions (document_id, version_no, source_path) VALUES (?, 1, 'p')", (document_id,)  # 2026.10.16 수정 - 0003 컬럼명
+        "INSERT INTO tb_document_versions (document_id, version_no, source_path) VALUES (%s, 1, 'p')", (document_id,)  # 2026.10.16 수정 - 0003 컬럼명
     )
 
 

@@ -18,7 +18,7 @@ class IngestJobRepository:
     ) -> None:
         self.db.execute_update(
             "INSERT INTO tb_ingest_jobs(job_id,status,current_step,request_json,created_by,operation_type,document_id,"
-            "idempotency_key,request_fingerprint) VALUES(?,?,?,?,?,?,?,?,?)",
+            "idempotency_key,request_fingerprint) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
             (
                 job_id, "queued", "queued", json.dumps(request, ensure_ascii=False), created_by, operation_type,
                 document_id or request.get("target_document_id"), idempotency_key, request_fingerprint,
@@ -26,7 +26,7 @@ class IngestJobRepository:
         )
 
     def get(self, job_id: str) -> Optional[Dict[str, Any]]:
-        rows = self.db.execute_query("SELECT * FROM tb_ingest_jobs WHERE job_id=?", (job_id,))
+        rows = self.db.execute_query("SELECT * FROM tb_ingest_jobs WHERE job_id=%s", (job_id,))
         if not rows:
             return None
         return self._item(rows[0])
@@ -34,7 +34,7 @@ class IngestJobRepository:
     # 2026.11.06(sooyeon.choi) 수정 - 같은 실행자·유형·멱등 키의 기존 작업(재전송 판단)
     def find_by_idempotency_key(self, created_by: str, operation_type: str, idempotency_key: str) -> Optional[Dict[str, Any]]:
         rows = self.db.execute_query(
-            "SELECT * FROM tb_ingest_jobs WHERE created_by=? AND operation_type=? AND idempotency_key=?",
+            "SELECT * FROM tb_ingest_jobs WHERE created_by=%s AND operation_type=%s AND idempotency_key=%s",
             (created_by, operation_type, idempotency_key),
         )
         return self._item(rows[0]) if rows else None
@@ -52,8 +52,8 @@ class IngestJobRepository:
     # 2026.11.06(sooyeon.choi) 수정 - 복원 결과의 시각 값도 저장되도록 default=str
     def update(self, job_id: str, *, status: str, step: str, result=None, error=None, error_code=None) -> None:
         self.db.execute_update(
-            """UPDATE tb_ingest_jobs SET status=?, current_step=?, result_json=?, error_message=?, error_code=?,
-               updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
+            """UPDATE tb_ingest_jobs SET status=%s, current_step=%s, result_json=%s, error_message=%s, error_code=%s,
+               updated_at=CURRENT_TIMESTAMP WHERE job_id=%s""",
             (status, step, json.dumps(result, ensure_ascii=False, default=str) if result else None, error, error_code,
              job_id),
         )

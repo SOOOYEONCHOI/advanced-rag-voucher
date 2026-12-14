@@ -49,9 +49,25 @@ NOUN_POS_TAGS = frozenset({"NNG", "NNP", "SL"})
 #   v1: 기존 동작
 #   v2: SOP 보강 — 모델 코드(XG-500A, M6)·규격(12N·m)·N호기를 한 토큰으로 보존하고
 #       Qdrant BM25 토크나이저(소문자·비단어 문자 분리)를 거쳐도 깨지지 않는 표준형으로 바꾼다.
+#   v3: v2 + 1음절 명사(핀·캡·링) 보존, 질의에 숫자(SN)·동사 어간(VV) 포함,
+#       수량 단위·단계 번호(1인치·2회전·3번)를 오른쪽 경계가 맞을 때만 한 토큰으로 보존
 TOKEN_POLICY_V1 = "v1"
 TOKEN_POLICY_V2 = "v2"
+# 2026.12.08(sooyeon.choi) 추가 - v3 토큰 정책(형태소 분석 보완 M-1~M-4)
+TOKEN_POLICY_V3 = "v3"
 _V2_ENCODER_VERSIONS = frozenset({"kiwi-bm25-v2"})
+_V3_ENCODER_VERSIONS = frozenset({"kiwi-bm25-v3"})
+# 코드·규격 표준형을 쓰는 정책(v3는 v2 규칙을 그대로 포함한다)
+_CODE_TOKEN_POLICIES = frozenset({TOKEN_POLICY_V2, TOKEN_POLICY_V3})
+
+# 2026.12.08(sooyeon.choi) 추가 - v3: 1글자도 남기는 품사(일반·고유명사). 그 밖의 품사는 기존처럼 2글자 이상
+_SINGLE_CHAR_POS_TAGS = frozenset({"NNG", "NNP"})
+# 2026.12.08(sooyeon.choi) 추가 - v3 질의 품사: 기존 + 숫자(SN, 코퍼스와 대칭) + 동사 어간(VV, 조이·끼우)
+SEARCH_POS_TAGS_V3 = frozenset({"NNG", "NNP", "SL", "SH", "SN", "VV"})
+# 2026.12.08(sooyeon.choi) 추가 - v3 수량 단위·단계 번호. 긴 단위를 먼저 두어 "1인치"가 "1인"으로 잘리지 않게 한다
+_V3_UNIT_PATTERN = (
+    r"[0-9.\-]+(?:인치|회전|단계|스텝|번째|번|차|%|년|명|위|인|장|회|조|호)"
+)
 
 # 숫자 뒤 조/호가 일반 단어("2조립", "3호기")의 일부일 때는 단위로 자르지 않는다(조사·끝·기호만 허용)
 _UNIT_RIGHT_BOUNDARY = (
@@ -76,7 +92,10 @@ _CODE_SEPARATOR_RE = re.compile(r"[\s\-·∙・.]")
 
 
 def token_policy_for_version(version: str | None) -> str:
-    """BM25 인코더 버전 문자열을 토큰 정책(v1/v2)으로 바꾼다."""
+    """BM25 인코더 버전 문자열을 토큰 정책(v1/v2/v3)으로 바꾼다."""
+    # 2026.12.08(sooyeon.choi) 수정 - kiwi-bm25-v3 → v3
+    if version in _V3_ENCODER_VERSIONS:
+        return TOKEN_POLICY_V3
     return TOKEN_POLICY_V2 if version in _V2_ENCODER_VERSIONS else TOKEN_POLICY_V1
 
 
@@ -107,7 +126,8 @@ def standardize_code_token(form: str) -> List[str]:
 
 
 def _apply_policy(forms: List[str], policy: str) -> List[str]:
-    if policy != TOKEN_POLICY_V2:
+    # 2026.12.08(sooyeon.choi) 수정 - v3도 v2 코드·규격 표준형을 적용
+    if policy not in _CODE_TOKEN_POLICIES:
         return forms
     result: List[str] = []
     for form in forms:
@@ -157,7 +177,10 @@ def _build_kiwi(policy: str):
         # 참조: kiwi_tokenizer.py — 법령 도메인 정규식 패턴 등록
         #   패턴 순서: '제2조'가 '2조'로 인식되지 않도록 법령 조문 패턴을 먼저 등록
         # 2026.06.26(sooyeon.choi) 수정 - 문자 클래스 내 | 오용 제거 및 법령 파생 패턴 보강
-        if policy == TOKEN_POLICY_V2:
+        if policy == TOKEN_POLICY_V3:
+            # 2026.12.08(sooyeon.choi) 추가 - v3: 모든 단위에 오른쪽 경계 적용("1인치"·"2회전"·"3번" 보존, "3번째"는 한 토큰)
+            _kiwi.add_re_word(_V3_UNIT_PATTERN + _UNIT_RIGHT_BOUNDARY, 'NNP')
+        elif policy == TOKEN_POLICY_V2:
             # 2026.11.10(sooyeon.choi) 수정 - v2: 조/호는 뒤가 조사·끝·기호일 때만 단위("2조립" 보존)
             _kiwi.add_re_word(r'[0-9.\-]+(?:%|년|명|위|인|장|회)', 'NNP')  # 숫자+단위
             _kiwi.add_re_word(r'[0-9.\-]+(?:조|호)' + _UNIT_RIGHT_BOUNDARY, 'NNP')
@@ -177,15 +200,18 @@ def _build_kiwi(policy: str):
             r'[0-9,]+(?:개월|미터|단계|만원|킬로그램|킬로미터)',
             'NNP',
         )  # 복합 수량 단위
+        # 2026.12.08(sooyeon.choi) 수정 - v3: 구분자 '.'를 이스케이프(기존은 임의 문자와 일치). v1·v2는 색인 호환을 위해 그대로
+        date_separator = r'\.' if policy == TOKEN_POLICY_V3 else '.'
         _kiwi.add_re_word(
-            r'((\d{4})|\d{2})?(-|/|.|년 )?(?P<month>[1-9]|0[1-9]|1[0-2])'
-            r'(-|/|.|월 )(?P<date>([1-9]|0[1-9]|[1-2][0-9]|3[01]))일',
+            r'((\d{4})|\d{2})?(-|/|' + date_separator + r'|년 )?(?P<month>[1-9]|0[1-9]|1[0-2])'
+            r'(-|/|' + date_separator + r'|월 )(?P<date>([1-9]|0[1-9]|[1-2][0-9]|3[01]))일',
             'NNP',
         )  # 날짜 패턴
 
         # 2026.11.10(sooyeon.choi) 추가 - v2: 코드·N호기·규격. Kiwi는 같은 위치에서 겹치면 나중에 등록한
         #   패턴을 쓰므로(실측) 맨 뒤에 우선순위 낮은 것부터 등록한다: 코드 < N호기 < 규격("12N·m"이 코드 "12N"보다 우선)
-        if policy == TOKEN_POLICY_V2:
+        # 2026.12.08(sooyeon.choi) 수정 - v3도 같은 규칙 적용
+        if policy in _CODE_TOKEN_POLICIES:
             _kiwi.add_re_word(_CODE_PATTERN, 'SL')
             _kiwi.add_re_word(r'(?<![0-9])[0-9]+호기', 'NNP')
             # 규격은 SL: NNP로 두면 뒤 낱말 분석이 바뀐다(실측 "220V 전원" → "전/MM 원/NNB")
@@ -248,9 +274,16 @@ def tokenize_corpus(text: str, policy: str | None = None) -> List[str]:
         return _apply_policy([
             token.form
             for token in kiwi.tokenize(text)
-            if token.tag not in CORPUS_EXCLUDE_TAGS and len(token.form) >= 2
+            if token.tag not in CORPUS_EXCLUDE_TAGS and _keep_length(token, effective)
         ], effective)
     return text.lower().split()
+
+
+# 2026.12.08(sooyeon.choi) 추가 - 최소 길이 규칙. v3는 1음절 명사(핀·캡·링)를 남기고, 나머지 품사·정책은 기존처럼 2글자 이상
+def _keep_length(token, policy: str) -> bool:
+    if len(token.form) >= 2:
+        return True
+    return policy == TOKEN_POLICY_V3 and token.tag in _SINGLE_CHAR_POS_TAGS and len(token.form) == 1
 
 
 def tokenize_query(text: str, policy: str | None = None) -> List[str]:
@@ -264,12 +297,15 @@ def tokenize_query(text: str, policy: str | None = None) -> List[str]:
     """
     effective = policy or current_token_policy()
     kiwi = _kiwi_for(policy)
+    # 2026.12.08(sooyeon.choi) 수정 - v3는 숫자·동사 어간까지 질의에 포함(코퍼스에는 이미 있음)
+    search_tags = SEARCH_POS_TAGS_V3 if effective == TOKEN_POLICY_V3 else SEARCH_POS_TAGS
     if kiwi:
         # 2026.06.29(sooyeon.choi) 수정 - 단독 숫자/형용사/부사를 제외하고 최소 길이 통일
         return _apply_policy([
             t.form
             for t in kiwi.tokenize(text)
-            if t.tag in SEARCH_POS_TAGS and len(t.form) >= 2
+            # 불규칙 활용 품사(VV-I 등)는 기본 품사로 비교
+            if t.tag.split("-")[0] in search_tags and _keep_length(t, effective)
         ], effective)
     return text.lower().split()
 
@@ -312,13 +348,39 @@ def normalize_query(text: str) -> str:
 
     dictionary = load_korean_search_dictionary()
     text = _normalize_compound_spacing(text, dictionary.compound_terms)
-    for abbreviation, full_name in dictionary.abbreviations.items():
-        text = text.replace(abbreviation, full_name)
+    # 2026.12.08(sooyeon.choi) 수정 - 순차 str.replace → 긴 약어 우선 1회 치환(치환 결과 재치환 방지)
+    text, _ = expand_abbreviations(text, dictionary.abbreviations)
     return text
 
 
-def extract_search_terms(text: str) -> List[str]:
-    """metadata boost/filter 후보용 검색어를 추출하고 기능성 불용어를 제거한다."""
+# 2026.12.08(sooyeon.choi) 추가 - 약어 확장 공통 함수(QueryPreprocessor·normalize_query 공용)
+def expand_abbreviations(text: str, abbreviations: dict) -> tuple[str, List[str]]:
+    """약어를 정식 명칭으로 한 번에 치환한다. 겹치면 긴 약어가 우선한다.
+
+    반환: (치환된 문자열, 치환된 정식 명칭 목록 — 사전 순서, 중복 제거)
+    """
+    keys = sorted((key for key in abbreviations if key), key=len, reverse=True)
+    if not keys:
+        return text, []
+    pattern = re.compile("|".join(re.escape(key) for key in keys))
+    matched: set[str] = set()
+
+    def _replace(match: re.Match) -> str:
+        full_name = abbreviations[match.group(0)]
+        matched.add(full_name)
+        return full_name
+
+    result = pattern.sub(_replace, text)
+    ordered = [full_name for full_name in dict.fromkeys(abbreviations.values()) if full_name in matched]
+    return result, ordered
+
+
+def extract_search_terms(text: str, strip_particles: bool = False) -> List[str]:
+    """metadata boost/filter 후보용 검색어를 추출하고 기능성 불용어를 제거한다.
+
+    2026.12.08(sooyeon.choi) 추가 - strip_particles=True면 어절 끝 조사·어미를 떼고("브라켓을"→"브라켓"),
+    명사형이 아닌 어절("조이는")은 버린다(QUERY_KEYWORD_STRIP_PARTICLES). 기본 False는 기존 동작.
+    """
     # 2026.06.29(sooyeon.choi) 수정 - 자연어 Dense query와 분리된 검색 후보 전용 불용어 정책
     dictionary = load_korean_search_dictionary()
     functional_stopwords = dictionary.stopwords_query_functional
@@ -327,6 +389,8 @@ def extract_search_terms(text: str) -> List[str]:
 
     for raw_token in text.split():
         token = raw_token.strip(".,!?()[]{}<>\"'“”‘’")
+        if strip_particles:
+            token = _strip_trailing_particles(token)
         if (
             len(token) >= 2
             and token not in seen
@@ -341,6 +405,32 @@ def extract_search_terms(text: str) -> List[str]:
             seen.add(token)
             result.append(token)
     return result
+
+
+# 2026.12.08(sooyeon.choi) 추가 - 어절 끝 조사·어미 제거용 품사(조사 J*, 어미 E*, 동사·형용사 파생 접미사)
+_TRAILING_FUNCTION_TAG_PREFIXES = ("J", "E", "XSV", "XSA")
+# 어절에 남아도 되는 명사형 품사(명사·의존명사·외국어·한자·숫자·명사 파생 접미사)
+_NOUN_LIKE_TAGS = frozenset({"NNG", "NNP", "NNB", "NR", "SL", "SH", "SN", "XSN", "XPN", "W_SERIAL"})
+
+
+def _strip_trailing_particles(token: str) -> str:
+    """어절 끝 조사·어미를 떼어 명사형만 돌려준다. 명사형이 아니면 빈 문자열(호출 측에서 버려짐)."""
+    kiwi = get_kiwi()
+    if kiwi is None or not token:
+        return token
+    try:
+        morphs = kiwi.tokenize(token)
+    except Exception:
+        return token
+    end = len(morphs)
+    while end > 0 and morphs[end - 1].tag.startswith(_TRAILING_FUNCTION_TAG_PREFIXES):
+        end -= 1
+    if end == 0:
+        return ""
+    if any(m.tag.split("-")[0] not in _NOUN_LIKE_TAGS for m in morphs[:end]):
+        return ""
+    last = morphs[end - 1]
+    return token[: last.start + last.len].strip()
 
 
 def tokenize_query_for_bm25(text: str, policy: str | None = None) -> List[str]:

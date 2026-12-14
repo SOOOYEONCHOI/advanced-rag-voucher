@@ -2,13 +2,12 @@
 
 import logging
 import time
-from typing import List, Optional
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
-from app.repositories.collection_repository import CollectionRepository
 from app.repositories.database import get_database_manager
 from app.models.data_models import UserPermission
 from app.repositories.login_history_repository import LoginHistoryRepository
@@ -18,13 +17,14 @@ from app.utils.audit import client_ip, log_auth_event
 from app.utils.security import (
     create_access_token,
     create_user_access_token,
-    get_current_admin,
+    decode_access_token,
     get_current_principal,
     get_current_user,
     get_user_role,
     hash_password,
     verify_password,
 )
+from app.utils.browser_session import clear_browser_session, require_browser_request, set_browser_session
 from app.utils.password_policy import password_policy_error
 from app.utils.datetime import now_kst_iso
 
@@ -33,22 +33,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["User Auth"])
 
 
-class UserRegisterRequest(BaseModel):
-    user_id: str = Field(..., min_length=3, max_length=50)
-    # 2026.11.13(woojin.jung) 수정 - 길이 규칙은 password_policy_error에서 검사
-    password: str = Field(..., min_length=1)
-    user_name: Optional[str] = Field(None, max_length=100)
-
-
 class UserLoginRequest(BaseModel):
 
     user_id: str = Field(..., min_length=1, max_length=50)
     password: str = Field(..., min_length=1)
 
 
-class UserAuthResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
+class UserProfile(BaseModel):
     user_id: str
     user_name: str
     role: str = "user"
@@ -64,6 +55,11 @@ class UserAuthResponse(BaseModel):
     department_active: bool = True
 
 
+class UserAuthResponse(UserProfile):
+    access_token: str
+    token_type: str = "bearer"
+
+
 def _get_user(user_id: str) -> Optional[dict]:
     settings = get_settings()
     db = get_database_manager()
@@ -71,7 +67,7 @@ def _get_user(user_id: str) -> Optional[dict]:
         """
         SELECT user_id, user_pwd, user_name, is_active, ui_type, role, department_id, department_name
         FROM tb_users
-        WHERE user_id = ? AND role IN ('user', 'manager')
+        WHERE user_id = %s AND role IN ('user', 'manager')
         """,
         (user_id,),
     )
@@ -101,7 +97,7 @@ def _get_account(user_id: str) -> Optional[dict]:
         SELECT u.user_id, u.user_pwd, u.user_name, u.role, u.is_active, u.ui_type,
                u.department_name AS department, u.department_id
         FROM   tb_users u
-        WHERE  u.user_id = ?
+        WHERE  u.user_id = %s
         """,
         (user_id,),
     )
@@ -167,46 +163,7 @@ def _create_default_permission(user_id: str) -> None:
     meta_repo.store_user_permission(permission)
 
 
-@router.post("/register", response_model=UserAuthResponse, status_code=201)
-async def register_user(body: UserRegisterRequest, _: dict = Depends(get_current_admin)):
-    """일반 사용자 계정을 생성하고 즉시 로그인 토큰을 발급한다."""
-    settings = get_settings()
-    db = get_database_manager()
-    existing = _get_user(body.user_id)
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="이미 존재하는 사용자 ID입니다.",
-        )
-    # 2026.11.13(woojin.jung) 추가 - 비밀번호 규칙 공통 적용
-    policy_error = password_policy_error(body.password, user_id=body.user_id)
-    if policy_error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=policy_error)
-
-    user_name = body.user_name or body.user_id
-    now = now_kst_iso()
-    db.execute_update(
-        """
-        INSERT INTO tb_users (user_id, user_pwd, user_name, role, is_active, created_at, updated_at)
-        VALUES (?, ?, ?, 'user', TRUE, ?, ?)
-        """,
-        (body.user_id, hash_password(body.password), user_name, now, now),
-    )
-    _create_default_permission(body.user_id)
-
-    token = create_user_access_token(body.user_id, user_name)
-    logger.info("사용자 계정 생성: %s", body.user_id)
-    return UserAuthResponse(
-        access_token=token,
-        user_id=body.user_id,
-        user_name=user_name,
-    )
-
-
-@router.post("/login", response_model=UserAuthResponse)
-async def login_user(body: UserLoginRequest, request: Request):
-    # 2026.06.17(sooyeon.choi) - admin/user 로그인을 /auth/login으로 통합 처리
-    """사용자/관리자 통합 로그인."""
+def _authenticate_login(body: UserLoginRequest, request: Request) -> UserAuthResponse:
     account = _get_account(body.user_id)
     if not account:
         _record_login_history(
@@ -234,6 +191,19 @@ async def login_user(body: UserLoginRequest, request: Request):
             detail="아이디 또는 비밀번호가 올바르지 않습니다.",
         )
 
+    if not account["is_active"]:
+        _record_login_history(
+            attempted_user_id=body.user_id,
+            account=account,
+            success=False,
+            failure_reason="inactive_user",
+            request=request,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="비활성화된 사용자입니다. 관리자에게 문의하세요.",  # 2026.11.23(woojin.jung) 수정 - 문의처 안내 추가
+        )
+
     # 2026.06.16(sooyeon.choi) 수정 - is_superadmin 제거; admin 토큰은 시드 계정으로만 생성
     if account["role"] == "admin":
         token = create_access_token(
@@ -256,19 +226,6 @@ async def login_user(body: UserLoginRequest, request: Request):
             is_superadmin=False,
             admin_id=account["user_id"],
             admin_name=account["user_name"],
-        )
-
-    if not account["is_active"]:
-        _record_login_history(
-            attempted_user_id=body.user_id,
-            account=account,
-            success=False,
-            failure_reason="inactive_user",
-            request=request,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="비활성화된 사용자입니다. 관리자에게 문의하세요.",  # 2026.11.23(woojin.jung) 수정 - 문의처 안내 추가
         )
 
     # 2026.04.10(sooyeon.choi) 추가 - 권한 행이 없는 기존 사용자 보정 (회원가입 전 생성된 계정 대응)
@@ -296,6 +253,28 @@ async def login_user(body: UserLoginRequest, request: Request):
         department_name=account["department"] or "",
         department_active=bool((get_user_role(account["user_id"]) or {}).get("department_active")),
     )
+
+
+@router.post("/login", response_model=UserAuthResponse)
+async def login_user(body: UserLoginRequest, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return _authenticate_login(body, request)
+
+
+@router.post("/session", response_model=UserProfile)
+async def login_web_session(body: UserLoginRequest, request: Request, response: Response):
+    require_browser_request(request)
+    login = _authenticate_login(body, request)
+    set_browser_session(request, response, login.user_id, login.access_token, decode_access_token(login.access_token)["exp"])
+    return UserProfile(**login.model_dump(exclude={"access_token", "token_type"}))
+
+
+@router.delete("/session")
+async def logout_web_session(request: Request, response: Response):
+    user_id = clear_browser_session(request, response)
+    if user_id:
+        log_auth_event(logger, "logout", request=request, user_id=user_id)
+    return {"message": "로그아웃 되었습니다."}
 
 
 @router.post("/logout", status_code=200)
@@ -365,17 +344,29 @@ async def change_password(
         raise _password_error("INVALID_NEW_PASSWORD", "new_password", policy_error)
 
     changed_at = now_kst_iso()
-    get_database_manager().execute_update(
-        "UPDATE tb_users SET user_pwd = ?, pwd_changed_at = ?, updated_at = ? WHERE user_id = ?",
-        (hash_password(body.new_password), changed_at, changed_at, user_id),
+    changed = get_database_manager().execute_query(
+        """
+        WITH updated_user AS (
+            UPDATE tb_users SET user_pwd = %s, pwd_changed_at = %s, updated_at = %s
+            WHERE user_id = %s AND user_pwd = %s
+            RETURNING user_id
+        ), expired_sessions AS (
+            DELETE FROM tb_web_sessions WHERE user_id IN (SELECT user_id FROM updated_user)
+        )
+        SELECT user_id FROM updated_user
+        """,
+        (hash_password(body.new_password), changed_at, changed_at, user_id, account["user_pwd"]),
     )
+    if not changed:
+        raise HTTPException(status_code=409, detail="비밀번호가 이미 변경되었습니다. 다시 로그인해 주세요.")
     log_auth_event(logger, "password_change", request=request, user_id=user_id, role="user")
     return {"message": "비밀번호가 변경되었습니다."}
 
 
 @router.get("/me")
-async def get_me(current_user: dict = Depends(get_current_principal)):
+async def get_me(response: Response, current_user: dict = Depends(get_current_principal)):
     """현재 로그인한 사용자 정보를 반환한다."""
+    response.headers["Cache-Control"] = "no-store"
     if current_user["token_type"] == "admin_access":
         return {
             "user_id": current_user["user_id"],
@@ -407,53 +398,3 @@ async def get_me(current_user: dict = Depends(get_current_principal)):
         "department_active": current_user.get("department_active", False),  # 2026.11.23(woojin.jung) 추가
         "accessible_collections": permissions.accessible_collections if permissions else [],
     }
-
-
-class UpdateMyCollectionsRequest(BaseModel):
-    accessible_collections: List[str] = Field(default_factory=list)
-
-
-@router.put("/me/collections", status_code=200)
-async def update_my_collections(
-    body: UpdateMyCollectionsRequest,
-    current_user: dict = Depends(get_current_principal),
-):
-    """현재 사용자의 접근 가능 컬렉션 목록을 업데이트한다."""
-    if current_user.get("is_admin"):
-        raise HTTPException(
-            status_code=400,
-            detail="관리자는 '사용자 권한 관리' 페이지에서 권한을 수정하세요.",
-        )
-
-    settings = get_settings()
-
-    # 요청 컬렉션(qdrant_name)이 시스템에 실제로 존재하는지 검증
-    # 2026.06.16(sooyeon.choi) 수정 - collection_name → display_name
-    all_system = {
-        c.qdrant_name
-        for c in CollectionRepository().get_all()
-    }
-    invalid = [c for c in body.accessible_collections if c not in all_system]
-    if invalid:
-        raise HTTPException(
-            status_code=400,
-            detail=f"존재하지 않는 컬렉션이 포함되어 있습니다: {invalid}",
-        )
-
-    meta_repo = MetadataRepository()
-    permissions = meta_repo.get_user_permissions(current_user["user_id"])
-
-    if permissions:
-        permissions.accessible_collections = body.accessible_collections
-    else:
-        permissions = UserPermission(
-            user_id=current_user["user_id"],
-            accessible_collections=body.accessible_collections,
-            max_security_level="public",
-            allowed_document_types=[],
-            metadata_filters={},
-        )
-
-    meta_repo.store_user_permission(permissions)
-    logger.info("사용자 컬렉션 자가 설정: %s → %s", current_user["user_id"], body.accessible_collections)
-    return {"accessible_collections": body.accessible_collections}

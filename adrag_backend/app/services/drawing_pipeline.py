@@ -21,6 +21,7 @@ from app.core.storage_paths import get_file_storage_dir
 from app.ingest.drawing.ir import export_md, read_ir, summarize, write_ir
 from app.ingest.drawing.runner import convert_step, doc_key_of, extract_step, render_step
 from app.repositories.database import get_database_manager
+from app.services.error_log_service import get_error_log_service  # 2026.12.03(sooyeon.choi) 추가 - 오류 관리
 from app.services.ingest_pipeline import (
     INITIAL_VERSION,
     IndexStep,
@@ -39,10 +40,6 @@ DRAWING_ENGINE = "drawing_ingest"
 DRAWING_DOC_TYPE = "drawing"
 DRAWING_STEPS = ("parse", "drawing_convert", "drawing_extract", "drawing_render", "drawing_store")
 _ROLE_FILE = {("drawing", "full"): "full", ("drawing_preview", "full"): "preview"}
-
-
-def is_drawing_request(request: Dict[str, Any]) -> bool:
-    return request.get("document_type") == DRAWING_DOC_TYPE
 
 
 def _derived_dir(settings, document_id: str, version_no: int) -> Path:
@@ -171,7 +168,7 @@ def same_part_no_documents(db, part_no: Optional[str], document_id: str) -> list
     rows = db.execute_query(
         """SELECT d.document_id, d.product_model, d.original_filename, c.display_name AS collection_display_name
            FROM tb_documents d LEFT JOIN tb_collections c ON c.collection_id = d.collection_id
-           WHERE d.doc_key = ? AND d.document_id <> ? AND d.deleted_at IS NULL AND d.doc_type = ?
+           WHERE d.doc_key = %s AND d.document_id <> %s AND d.deleted_at IS NULL AND d.doc_type = %s
            ORDER BY d.created_at""",
         (part_no, document_id, DRAWING_DOC_TYPE),
     )
@@ -245,8 +242,8 @@ class DrawingStoreStep:
                         job_id=request.get("job_id"), uploaded_by=request.get("uploaded_by"),
                     )
                 db.execute_update(
-                    "UPDATE tb_document_versions SET revision_label = ?, warnings_json = ? "
-                    "WHERE document_id = ? AND version_no = ?",
+                    "UPDATE tb_document_versions SET revision_label = %s, warnings_json = %s "
+                    "WHERE document_id = %s AND version_no = %s",
                     (meta.get("rev"), json.dumps(ir.get("warnings") or [], ensure_ascii=False),
                      context.document_id, version_no),
                 )
@@ -261,6 +258,11 @@ class DrawingStoreStep:
                 _remove_resources(rows, resource_service, context.document_id)
             raise
         data["activated"] = True
+        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리: 표제란 누락·글자 깨짐 경고를 E05 03으로 기록
+        get_error_log_service().record_drawing_warnings(
+            document_id=context.document_id, version_no=version_no,
+            warnings=ir.get("warnings") or [], job_id=request.get("job_id"),
+        )
         same = same_part_no_documents(db, meta.get("part_no"), context.document_id) if not new_version else []
         data["result"] = {
             "document_id": context.document_id, "filename": request["filename"], "doc_type": DRAWING_DOC_TYPE,

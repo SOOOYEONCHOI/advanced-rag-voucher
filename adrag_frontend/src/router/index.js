@@ -2,6 +2,8 @@
 // 2026.04.09(sooyeon.choi) 수정 - 통합 로그인 및 네비게이션 가드 추가
 // 2026.06.17(sooyeon.choi) 수정: /admin/login 라우트를 제거하고 /login으로 통합
 import { createRouter, createWebHistory } from 'vue-router';
+import { ADMIN_HOME_PATH, resolveLoginRedirect } from './loginRedirect';
+import { useAuthStore } from '../stores/authStore';
 import ChatView from '../views/ChatView.vue';
 import AdminView from '../views/AdminView.vue';
 import CollectionSettingsView from '../views/CollectionSettingsView.vue';
@@ -9,22 +11,22 @@ import LoginView from '../views/LoginView.vue';
 import UserPermissionsView from '../views/UserPermissionsView.vue';
 import StatisticsView from '../views/StatisticsView.vue';
 import AdminStatisticsView from '../views/AdminStatisticsView.vue';
-import UiIntegrationSettingsView from '../views/UiIntegrationSettingsView.vue';
 // 2026.07.22(sychoi) 추가 - RAG 평가 실행 화면
 import EvalRunView from '../views/EvalRunView.vue';
 // 2026.07.22(sychoi) 추가 - RAG 평가 테스트셋 생성/검수 화면
 import EvalDatasetView from '../views/EvalDatasetView.vue';
 // 2026.07.22(sychoi) 추가 - RAG 평가 추이/비교 대시보드
 import EvalDashboardView from '../views/EvalDashboardView.vue';
+// 2026.12.03(woojin.jung) 추가 - 질의 로그 · 피드백 보기 · 엑셀 다운로드
+import QueryLogView from '../views/QueryLogView.vue';
 
-export const ADMIN_HOME_PATH = '/admin/users';
+export { ADMIN_HOME_PATH };
 
 const routes = [
   { path: '/', redirect: '/login' },
   { path: '/chat', component: ChatView, meta: { requiresUserAuth: true } },
   { path: '/statistics', component: StatisticsView, meta: { requiresUserAuth: true } },
-  { path: '/settings/ui-integration', component: UiIntegrationSettingsView, meta: { requiresUserAuth: true } },
-  { path: '/login', component: LoginView, meta: { public: true } },
+  { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
   // 문서 관리·대화 주제 설정·부서 사용자 권한: 부서 운영관리자 전용 관리 화면
   // 2026.11.20(woojin.jung) 수정 - 일반 사용자 → 부서 운영관리자(일반 사용자는 접근 거부 안내)
   { path: '/admin', component: AdminView, meta: { requiresManagerAuth: true } },
@@ -38,6 +40,8 @@ const routes = [
   { path: '/admin/eval/datasets', component: EvalDatasetView, meta: { requiresAdminAuth: true } },
   { path: '/admin/eval/runs', component: EvalRunView, meta: { requiresAdminAuth: true } },
   { path: '/admin/eval/dashboard', component: EvalDashboardView, meta: { requiresAdminAuth: true } },
+  // 2026.12.03(woojin.jung) 추가 - 질의 로그: 관리자(전체) · 부서 운영관리자(자기 부서, 서버가 범위 강제)
+  { path: '/admin/query-logs', component: QueryLogView, meta: { requiresAdminOrManagerAuth: true } },
 ];
 
 const router = createRouter({
@@ -45,9 +49,18 @@ const router = createRouter({
   routes,
 });
 
-router.beforeEach((to, _from, next) => {
-  const hasAdmin = !!sessionStorage.getItem('admin_token');
-  const hasUser = !!sessionStorage.getItem('user_token');
+router.beforeEach(async (to, _from, next) => {
+  const auth = useAuthStore();
+  if (to.name === 'login') {
+    const hasSession = await auth.syncUser();
+    return hasSession ? next(resolveLoginRedirect(router, auth.role, to.query.redirect)) : next();
+  }
+
+  if (!auth.sessionReady && (to.meta.requiresAdminAuth || to.meta.requiresUserAuth || to.meta.requiresManagerAuth || to.meta.requiresAdminOrManagerAuth)) {
+    await auth.syncUser();
+  }
+  const hasAdmin = auth.isAdmin;
+  const hasUser = auth.hasUser;
 
   // 관리자는 사용자 권한과 관리자 통계 화면만 사용
   if (hasAdmin && to.path === '/chat') return next(ADMIN_HOME_PATH);
@@ -69,7 +82,14 @@ router.beforeEach((to, _from, next) => {
   // 부서 운영관리자 전용 페이지 (역할은 로그인·/auth/me 응답 값, 실제 권한은 서버가 다시 검사)
   if (to.meta.requiresManagerAuth) {
     if (hasAdmin) return next(ADMIN_HOME_PATH);
-    if (hasUser && sessionStorage.getItem('user_role') === 'manager') return next();
+    if (auth.isManager) return next();
+    if (hasUser) return next({ path: '/chat', query: { access_denied: 'manager' } });
+    return next({ path: '/login', query: { redirect: to.fullPath } });
+  }
+
+  // 2026.12.03(woojin.jung) 추가 - 관리자 · 부서 운영관리자 공용 페이지(질의 로그)
+  if (to.meta.requiresAdminOrManagerAuth) {
+    if (hasAdmin || auth.isManager) return next();
     if (hasUser) return next({ path: '/chat', query: { access_denied: 'manager' } });
     return next({ path: '/login', query: { redirect: to.fullPath } });
   }

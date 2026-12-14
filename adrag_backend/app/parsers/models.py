@@ -13,9 +13,6 @@ class LCDocument:
     page_content: str
     metadata: Dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> Dict[str, Any]:
-        return {"page_content": self.page_content, "metadata": self.metadata}
-
 # 로더가 반환하는 페이지별 원시 데이터 타입
 # List[{"text": str, "metadata": {"page": int, "page_count": int, "file_path": str, ...}}]
 MdMeta = List[Dict[str, Any]]

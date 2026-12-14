@@ -97,7 +97,7 @@ async def test_retention_keeps_old_points_hidden_and_records_seal_and_activation
     assert version_visibility.documents_with_hidden_versions() == [(document_id, 2)]      # 검색은 v2만
     sealed = env.db.execute_query(
         "SELECT version_no, vector_storage_state, embedding_profile_id IS NOT NULL, document_snapshot_json->>'doc_type' "
-        "FROM tb_document_versions WHERE document_id = ? ORDER BY 1", (document_id,))
+        "FROM tb_document_versions WHERE document_id = %s ORDER BY 1", (document_id,))
     assert [tuple(r) for r in sealed] == [(1, "available", True, "general"), (2, "available", True, "general")]
     acts = env.client.get(f"/api/ingest/documents/{document_id}/activations").json()["activations"]
     assert [(a["operation_type"], a["from_version_no"], a["to_version_no"], a["activation_revision"]) for a in acts] == [
@@ -152,9 +152,9 @@ async def test_restore_end_to_end_switches_without_reembedding(restore_env):
     assert _versions(env, document_id) == [(1, "active"), (2, "retired")]
     assert sorted(str(p.id) for p in env.service.vector_repo.points["documents"]) == points_before  # 재임베딩·삭제 없음
     assert version_visibility.documents_with_hidden_versions() == [(document_id, 1)]
-    assert env.db.execute_query("SELECT pending_job_id FROM tb_documents WHERE document_id = ?",
+    assert env.db.execute_query("SELECT pending_job_id FROM tb_documents WHERE document_id = %s",
                                 (document_id,))[0][0] is None
-    assert env.db.execute_query("SELECT count(*) FROM tb_document_events WHERE document_id = ? AND event_type = 'restore'",
+    assert env.db.execute_query("SELECT count(*) FROM tb_document_events WHERE document_id = %s AND event_type = 'restore'",
                                 (document_id,))[0][0] == 1
     # 끝난 작업에 같은 키 재전송 → 200 + 같은 작업
     replay = _post_restore(env, document_id, 1)
@@ -232,7 +232,7 @@ async def test_failed_verification_keeps_current_version_and_releases_lock(resto
     assert (job["status"], job["error_code"], job["current_step"]) == ("failed", "VECTOR_MISSING", "snapshot")
     assert _doc(env, document_id)["version_no"] == 2
     assert _versions(env, document_id) == [(1, "retired"), (2, "active")]
-    assert env.db.execute_query("SELECT pending_job_id FROM tb_documents WHERE document_id = ?",
+    assert env.db.execute_query("SELECT pending_job_id FROM tb_documents WHERE document_id = %s",
                                 (document_id,))[0][0] is None
     assert env.client.get(f"/api/ingest/documents/{document_id}/activations").json()["activations"][0][
         "operation_type"] == "replace"                                                      # 실패는 이력에 없음
@@ -256,7 +256,7 @@ async def test_legacy_purged_version_is_blocked_with_specific_reason(restore_env
     assert (row["can_restore"], row["restore_block_code"]) == (False, "VECTOR_MISSING")
     # 프로필이 다른 버전은 차원이 같아도 MODEL_UNSUPPORTED
     env.db.execute_update("UPDATE tb_document_versions SET vector_storage_state = 'available' "
-                          "WHERE document_id = ? AND version_no = 1", (document_id,))
+                          "WHERE document_id = %s AND version_no = 1", (document_id,))
     env.cfg.embedding_model_name = "other-embed"
     assert {v["version_no"]: v for v in _history(env, document_id)["versions"]}[1]["restore_block_code"] == "MODEL_UNSUPPORTED"
 

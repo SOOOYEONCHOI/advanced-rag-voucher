@@ -1,4 +1,4 @@
-﻿"""Phase 3 - 작업 큐·동시 업로드·버전 전환 테스트 (2026.10.08, 설계 A-3·A-4).
+"""Phase 3 - 작업 큐·동시 업로드·버전 전환 테스트 (2026.10.08, 설계 A-3·A-4).
 
 업로드 API → PostgreSQL 큐(tb_ingest_jobs) → 워커(IngestJobManager) → 적재·버전 전환을 실제 경로로 실행한다.
 외부 서버(임베딩·Qdrant·docling)만 가짜(tests/excel_ingest_fakes.py), DB는 PostgreSQL 테스트 DB.
@@ -43,7 +43,7 @@ from app.repositories.ingest_job_repository import IngestJobRepository
 from app.repositories.ingest_record_repository import IngestRecordRepository, version_key
 
 from app.routes import ingest
-from app.services import ingest_jobs, ingest_pipeline, maintenance
+from app.services import ingest_jobs, ingest_pipeline
 from app.utils.security import get_current_principal
 from excel_ingest_fakes import FakeVectorRepository, make_ingest_service
 from test_multi_document_upload import seed_upload_db, upload_settings
@@ -160,7 +160,7 @@ def jobs_by_status() -> dict[str, int]:
 
 def versions_of(document_id: str) -> dict[int, str]:
     rows = get_database_manager().execute_query(
-        "SELECT version, status FROM tb_document_versions WHERE document_id=? ORDER BY version", (document_id,)
+        "SELECT version, status FROM tb_document_versions WHERE document_id=%s ORDER BY version", (document_id,)
     )
     return {int(row[0]): row[1] for row in rows}
 
@@ -318,7 +318,7 @@ async def test_worker_killed_mid_index_is_reclaimed_and_finishes_without_duplica
 
     # 임대가 끝난 뒤 회수 → 다른 워커가 같은 단계(index)부터 재실행
     get_database_manager().execute_update(
-        "UPDATE tb_ingest_jobs SET locked_until = now() - interval '1 second' WHERE job_id=?", (job["job_id"],)
+        "UPDATE tb_ingest_jobs SET locked_until = now() - interval '1 second' WHERE job_id=%s", (job["job_id"],)
     )
     summary = await ingest_jobs.IngestJobManager(concurrency=1, name="worker-b").reclaim_expired()
     assert summary == {"requeued": 1, "exhausted": 0}
@@ -369,7 +369,7 @@ async def test_search_never_mixes_old_and_new_versions_during_reingest(tmp_path,
     assert {p.payload["version"] for p in visible_points(env.vector_repo)} == {1}
     assert [(v["version"], v["status"]) for v in listed["versions"]] == [(2, "retired"), (1, "active")]
     restored = get_database_manager().execute_query(
-        "SELECT source_path, chunk_count FROM tb_documents WHERE document_id=?", (document_id,)
+        "SELECT source_path, chunk_count FROM tb_documents WHERE document_id=%s", (document_id,)
     )[0]
     assert restored["chunk_count"] == 2 and not restored["source_path"].endswith("_v2")
 
@@ -620,64 +620,18 @@ async def test_failed_job_retries_with_exponential_backoff(tmp_path, monkeypatch
     env.service._parse_and_chunk = broken
     job = await env.upload("장애시험.pdf", "내용\n".encode())
     db = get_database_manager()
-    delay_sql = "SELECT extract(epoch FROM next_run_at - updated_at) FROM tb_ingest_jobs WHERE job_id=?"
+    delay_sql = "SELECT extract(epoch FROM next_run_at - updated_at) FROM tb_ingest_jobs WHERE job_id=%s"
     delays = []
     for _ in range(2):
         await env.drain()
         current = IngestJobRepository().get(job["job_id"])
         assert current["status"] == "queued" and current["locked_until"] is None
         delays.append(round(float(db.execute_query(delay_sql, (job["job_id"],))[0][0])))
-        db.execute_update("UPDATE tb_ingest_jobs SET next_run_at = now() WHERE job_id=?", (job["job_id"],))
+        db.execute_update("UPDATE tb_ingest_jobs SET next_run_at = now() WHERE job_id=%s", (job["job_id"],))
     await env.drain()
     assert delays == [10, 20]  # JOB_RETRY_BASE_S × 2^재시도횟수
     failed = IngestJobRepository().get(job["job_id"])
     assert (failed["status"], failed["attempts"]) == ("failed", 3)
-
-
-@pytest.mark.asyncio
-async def test_maintenance_jobs_are_scheduled_once_and_rescheduled_after_run(tmp_path, monkeypatch):
-    env = Env(tmp_path, monkeypatch)
-    manager = ingest_jobs.IngestJobManager(concurrency=1, name="maint", queues=("MAINT",))
-    assert sorted(manager.ensure_maintenance_scheduled()) == ["GC_FILES", "PURGE_POINTS"]
-    assert manager.ensure_maintenance_scheduled() == []  # 종류별 대기 1건
-    db = get_database_manager()
-    rows = db.execute_query(
-        "SELECT job_type, next_run_at FROM tb_ingest_jobs WHERE queue_cd='MAINT' AND status='queued'"
-    )
-    scheduled = {row[0]: datetime.fromisoformat(str(row[1])) for row in rows}
-    for job_type, at in scheduled.items():
-        local = at.astimezone(maintenance.KST)
-        assert (local.hour, local.minute) == (maintenance.MAINT_SCHEDULE[job_type].hour,
-                                              maintenance.MAINT_SCHEDULE[job_type].minute)
-        assert timedelta(0) < local - datetime.now(maintenance.KST) <= timedelta(days=1)
-
-    # 보관 기간이 지난 retired 버전 1건 → PURGE_POINTS를 지금 실행
-    await env.upload("교육자료.pdf", "1판\n".encode())
-    await env.drain()
-    await env.upload("교육자료.pdf", "2판\n".encode())
-    await env.drain()
-    db.execute_update("UPDATE tb_document_versions SET retired_at = now() - interval '8 days' WHERE status='retired'")
-    db.execute_update("UPDATE tb_ingest_jobs SET next_run_at = now() WHERE job_type='PURGE_POINTS'")
-    await manager.start()
-    try:
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            done = db.execute_query(
-                "SELECT result_json FROM tb_ingest_jobs WHERE job_type='PURGE_POINTS' AND status='completed'"
-            )
-            if done:
-                break
-            await asyncio.sleep(0.05)
-    finally:
-        await manager.stop()
-    assert done and '"purged_versions": 1' in str(done[0][0])
-    assert {p.payload["version"] for p in env.vector_repo.points[COLLECTION]} == {2}
-    # 끝나면 다음 날 같은 시각으로 다시 예약, GC_FILES는 시각 전이라 실행되지 않음
-    pending = db.execute_query(
-        "SELECT job_type, next_run_at FROM tb_ingest_jobs WHERE queue_cd='MAINT' AND status='queued'"
-    )
-    assert sorted(row[0] for row in pending) == ["GC_FILES", "PURGE_POINTS"]
-    assert maintenance.next_run_at("PURGE_POINTS") - datetime.now(maintenance.KST) > timedelta(0)
 
 
 def test_doc_key_normalization_and_version_key():

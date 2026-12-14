@@ -136,7 +136,7 @@ async def create_collection(
         if principal["user_id"]:
             db = get_database_manager()
             user_rows = db.execute_query(
-                "SELECT department_id, department_name FROM tb_users WHERE user_id = ?",
+                "SELECT department_id, department_name FROM tb_users WHERE user_id = %s",
                 (principal["user_id"],),
             )
             if user_rows and user_rows[0]["department_id"]:
@@ -191,6 +191,9 @@ async def create_collection(
             raise HTTPException(status_code=400, detail=msg)
         elif "이미 등록된 컬렉션 이름입니다" in msg:
             raise HTTPException(status_code=409, detail=msg)
+        # 2026.12.01(sooyeon.choi) 추가 - Qdrant 남은 데이터로 생성 거부
+        elif "데이터" in msg and "남아 있어" in msg:
+            raise HTTPException(status_code=409, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
     except Exception as e:
         logger.error(f"컬렉션 생성 실패: {e}", exc_info=True)
@@ -233,7 +236,7 @@ async def list_collections(
             # 2026.06.25(sooyeon.choi) - tb_collections와 실제 Qdrant 컬렉션 교집합만 노출
             if col.qdrant_name not in qdrant_names:
                 logger.warning(
-                    "SQLite 컬렉션이 Qdrant에 없어 목록에서 제외: collection_id=%s qdrant_name=%s",
+                    "DB 컬렉션이 Qdrant에 없어 목록에서 제외: collection_id=%s qdrant_name=%s",
                     col.collection_id,
                     col.qdrant_name,
                 )
@@ -246,11 +249,11 @@ async def list_collections(
                     """
                     SELECT COUNT(*) AS document_count,
                            SUM(CASE
-                               WHEN uploaded_by IS NULL OR uploaded_by <> ? THEN 1
+                               WHEN uploaded_by IS NULL OR uploaded_by <> %s THEN 1
                                ELSE 0
                            END) AS other_user_document_count
                     FROM tb_documents
-                    WHERE collection_id = ? AND deleted_at IS NULL
+                    WHERE collection_id = %s AND deleted_at IS NULL
                     """,
                     (principal["user_id"], col.collection_id),
                 )
@@ -376,7 +379,7 @@ async def save_start_question_settings(
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")
 
 
-# 2026.05.04(sooyeon.choi) 수정 - Qdrant 벡터 데이터 + SQLite 레코드 함께 삭제
+# 2026.05.04(sooyeon.choi) 수정 - Qdrant 벡터 데이터 + DB 레코드 함께 삭제
 # 2026.06.16(sooyeon.choi) 수정 - _remove_collection_from_all_permissions 제거
 #   tb_user_collection_permissions.collection_id ON DELETE CASCADE가 자동 처리
 @router.delete("/{collection_id}")
@@ -384,7 +387,7 @@ async def delete_collection(
     collection_id: int,
     principal: dict = Depends(get_current_principal),
 ):
-    """컬렉션을 완전 삭제한다. Qdrant 벡터 데이터 + SQLite 레코드를 모두 제거한다."""
+    """컬렉션을 완전 삭제한다. Qdrant 벡터 데이터 + DB 레코드를 모두 제거한다."""
     try:
         # 2026.06.30(sooyeon.choi) 추가 - 생성자는 타인 업로드 문서를 포함해 컬렉션 전체 삭제 가능
         settings = get_settings()
@@ -394,11 +397,11 @@ async def delete_collection(
         count_rows = db.execute_query(
             """
             SELECT SUM(CASE
-                       WHEN uploaded_by IS NULL OR uploaded_by <> ? THEN 1
+                       WHEN uploaded_by IS NULL OR uploaded_by <> %s THEN 1
                        ELSE 0
                    END) AS other_user_document_count
             FROM tb_documents
-            WHERE collection_id = ? AND deleted_at IS NULL
+            WHERE collection_id = %s AND deleted_at IS NULL
             """,
             (principal["user_id"], collection_id),
         )

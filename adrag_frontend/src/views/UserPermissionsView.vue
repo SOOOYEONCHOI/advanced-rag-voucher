@@ -264,405 +264,432 @@
     </main>
 
     <!-- 선등록 안내: 활성 부서 없음 / 운영관리자가 있는 부서 없음 -->
-    <div v-if="addPrerequisite" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="add-user-prerequisite-title">
-      <section class="modal prerequisite-modal">
-        <div class="modal-head">
-          <div>
-            <h2 id="add-user-prerequisite-title">{{ addPrerequisite === 'department' ? '먼저 부서를 등록해주세요' : '먼저 부서 운영관리자를 등록해주세요' }}</h2>
-            <p>
-              {{ addPrerequisite === 'department' ? '사용자를 추가하려면 소속으로 지정할 활성 부서가 필요합니다.' : '일반 사용자는 운영관리자가 등록된 부서에만 추가할 수 있습니다.' }}
-            </p>
-          </div>
-          <button class="close" type="button" aria-label="닫기" @click="closeAddPrerequisite">×</button>
+    <AdminDialog
+      v-if="addPrerequisite"
+      labelled-by="add-user-prerequisite-title"
+      @close="closeAddPrerequisite"
+    >
+      <template #heading>
+        <div>
+          <h2 id="add-user-prerequisite-title">{{ addPrerequisite === 'department' ? '먼저 부서를 등록해주세요' : '먼저 부서 운영관리자를 등록해주세요' }}</h2>
+          <p>
+            {{ addPrerequisite === 'department' ? '사용자를 추가하려면 소속으로 지정할 활성 부서가 필요합니다.' : '일반 사용자는 운영관리자가 등록된 부서에만 추가할 수 있습니다.' }}
+          </p>
         </div>
-        <div class="modal-body">
-          <div class="prerequisite-message">
-            <span class="prerequisite-icon">
-              <i class="fa-solid" :class="addPrerequisite === 'department' ? 'fa-building-circle-exclamation' : 'fa-user-gear'"></i>
-            </span>
-            <div>
-              <strong>{{ addPrerequisite === 'department' ? '등록된 활성 부서가 없습니다.' : '운영관리자가 등록된 부서가 없습니다.' }}</strong>
-              <ol class="step-list">
-                <li :class="addPrerequisite === 'department' ? 'current' : 'done'">
-                  <span class="step-no"><i v-if="addPrerequisite !== 'department'" class="fa-solid fa-check"></i><template v-else>1</template></span>
-                  부서 등록 <em v-if="addPrerequisite === 'department'">현재 단계</em>
-                </li>
-                <li :class="{ current: addPrerequisite === 'manager' }"><span class="step-no">2</span>부서 운영관리자 등록 (부서당 1명) <em v-if="addPrerequisite === 'manager'">현재 단계</em></li>
-                <li><span class="step-no">3</span>일반 사용자 등록</li>
-              </ol>
-            </div>
-          </div>
+      </template>
+      <div class="prerequisite-message">
+        <span class="prerequisite-icon">
+          <i class="fa-solid" :class="addPrerequisite === 'department' ? 'fa-building-circle-exclamation' : 'fa-user-gear'"></i>
+        </span>
+        <div>
+          <strong>{{ addPrerequisite === 'department' ? '등록된 활성 부서가 없습니다.' : '운영관리자가 등록된 부서가 없습니다.' }}</strong>
+          <ol class="step-list">
+            <li :class="addPrerequisite === 'department' ? 'current' : 'done'">
+              <span class="step-no"><i v-if="addPrerequisite !== 'department'" class="fa-solid fa-check"></i><template v-else>1</template></span>
+              부서 등록 <em v-if="addPrerequisite === 'department'">현재 단계</em>
+            </li>
+            <li :class="{ current: addPrerequisite === 'manager' }"><span class="step-no">2</span>부서 운영관리자 등록 (부서당 1명) <em v-if="addPrerequisite === 'manager'">현재 단계</em></li>
+            <li><span class="step-no">3</span>일반 사용자 등록</li>
+          </ol>
         </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" type="button" @click="closeAddPrerequisite">취소</button>
-          <button v-if="addPrerequisite === 'department'" class="btn btn-primary" type="button" @click="openDepartmentModal(null, true)">
-            <i class="fa-solid fa-building"></i>
-            부서 등록하기
-          </button>
-          <button v-else class="btn btn-primary" type="button" @click="openManagerRegistration()">
-            <i class="fa-solid fa-user-gear"></i>
-            운영관리자 등록하기
-          </button>
-        </div>
-      </section>
-    </div>
+      </div>
+      <template #actions>
+        <button class="btn btn-secondary" type="button" @click="closeAddPrerequisite">취소</button>
+        <button v-if="addPrerequisite === 'department'" class="btn btn-primary" type="button" @click="openDepartmentModal(null, true)">
+          <i class="fa-solid fa-building"></i>
+          부서 등록하기
+        </button>
+        <button v-else class="btn btn-primary" type="button" @click="openManagerRegistration()">
+          <i class="fa-solid fa-user-gear"></i>
+          운영관리자 등록하기
+        </button>
+      </template>
+    </AdminDialog>
 
     <!-- 사용자 추가: 부서를 고르면 역할이 정해진다(운영관리자 없음 → 운영관리자, 있음 → 일반 사용자) -->
-    <div v-if="showAddModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="add-user-title">
-      <section class="modal">
-        <div class="modal-head">
-          <div>
-            <h2 id="add-user-title">사용자 추가</h2>
-            <p>소속 부서를 먼저 선택하면 등록할 수 있는 역할이 정해집니다.</p>
-          </div>
-          <button class="close" type="button" aria-label="닫기" @click="closeAddModal">×</button>
+    <AdminDialog
+      v-if="showAddModal"
+      labelled-by="add-user-title"
+      class="compact-admin-dialog"
+      style="--admin-dialog-width: 512px"
+      @close="closeAddModal"
+    >
+      <template #heading>
+        <div>
+          <h2 id="add-user-title">사용자 추가</h2>
+          <p>소속 부서를 먼저 선택하면 등록할 수 있는 역할이 정해집니다.</p>
         </div>
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="field full">
-              <label>소속 부서 <span class="required">*</span></label>
-              <select v-model="newUser.departmentId" :disabled="addLoading">
-                <option v-for="department in activeDepartments" :key="department.id" :value="department.id">{{ departmentOptionLabel(department) }}</option>
-              </select>
-              <span v-if="newUserDepartment && !newUserDepartment.manager" class="dept-option-hint warn">
-                <i class="fa-solid fa-triangle-exclamation"></i> 이 부서에는 아직 운영관리자가 없습니다.
-              </span>
-              <span v-else-if="newUserDepartment" class="dept-option-hint ok">
-                <i class="fa-solid fa-circle-check"></i> 운영관리자 {{ newUserDepartment.manager.name }} ({{ newUserDepartment.manager.id }})
-              </span>
-            </div>
-            <div class="field full">
-              <label>역할 <span class="required">*</span></label>
-              <div class="role-choice">
-                <div class="role-choice-item" :class="newUserRole === 'manager' ? 'selected' : 'locked'">
-                  <i class="fa-solid" :class="newUserRole === 'manager' ? 'fa-user-gear' : 'fa-lock'"></i>
-                  <div>
-                    <strong>부서 운영관리자</strong>
-                    <small>{{
-                      newUserRole === 'manager' ? '문서·대화 주제·시작 화면 질문 관리, 부서 사용자 주제 권한 관리' : '이미 등록되어 있습니다. 교체는 부서 화면의 [운영관리자 변경]에서 합니다.'
-                    }}</small>
-                  </div>
-                </div>
-                <div class="role-choice-item" :class="newUserRole === 'user' ? 'selected' : 'locked'">
-                  <i class="fa-solid" :class="newUserRole === 'user' ? 'fa-user' : 'fa-lock'"></i>
-                  <div>
-                    <strong>일반 사용자</strong>
-                    <small>{{ newUserRole === 'user' ? '챗봇 대화와 내 활동 현황만 사용합니다.' : '운영관리자를 먼저 등록해야 선택할 수 있습니다.' }}</small>
-                  </div>
-                </div>
+      </template>
+      <div class="form-grid">
+        <div class="field full">
+          <label>소속 부서 <span class="required">*</span></label>
+          <select v-model="newUser.departmentId" :disabled="addLoading">
+            <option v-for="department in activeDepartments" :key="department.id" :value="department.id">{{ departmentOptionLabel(department) }}</option>
+          </select>
+          <span v-if="newUserDepartment && !newUserDepartment.manager" class="dept-option-hint warn">
+            <i class="fa-solid fa-triangle-exclamation"></i> 이 부서에는 아직 운영관리자가 없습니다.
+          </span>
+          <span v-else-if="newUserDepartment" class="dept-option-hint ok">
+            <i class="fa-solid fa-circle-check"></i> 운영관리자 {{ newUserDepartment.manager.name }} ({{ newUserDepartment.manager.id }})
+          </span>
+        </div>
+        <div class="field full">
+          <label>역할 <span class="required">*</span></label>
+          <div class="role-choice">
+            <div class="role-choice-item" :class="newUserRole === 'manager' ? 'selected' : 'locked'">
+              <i class="fa-solid" :class="newUserRole === 'manager' ? 'fa-user-gear' : 'fa-lock'"></i>
+              <div>
+                <strong>부서 운영관리자</strong>
+                <small>{{
+                  newUserRole === 'manager' ? '문서·대화 주제·시작 화면 질문 관리, 부서 사용자 주제 권한 관리' : '이미 등록되어 있습니다. 교체는 부서 화면의 [운영관리자 변경]에서 합니다.'
+                }}</small>
               </div>
-              <small class="field-note">선택한 부서의 허용 대화 주제가 기본 접근 범위가 됩니다.</small>
             </div>
-            <div class="field">
-              <label>아이디 <span class="required">*</span></label>
-              <input
-                v-model="newUser.user_id"
-                type="text"
-                placeholder="3~50자"
-                :disabled="addLoading"
-                :class="{ invalid: addTouched.user_id && addFieldErrors.user_id }"
-                @input="touchAddField('user_id')"
-                @blur="touchAddField('user_id')"
-              />
-              <small v-if="addTouched.user_id && addFieldErrors.user_id" class="field-error">{{ addFieldErrors.user_id }}</small>
-            </div>
-            <div class="field">
-              <label>이름</label>
-              <input
-                v-model="newUser.user_name"
-                type="text"
-                placeholder="미입력 시 ID 사용"
-                :disabled="addLoading"
-                :class="{ invalid: addTouched.user_name && addFieldErrors.user_name }"
-                @input="touchAddField('user_name')"
-                @blur="touchAddField('user_name')"
-              />
-              <small v-if="addTouched.user_name && addFieldErrors.user_name" class="field-error">{{ addFieldErrors.user_name }}</small>
-            </div>
-            <div class="field full">
-              <label>비밀번호 <span class="required">*</span></label>
-              <input
-                v-model="newUser.password"
-                type="password"
-                placeholder="영문·숫자 포함 8자 이상"
-                :disabled="addLoading"
-                :class="{ invalid: addTouched.password && addFieldErrors.password }"
-                @input="touchAddField('password')"
-                @blur="touchAddField('password')"
-                @keydown.enter.prevent="createUser"
-              />
-              <small v-if="addTouched.password && addFieldErrors.password" class="field-error">{{ addFieldErrors.password }}</small>
+            <div class="role-choice-item" :class="newUserRole === 'user' ? 'selected' : 'locked'">
+              <i class="fa-solid" :class="newUserRole === 'user' ? 'fa-user' : 'fa-lock'"></i>
+              <div>
+                <strong>일반 사용자</strong>
+                <small>{{ newUserRole === 'user' ? '챗봇 대화와 내 활동 현황만 사용합니다.' : '운영관리자를 먼저 등록해야 선택할 수 있습니다.' }}</small>
+              </div>
             </div>
           </div>
+          <small class="field-note">선택한 부서의 허용 대화 주제가 기본 접근 범위가 됩니다.</small>
+        </div>
+        <div class="field">
+          <label>아이디 <span class="required">*</span></label>
+          <input
+            v-model="newUser.user_id"
+            type="text"
+            placeholder="3~50자"
+            :disabled="addLoading"
+            :class="{ invalid: addTouched.user_id && addFieldErrors.user_id }"
+            :aria-invalid="!!(addTouched.user_id && addFieldErrors.user_id)"
+            aria-describedby="add-user-id-error"
+            @input="touchAddField('user_id')"
+            @blur="touchAddField('user_id')"
+          />
+          <small id="add-user-id-error" class="field-error dialog-message" role="status">{{ addTouched.user_id ? addFieldErrors.user_id : '' }}</small>
+        </div>
+        <div class="field">
+          <label>이름</label>
+          <input
+            v-model="newUser.user_name"
+            type="text"
+            placeholder="미입력 시 ID 사용"
+            :disabled="addLoading"
+            :class="{ invalid: addTouched.user_name && addFieldErrors.user_name }"
+            :aria-invalid="!!(addTouched.user_name && addFieldErrors.user_name)"
+            aria-describedby="add-user-name-error"
+            @input="touchAddField('user_name')"
+            @blur="touchAddField('user_name')"
+          />
+          <small id="add-user-name-error" class="field-error dialog-message" role="status">{{ addTouched.user_name ? addFieldErrors.user_name : '' }}</small>
+        </div>
+        <div class="field full">
+          <label>비밀번호 <span class="required">*</span></label>
+          <input
+            v-model="newUser.password"
+            type="password"
+            placeholder="영문·숫자 포함 8자 이상"
+            :disabled="addLoading"
+            :class="{ invalid: addTouched.password && addFieldErrors.password }"
+            :aria-invalid="!!(addTouched.password && addFieldErrors.password)"
+            aria-describedby="add-password-error"
+            @input="touchAddField('password')"
+            @blur="touchAddField('password')"
+            @keydown.enter.prevent="createUser"
+          />
+          <small id="add-password-error" class="field-error dialog-message" role="status">{{ addTouched.password ? addFieldErrors.password : '' }}</small>
+        </div>
+      </div>
+      <template #feedback>
+        <div class="dialog-notice-slot dialog-message" role="status">
           <div v-if="addError" class="notice error">{{ addError }}</div>
         </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" type="button" :disabled="addLoading" @click="closeAddModal">취소</button>
-          <button class="btn btn-primary" type="button" :disabled="addLoading || !isNewUserValid" @click="createUser">
-            {{ addLoading ? '추가 중...' : '저장' }}
-          </button>
-        </div>
-      </section>
-    </div>
+      </template>
+      <template #actions>
+        <button class="btn btn-secondary" type="button" :disabled="addLoading" @click="closeAddModal">취소</button>
+        <button class="btn btn-primary" type="button" :disabled="addLoading || !isNewUserValid" @click="createUser">
+          {{ addLoading ? '추가 중...' : '저장' }}
+        </button>
+      </template>
+    </AdminDialog>
 
     <!-- 권한 설정 (관리자·운영관리자 공용) -->
-    <div v-if="showPermissionModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="permission-title">
-      <section class="modal wide">
-        <div class="modal-head">
-          <div>
-            <h2 id="permission-title">{{ userDisplayName(permissionTarget) }} {{ permissionReadOnly ? '권한 보기' : '권한 설정' }}</h2>
-            <p>{{ permissionTarget?.departmentName || selectedDepartment?.name || '소속 부서 없음' }}</p>
-          </div>
-          <button class="close" type="button" aria-label="닫기" @click="closePermissionModal">×</button>
+    <AdminDialog
+      v-if="showPermissionModal"
+      labelled-by="permission-title"
+      @close="closePermissionModal"
+    >
+      <template #heading>
+        <div>
+          <h2 id="permission-title">{{ userDisplayName(permissionTarget) }} {{ permissionReadOnly ? '권한 보기' : '권한 설정' }}</h2>
+          <p>{{ permissionTarget?.departmentName || selectedDepartment?.name || '소속 부서 없음' }}</p>
         </div>
-        <div class="modal-body">
-          <div class="perm-summary">
-            <i class="fa-solid fa-database"></i>
-            {{ permissionTarget?.departmentName || selectedDepartment?.name || '소속 부서' }}에 허용된 대화 주제 중 이 사용자가 접근 가능한 항목을 선택합니다.
+      </template>
+      <div class="perm-summary">
+        <i class="fa-solid fa-database"></i>
+        {{ permissionTarget?.departmentName || selectedDepartment?.name || '소속 부서' }}에 허용된 대화 주제 중 이 사용자가 접근 가능한 항목을 선택합니다.
+      </div>
+      <!-- 2026.11.23(woojin.jung) 추가 - 권한은 차단 목록으로 저장되므로 새 주제는 기본 허용된다 -->
+      <p v-if="!permissionReadOnly" class="field-note">체크를 해제한 주제만 차단됩니다. 앞으로 부서에 새로 추가되는 대화 주제는 이 사용자에게도 기본으로 허용됩니다.</p>
+      <div class="perm-section">
+        <div class="perm-section-head">접근 가능 대화 주제</div>
+        <div class="dialog-topic-list dialog-data-region">
+          <div v-if="permissionLoading" class="topic-loading"><i class="fa-solid fa-spinner spin"></i> 권한을 불러오는 중입니다.</div>
+          <div v-else-if="permissionTopics.length === 0" class="perm-box empty-dept">
+            <p class="perm-hint">소속 부서에 허용된 대화 주제가 없습니다.{{ isAdminMode ? ' 먼저 부서 수정에서 설정해주세요.' : ' 관리자에게 요청하세요.' }}</p>
           </div>
-          <!-- 2026.11.23(woojin.jung) 추가 - 권한은 차단 목록으로 저장되므로 새 주제는 기본 허용된다 -->
-          <p v-if="!permissionReadOnly" class="field-note">체크를 해제한 주제만 차단됩니다. 앞으로 부서에 새로 추가되는 대화 주제는 이 사용자에게도 기본으로 허용됩니다.</p>
-          <div class="perm-section">
-            <div class="perm-section-head">접근 가능 대화 주제</div>
-            <div v-if="permissionLoading" class="topic-loading"><i class="fa-solid fa-spinner spin"></i> 권한을 불러오는 중입니다.</div>
-            <div v-else-if="permissionTopics.length === 0" class="perm-box empty-dept">
-              <p class="perm-hint">소속 부서에 허용된 대화 주제가 없습니다.{{ isAdminMode ? ' 먼저 부서 수정에서 설정해주세요.' : ' 관리자에게 요청하세요.' }}</p>
-            </div>
-            <div v-else class="permission-options">
-              <label v-for="topic in permissionTopics" :key="topic" class="permission-option">
-                <input v-model="permissionDraft" type="checkbox" :value="topic" :disabled="permissionReadOnly" />
-                <span>{{ topic }}</span>
-              </label>
-            </div>
+          <div v-else class="permission-options">
+            <label v-for="topic in permissionTopics" :key="topic" class="permission-option">
+              <input v-model="permissionDraft" type="checkbox" :value="topic" :disabled="permissionReadOnly" />
+              <span>{{ topic }}</span>
+            </label>
           </div>
-          <!-- 2026.11.23(woojin.jung) 추가 - 모든 주제 차단 시 경고(저장 버튼 문구로 한 번 더 확인) -->
+        </div>
+      </div>
+      <!-- 2026.11.23(woojin.jung) 추가 - 모든 주제 차단 시 경고(저장 버튼 문구로 한 번 더 확인) -->
+      <template #feedback v-if="!permissionReadOnly">
+        <div class="dialog-notice-slot dialog-message" role="status">
           <div v-if="blocksAllTopics && !permissionReadOnly" class="notice error">
             <i class="fa-solid fa-triangle-exclamation"></i>
             모든 대화 주제가 차단되어 이 사용자는 챗봇에서 질문할 수 있는 주제가 없게 됩니다.
           </div>
         </div>
-        <div class="modal-actions">
-          <!-- 2026.11.23(woojin.jung) 수정 - 비활성 부서(운영관리자)는 조회만: 저장 버튼 숨김 -->
-          <button class="btn btn-secondary" type="button" @click="closePermissionModal">{{ permissionReadOnly ? '닫기' : '취소' }}</button>
-          <button
-            v-if="!permissionReadOnly"
-            class="btn"
-            :class="blocksAllTopics ? 'btn-danger' : 'btn-primary'"
-            type="button"
-            :disabled="permissionLoading || (permissionTarget && savingUsers.has(permissionTarget.user_id))"
-            @click="savePermissionDraft"
-          >
-            {{ blocksAllTopics ? '전체 차단하고 저장' : '저장' }}
-          </button>
-        </div>
-      </section>
-    </div>
+      </template>
+      <template #actions>
+        <!-- 2026.11.23(woojin.jung) 수정 - 비활성 부서(운영관리자)는 조회만: 저장 버튼 숨김 -->
+        <button class="btn btn-secondary" type="button" @click="closePermissionModal">{{ permissionReadOnly ? '닫기' : '취소' }}</button>
+        <button
+          v-if="!permissionReadOnly"
+          class="btn"
+          :class="blocksAllTopics ? 'btn-danger' : 'btn-primary'"
+          type="button"
+          :disabled="permissionLoading || (permissionTarget && savingUsers.has(permissionTarget.user_id))"
+          @click="savePermissionDraft"
+        >
+          {{ blocksAllTopics ? '전체 차단하고 저장' : '저장' }}
+        </button>
+      </template>
+    </AdminDialog>
 
     <!-- 정보 수정 (관리자) -->
-    <div v-if="showEditUserModal" class="modal-backdrop" role="dialog" aria-modal="true">
-      <section class="modal">
-        <div class="modal-head">
-          <div>
-            <h2>사용자 정보 수정</h2>
-            <p>이름, 소속 부서, 계정 상태를 설정합니다.</p>
-          </div>
-          <button class="close" type="button" @click="closeEditUserModal">×</button>
+    <AdminDialog
+      v-if="showEditUserModal"
+      labelled-by="edit-user-title"
+      style="--admin-dialog-width: 540px"
+      @close="closeEditUserModal"
+    >
+      <template #heading>
+        <div>
+          <h2 id="edit-user-title">사용자 정보 수정</h2>
+          <p>이름, 소속 부서, 계정 상태를 설정합니다.</p>
         </div>
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="field"><label>아이디</label><input :value="editUserTarget?.user_id" disabled /></div>
-            <div class="field"><label>이름</label><input v-model="editUserDraft.name" /></div>
-            <div class="field full">
-              <label>역할</label>
-              <div class="readonly-field">
-                <span v-if="editTargetIsManager" class="role-badge manager"><i class="fa-solid fa-user-gear"></i> 부서 운영관리자</span>
-                <span v-else class="role-badge user">일반 사용자</span>
-                <span class="readonly-sub">· {{ editUserTarget?.departmentName || '부서 미지정' }}</span>
-              </div>
-            </div>
-            <div class="field full">
-              <label>소속 부서</label>
-              <select v-model="editUserDraft.departmentId" :disabled="editTargetIsManager">
-                <option v-if="!editUserDraft.departmentId" value="">미지정</option>
-                <option v-for="department in editDepartmentOptions" :key="department.id" :value="department.id">{{ department.name }}</option>
-              </select>
-              <small class="field-note">
-                {{
-                  editTargetIsManager
-                    ? '운영관리자는 부서를 옮기거나 비활성화할 수 없습니다. 먼저 부서 화면의 [운영관리자 변경]으로 후임을 지정하세요.'
-                    : '운영관리자가 등록된 부서로만 옮길 수 있습니다. 기존 개인 차단 중 새 부서에 없는 항목은 자동 삭제됩니다.'
-                }}
-              </small>
-            </div>
-            <div class="switch-row field full">
-              <div class="switch-label">
-                <strong>계정 활성화</strong>
-                <small>{{ editTargetIsManager ? '운영관리자 계정은 변경 후에 비활성화할 수 있습니다.' : '비활성화하면 해당 사용자의 로그인이 차단됩니다.' }}</small>
-              </div>
-              <button
-                class="switch"
-                type="button"
-                aria-label="계정 활성화"
-                :aria-pressed="editUserDraft.active"
-                :disabled="editTargetIsManager"
-                @click="editUserDraft.active = !editUserDraft.active"
-              ></button>
-            </div>
+      </template>
+      <div class="form-grid">
+        <div class="field"><label>아이디</label><input :value="editUserTarget?.user_id" disabled /></div>
+        <div class="field"><label>이름</label><input v-model="editUserDraft.name" /></div>
+        <div class="field full">
+          <label>역할</label>
+          <div class="readonly-field">
+            <span v-if="editTargetIsManager" class="role-badge manager"><i class="fa-solid fa-user-gear"></i> 부서 운영관리자</span>
+            <span v-else class="role-badge user">일반 사용자</span>
+            <span class="readonly-sub">· {{ editUserTarget?.departmentName || '부서 미지정' }}</span>
           </div>
         </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" type="button" @click="closeEditUserModal">취소</button><button class="btn btn-primary" type="button" @click="saveEditUserDraft">저장</button>
+        <div class="field full">
+          <label>소속 부서</label>
+          <select v-model="editUserDraft.departmentId" :disabled="editTargetIsManager">
+            <option v-if="!editUserDraft.departmentId" value="">미지정</option>
+            <option v-for="department in editDepartmentOptions" :key="department.id" :value="department.id">{{ department.name }}</option>
+          </select>
+          <small class="field-note">
+            {{
+              editTargetIsManager
+                ? '운영관리자는 부서를 옮기거나 비활성화할 수 없습니다. 먼저 부서 화면의 [운영관리자 변경]으로 후임을 지정하세요.'
+                : '운영관리자가 등록된 부서로만 옮길 수 있습니다. 기존 개인 차단 중 새 부서에 없는 항목은 자동 삭제됩니다.'
+            }}
+          </small>
         </div>
-      </section>
-    </div>
+        <div class="switch-row field full">
+          <div class="switch-label">
+            <strong>계정 활성화</strong>
+            <small>{{ editTargetIsManager ? '운영관리자 계정은 변경 후에 비활성화할 수 있습니다.' : '비활성화하면 해당 사용자의 로그인이 차단됩니다.' }}</small>
+          </div>
+          <button
+            class="switch"
+            type="button"
+            aria-label="계정 활성화"
+            :aria-pressed="editUserDraft.active"
+            :disabled="editTargetIsManager"
+            @click="editUserDraft.active = !editUserDraft.active"
+          ></button>
+        </div>
+      </div>
+      <template #actions>
+        <button class="btn btn-secondary" type="button" @click="closeEditUserModal">취소</button><button class="btn btn-primary" type="button" @click="saveEditUserDraft">저장</button>
+      </template>
+    </AdminDialog>
 
     <!-- 운영관리자 변경 (관리자): 후임 지정과 기존 처리를 한 번에 -->
-    <div v-if="showChangeManagerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="change-manager-title">
-      <section class="modal wide">
-        <div class="modal-head">
-          <div>
-            <h2 id="change-manager-title">{{ changeManagerTarget?.name }} 운영관리자 변경</h2>
-            <p>부서당 운영관리자는 1명입니다. 후임을 지정하면 기존 운영관리자는 함께 변경됩니다.</p>
-          </div>
-          <button class="close" type="button" aria-label="닫기" @click="closeChangeManagerModal">×</button>
+    <AdminDialog
+      v-if="showChangeManagerModal"
+      labelled-by="change-manager-title"
+      class="compact-admin-dialog change-manager-dialog"
+      style="--admin-dialog-width: 480px"
+      :close-disabled="changeManagerSaving"
+      @close="closeChangeManagerModal"
+    >
+      <template #heading>
+        <div>
+          <h2 id="change-manager-title">{{ changeManagerTarget?.name }} 운영관리자 변경</h2>
+          <p>부서당 운영관리자는 1명입니다. 후임을 지정하면 기존 운영관리자는 함께 변경됩니다.</p>
         </div>
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="field full">
-              <label>현재 운영관리자</label>
-              <div class="readonly-field">
-                <div class="avatar">{{ (changeManagerTarget?.manager?.name || '?').slice(0, 1) }}</div>
-                <div>
-                  <div class="user-name">{{ changeManagerTarget?.manager?.name }}</div>
-                  <div class="user-id">{{ changeManagerTarget?.manager?.id }}</div>
-                </div>
-              </div>
-            </div>
-            <div class="field full">
-              <label>새 운영관리자 <span class="required">*</span></label>
-              <select v-model="changeManagerDraft.newManagerId" :disabled="changeManagerSaving || successorOptions.length === 0">
-                <option v-if="successorOptions.length === 0" value="">선택할 수 있는 사용자가 없습니다</option>
-                <option v-for="user in successorOptions" :key="user.user_id" :value="user.user_id">{{ userDisplayName(user) }} ({{ user.user_id }})</option>
-              </select>
-              <small class="field-note">같은 부서의 활성 일반 사용자 중에서 선택합니다. 새 계정이 필요하면 먼저 일반 사용자로 추가한 뒤 지정하세요.</small>
-            </div>
-            <div class="field full">
-              <label>기존 운영관리자({{ changeManagerTarget?.manager?.name }}) 처리 <span class="required">*</span></label>
-              <div class="role-choice">
-                <button class="role-choice-item" :class="{ selected: changeManagerDraft.previousAction === 'demote' }" type="button" @click="changeManagerDraft.previousAction = 'demote'">
-                  <i class="fa-solid fa-user"></i>
-                  <div><strong>일반 사용자로 변경</strong><small>계속 챗봇을 사용합니다.</small></div>
-                </button>
-                <button class="role-choice-item" :class="{ selected: changeManagerDraft.previousAction === 'deactivate' }" type="button" @click="changeManagerDraft.previousAction = 'deactivate'">
-                  <i class="fa-solid fa-user-slash"></i>
-                  <div><strong>계정 비활성화</strong><small>퇴사·이동 등으로 로그인을 막습니다.</small></div>
-                </button>
-              </div>
+      </template>
+      <div class="form-grid">
+        <div class="field full">
+          <label>현재 운영관리자</label>
+          <div class="readonly-field current-manager">
+            <div class="avatar">{{ (changeManagerTarget?.manager?.name || '?').slice(0, 1) }}</div>
+            <div>
+              <div class="user-name">{{ changeManagerTarget?.manager?.name }}</div>
+              <div class="user-id">{{ changeManagerTarget?.manager?.id }}</div>
             </div>
           </div>
-          <div class="notice">
-            <i class="fa-solid fa-circle-info"></i>
-            {{ changeManagerTarget?.name }}의 대화 주제·문서와 사용자 권한은 새 운영관리자가 그대로 이어서 관리합니다. (수정 권한은 부서 기준)
+        </div>
+        <div class="field full">
+          <label>새 운영관리자 <span class="required">*</span></label>
+          <select v-model="changeManagerDraft.newManagerId" :disabled="changeManagerSaving || successorOptions.length === 0">
+            <option v-if="successorOptions.length === 0" value="">선택할 수 있는 사용자가 없습니다</option>
+            <option v-for="user in successorOptions" :key="user.user_id" :value="user.user_id">{{ userDisplayName(user) }} ({{ user.user_id }})</option>
+          </select>
+          <small class="field-note">같은 부서의 활성 일반 사용자 중에서 선택합니다. 새 계정이 필요하면 먼저 일반 사용자로 추가한 뒤 지정하세요.</small>
+        </div>
+        <div class="field full">
+          <label>기존 운영관리자({{ changeManagerTarget?.manager?.name }}) 처리 <span class="required">*</span></label>
+          <div class="role-choice">
+            <button class="role-choice-item" :class="{ selected: changeManagerDraft.previousAction === 'demote' }" type="button" @click="changeManagerDraft.previousAction = 'demote'">
+              <i class="fa-solid fa-user"></i>
+              <div><strong>일반 사용자로 변경</strong><small>계속 챗봇을 사용합니다.</small></div>
+            </button>
+            <button class="role-choice-item" :class="{ selected: changeManagerDraft.previousAction === 'deactivate' }" type="button" @click="changeManagerDraft.previousAction = 'deactivate'">
+              <i class="fa-solid fa-user-slash"></i>
+              <div><strong>계정 비활성화</strong><small>퇴사·이동 등으로 로그인을 막습니다.</small></div>
+            </button>
           </div>
+        </div>
+      </div>
+      <div class="notice">
+        <i class="fa-solid fa-circle-info"></i>
+        {{ changeManagerTarget?.name }}의 대화 주제·문서와 사용자 권한은 새 운영관리자가 그대로 이어서 관리합니다. (수정 권한은 부서 기준)
+      </div>
+      <template #feedback>
+        <div class="dialog-notice-slot dialog-message" role="status">
           <div v-if="changeManagerError" class="notice error"><i class="fa-solid fa-circle-exclamation"></i> {{ changeManagerError }}</div>
         </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" type="button" :disabled="changeManagerSaving" @click="closeChangeManagerModal">취소</button>
-          <button class="btn btn-primary" type="button" :disabled="changeManagerSaving || !changeManagerDraft.newManagerId" @click="saveChangeManager">
-            {{ changeManagerSaving ? '변경 중...' : '변경' }}
-          </button>
-        </div>
-      </section>
-    </div>
+      </template>
+      <template #actions>
+        <button class="btn btn-secondary" type="button" :disabled="changeManagerSaving" @click="closeChangeManagerModal">취소</button>
+        <button class="btn btn-primary" type="button" :disabled="changeManagerSaving || !changeManagerDraft.newManagerId" @click="saveChangeManager">
+          {{ changeManagerSaving ? '변경 중...' : '변경' }}
+        </button>
+      </template>
+    </AdminDialog>
 
     <!-- 2026.11.23(woojin.jung) 추가 - 부서 비활성화 확인(운영관리자 읽기 전용 + 부서원 챗봇 주제 차단으로 이어짐) -->
-    <div v-if="deactivateTarget" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="deactivate-title">
-      <section class="modal">
-        <div class="modal-head">
-          <div>
-            <h2 id="deactivate-title">{{ deactivateTarget.name }} 부서를 비활성화할까요?</h2>
-            <p>계정과 문서·대화 주제는 지워지지 않고, 다시 활성화하면 그대로 돌아옵니다.</p>
-          </div>
-          <button class="close" type="button" aria-label="닫기" @click="deactivateTarget = null">×</button>
+    <AdminDialog
+      v-if="deactivateTarget"
+      labelled-by="deactivate-title"
+      @close="deactivateTarget = null"
+    >
+      <template #heading>
+        <div>
+          <h2 id="deactivate-title">{{ deactivateTarget.name }} 부서를 비활성화할까요?</h2>
+          <p>계정과 문서·대화 주제는 지워지지 않고, 다시 활성화하면 그대로 돌아옵니다.</p>
         </div>
-        <div class="modal-body">
-          <ul class="deactivate-effects">
-            <li><i class="fa-solid fa-lock"></i><span>부서 운영관리자는 문서·대화 주제·사용자 권한을 <b>조회만</b> 할 수 있습니다.</span></li>
-            <li><i class="fa-solid fa-comment-slash"></i><span>부서원 {{ deactivateTarget.userCount }}명은 챗봇에서 이 부서 대화 주제를 쓸 수 없습니다.</span></li>
-            <li><i class="fa-solid fa-user-plus"></i><span>이 부서에는 사용자를 추가할 수 없습니다.</span></li>
-          </ul>
-        </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" type="button" @click="deactivateTarget = null">취소</button>
-          <button class="btn btn-danger" type="button" @click="confirmDeactivate">비활성화</button>
-        </div>
-      </section>
-    </div>
+      </template>
+      <ul class="deactivate-effects">
+        <li><i class="fa-solid fa-lock"></i><span>부서 운영관리자는 문서·대화 주제·사용자 권한을 <b>조회만</b> 할 수 있습니다.</span></li>
+        <li><i class="fa-solid fa-comment-slash"></i><span>부서원 {{ deactivateTarget.userCount }}명은 챗봇에서 이 부서 대화 주제를 쓸 수 없습니다.</span></li>
+        <li><i class="fa-solid fa-user-plus"></i><span>이 부서에는 사용자를 추가할 수 없습니다.</span></li>
+      </ul>
+      <template #actions>
+        <button class="btn btn-secondary" type="button" @click="deactivateTarget = null">취소</button>
+        <button class="btn btn-danger" type="button" @click="confirmDeactivate">비활성화</button>
+      </template>
+    </AdminDialog>
 
     <!-- 부서 추가·수정 (관리자) -->
-    <div v-if="showDepartmentModal" class="modal-backdrop" role="dialog" aria-modal="true">
-      <section class="modal wide">
-        <div class="modal-head">
-          <div>
-            <h2>{{ departmentTarget ? '부서 수정' : '부서 추가' }}</h2>
-            <p v-if="departmentTarget">허용 대화 주제를 줄이면 해당 대화 주제의 개인 차단이 자동 정리됩니다.</p>
-            <!-- 2026.11.23(woojin.jung) 수정 - 대화 주제는 운영관리자가 만들면 부서 허용 주제에 자동 추가된다 -->
-            <p v-else>부서명을 입력합니다. 대화 주제는 부서 운영관리자가 만들면 자동으로 허용됩니다.</p>
-          </div>
-          <button class="close" type="button" @click="closeDepartmentModal">×</button>
+    <AdminDialog
+      v-if="showDepartmentModal"
+      labelled-by="department-modal-title"
+      class="compact-admin-dialog"
+      @close="closeDepartmentModal"
+    >
+      <template #heading>
+        <div>
+          <h2 id="department-modal-title">{{ departmentTarget ? '부서 수정' : '부서 추가' }}</h2>
+          <p v-if="departmentTarget">허용 대화 주제를 줄이면 해당 대화 주제의 개인 차단이 자동 정리됩니다.</p>
+          <!-- 2026.11.23(woojin.jung) 수정 - 대화 주제는 운영관리자가 만들면 부서 허용 주제에 자동 추가된다 -->
+          <p v-else>부서명을 입력합니다. 대화 주제는 부서 운영관리자가 만들면 자동으로 허용됩니다.</p>
         </div>
-        <div class="modal-body">
-          <div class="form-grid">
-            <div class="field"><label>부서 ID</label><input v-model="departmentDraft.id" disabled /></div>
-            <div class="field">
-              <label>부서명 <span class="required">*</span></label
-              ><input v-model="departmentDraft.name" placeholder="예: 설비관리팀" :disabled="departmentModalLoading || departmentSaving" @keyup.enter="handleDepartmentNameEnter" />
+      </template>
+      <div class="form-grid">
+        <div class="field"><label>부서 ID</label><input v-model="departmentDraft.id" disabled /></div>
+        <div class="field">
+          <label>부서명 <span class="required">*</span></label
+          ><input v-model="departmentDraft.name" placeholder="예: 설비관리팀" :disabled="departmentModalLoading || departmentSaving" @keyup.enter="handleDepartmentNameEnter" />
+        </div>
+        <div v-if="departmentTarget" class="field full">
+          <!-- 2026.11.23(woojin.jung) 수정 - 역할 개편 후 기준(이 부서 대화 주제 중 부서원이 챗봇에서 쓸 주제) -->
+          <label>허용 대화 주제 <span class="cat-role-note">챗봇 검색 범위</span></label>
+          <p class="permission-grid-label">이 부서의 대화 주제 중 부서원이 챗봇에서 사용할 주제를 고릅니다.</p>
+          <div class="dialog-topic-list dialog-data-region">
+            <div v-if="departmentModalLoading" class="topic-loading"><i class="fa-solid fa-spinner spin"></i> 대화 주제를 불러오는 중입니다.</div>
+            <div v-else-if="collectionOptions.length" class="permission-options">
+              <label v-for="collection in collectionOptions" :key="collection.id" class="permission-option"
+                ><input v-model="departmentDraft.categories" type="checkbox" :value="collection.id" :disabled="departmentSaving" /><span>{{ collection.name }}</span></label
+              >
             </div>
-            <div v-if="departmentTarget" class="field full">
-              <!-- 2026.11.23(woojin.jung) 수정 - 역할 개편 후 기준(이 부서 대화 주제 중 부서원이 챗봇에서 쓸 주제) -->
-              <label>허용 대화 주제 <span class="cat-role-note">챗봇 검색 범위</span></label>
-              <p class="permission-grid-label">이 부서의 대화 주제 중 부서원이 챗봇에서 사용할 주제를 고릅니다.</p>
-              <div v-if="departmentModalLoading" class="topic-loading"><i class="fa-solid fa-spinner spin"></i> 대화 주제를 불러오는 중입니다.</div>
-              <div v-else-if="collectionOptions.length" class="permission-options">
-                <label v-for="collection in collectionOptions" :key="collection.id" class="permission-option"
-                  ><input v-model="departmentDraft.categories" type="checkbox" :value="collection.id" :disabled="departmentSaving" /><span>{{ collection.name }}</span></label
-                >
-              </div>
-              <div v-else class="topic-loading">이 부서에 등록된 대화 주제가 없습니다. 부서 운영관리자가 대화 주제를 만들면 여기에 표시됩니다.</div>
-              <p class="perm-hint topic-impact">{{ collectionOptions.length }}개 중 {{ departmentDraft.categories.length }}개 주제를 허용합니다.</p>
-            </div>
-            <label v-if="departmentTarget" class="switch-row field full"
-              ><span><strong>부서 사용</strong><small>미사용 처리하면 운영관리자는 조회만 할 수 있고, 부서원은 챗봇 대화 주제를 쓸 수 없습니다.</small></span
-              ><button
-                class="switch"
-                type="button"
-                aria-label="부서 사용"
-                :aria-pressed="departmentDraft.active"
-                :disabled="departmentModalLoading || departmentSaving"
-                @click.prevent="departmentDraft.active = !departmentDraft.active"
-              ></button
-            ></label>
+            <div v-else class="topic-loading">이 부서에 등록된 대화 주제가 없습니다. 부서 운영관리자가 대화 주제를 만들면 여기에 표시됩니다.</div>
           </div>
+          <p class="perm-hint topic-impact">{{ collectionOptions.length }}개 중 {{ departmentDraft.categories.length }}개 주제를 허용합니다.</p>
+        </div>
+        <label v-if="departmentTarget" class="switch-row field full"
+          ><span><strong>부서 사용</strong><small>미사용 처리하면 운영관리자는 조회만 할 수 있고, 부서원은 챗봇 대화 주제를 쓸 수 없습니다.</small></span
+          ><button
+            class="switch"
+            type="button"
+            aria-label="부서 사용"
+            :aria-pressed="departmentDraft.active"
+            :disabled="departmentModalLoading || departmentSaving"
+            @click.prevent="departmentDraft.active = !departmentDraft.active"
+          ></button
+        ></label>
+      </div>
+      <template #feedback>
+        <div class="dialog-notice-slot dialog-message" role="status">
           <div v-if="departmentModalError" class="notice error"><i class="fa-solid fa-circle-exclamation"></i> {{ departmentModalError }}</div>
-          <div v-if="!departmentTarget" class="form-hint">
-            <small>부서명 중복은 허용되지 않습니다. 부서를 만든 뒤 운영관리자를 먼저 등록해야 일반 사용자를 추가할 수 있습니다.</small>
-          </div>
         </div>
-        <div class="modal-actions">
-          <button class="btn btn-secondary" type="button" :disabled="departmentSaving" @click="closeDepartmentModal">취소</button
-          ><button class="btn btn-primary" type="button" :disabled="departmentModalLoading || departmentSaving || !departmentDraft.name.trim()" @click="saveDepartmentDraft">
-            {{ departmentSaving ? '저장 중...' : departmentTarget ? '저장' : '추가' }}
-          </button>
-        </div>
-      </section>
-    </div>
+      </template>
+      <div v-if="!departmentTarget" class="form-hint">
+        <small>부서명 중복은 허용되지 않습니다. 부서를 만든 뒤 운영관리자를 먼저 등록해야 일반 사용자를 추가할 수 있습니다.</small>
+      </div>
+      <template #actions>
+        <button class="btn btn-secondary" type="button" :disabled="departmentSaving" @click="closeDepartmentModal">취소</button
+        ><button class="btn btn-primary" type="button" :disabled="departmentModalLoading || departmentSaving || !departmentDraft.name.trim()" @click="saveDepartmentDraft">
+          {{ departmentSaving ? '저장 중...' : departmentTarget ? '저장' : '추가' }}
+        </button>
+      </template>
+    </AdminDialog>
 
-    <AppToast :message="toast.visible ? toast.message : ''" :type="toast.type" admin-position @close="toast.visible = false" />
+    <AppToast :message="toast.message" :type="toast.type" admin-position @close="closeToast" />
   </div>
 </template>
 
 <script>
 import { useRoute, useRouter } from 'vue-router';
+import AdminDialog from '../components/AdminDialog.vue';
 import AdminSidebar from '../components/AdminSidebar.vue';
 import AppToast from '../components/AppToast.vue';
 import DepartmentReadOnlyNotice from '../components/DepartmentReadOnlyNotice.vue';
@@ -670,7 +697,7 @@ import PageHeader from '../components/PageHeader.vue';
 import { useUserPermissions } from '../composables/useUserPermissions';
 
 export default {
-  components: { AdminSidebar, AppToast, DepartmentReadOnlyNotice, PageHeader },
+  components: { AdminDialog, AdminSidebar, AppToast, DepartmentReadOnlyNotice, PageHeader },
   props: {
     // 2026.11.20(woojin.jung) 추가 - admin: 사용자 권한 관리 / manager: 부서 사용자 권한(자기 부서 고정)
     mode: { type: String, default: 'admin' },
@@ -689,6 +716,7 @@ export default {
 }
 
 .admin-layout {
+  --admin-dialog-mobile-close-size: 40px;
   display: flex;
   height: 100dvh;
   overflow: hidden;
@@ -1155,65 +1183,6 @@ button:disabled {
   line-height: 1.45;
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(2px);
-}
-
-.modal {
-  width: min(500px, 100%);
-  overflow: hidden;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.24);
-}
-
-.modal.wide {
-  width: min(500px, 100%);
-}
-
-.modal-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 21px 22px 15px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.modal-head h2 {
-  margin: 0 0 5px;
-  font-size: 18px;
-}
-
-.modal-head p {
-  margin: 0;
-  color: #64748b;
-  font-size: 12px;
-}
-
-.close {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 6px;
-  color: #64748b;
-  background: #f1f5f9;
-  font-size: 18px;
-  cursor: pointer;
-}
-
-.modal-body {
-  padding: 20px 22px;
-}
-
 .prerequisite-message {
   display: flex;
   align-items: flex-start;
@@ -1292,15 +1261,19 @@ button:disabled {
 }
 
 .field-error {
+  --dialog-message-lines: 1;
   font-size: 11px;
 }
 
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
+.compact-admin-dialog .form-grid {
+  row-gap: 12px;
+}
+.compact-admin-dialog .field {
+  gap: 5px;
+}
+.compact-admin-dialog .role-choice-item {
   gap: 8px;
-  padding: 15px 22px 20px;
-  border-top: 1px solid #e2e8f0;
+  padding: 9px 10px;
 }
 
 .perm-summary,
@@ -1333,6 +1306,38 @@ button:disabled {
   font-weight: 700;
 }
 
+.dialog-topic-list {
+  max-block-size: min(12rem, 42dvh);
+  padding: 2px;
+  scrollbar-gutter: auto;
+}
+.dialog-notice-slot {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.dialog-notice-slot .notice {
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: inherit;
+}
+.current-manager.readonly-field {
+  padding: 8px 10px;
+}
+.current-manager .avatar {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+}
+.current-manager > div:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.change-manager-dialog .form-grid + .notice {
+  margin: 12px 0 0;
+}
 .permission-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1463,21 +1468,6 @@ button:disabled {
 }
 
 /* 2026.11.02(woojin.jung) 수정 - 반응형(태블릿/모바일) 대응 */
-.modal {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 32px);
-}
-
-.modal-head,
-.modal-actions {
-  flex-shrink: 0;
-}
-
-.modal-body {
-  min-height: 0;
-  overflow-y: auto;
-}
 
 @media (max-width: 768px) {
   .admin-layout :deep(.page-header) {
@@ -1547,25 +1537,6 @@ button:disabled {
 
   .admin-content {
     padding: 16px 16px 32px;
-  }
-
-  .modal-backdrop {
-    padding: 16px;
-  }
-
-  .modal-head,
-  .modal-body {
-    padding-right: 16px;
-    padding-left: 16px;
-  }
-
-  .modal-actions {
-    padding: 12px 16px 16px;
-  }
-
-  .close {
-    width: 40px;
-    height: 40px;
   }
 
   .btn,

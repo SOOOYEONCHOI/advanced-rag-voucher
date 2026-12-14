@@ -5,9 +5,8 @@
 //     새로고침 후에도 목록의 pending_job_id로 확인을 이어간다(본인·관리자 작업만 조회 가능).
 //   - 버전 이력·이전 버전 복원은 useDocumentVersionRestore.js(2026.11.09 woojin.jung)로 이동.
 //   - 2026.11.09(woojin.jung) 수정 - 진행·결과 안내를 이전 버전 복원과 같은 방식(페이지 상단 상태 줄, 결과는 닫기 전까지 유지)으로 통일
-import { computed, nextTick, onScopeDispose, reactive, ref } from 'vue';
+import { computed, onScopeDispose, reactive, ref } from 'vue';
 import { josaEul, josaRo } from './useDocumentVersionRestore';
-import { handleDialogKeydown, restoreFocus } from '../utils/dialogKeydown';
 
 const POLL_INTERVAL_MS = 3000;
 // 2026.11.09(woojin.jung) 추가 - 작업을 직접 확인할 수 없는 처리 중 문서(다른 사용자 작업 등)는 목록 재조회로 완료를 확인
@@ -39,7 +38,6 @@ export const useDocumentVersions = ({ api, documents, loadDocuments, validateFil
   const replaceError = ref('');
   // 2026.11.09(woojin.jung) 추가 - 새 파일이 등록될 버전 번호(복원 뒤에는 현재 버전+1이 아닐 수 있다). 조회 실패 시 null
   const replaceNextVersionNo = ref(null);
-  let replaceReturnFocus = null;
 
   // ── 처리 중 작업 확인 ──
   const versionJobs = reactive({}); // document_id → { jobId, versionNo, filename }
@@ -57,7 +55,6 @@ export const useDocumentVersions = ({ api, documents, loadDocuments, validateFil
 
   const openReplaceDialog = (doc) => {
     if (!doc?.can_edit || isVersionPending(doc)) return;
-    replaceReturnFocus = document.activeElement;
     replaceTarget.value = doc;
     replaceFile.value = null;
     replaceError.value = '';
@@ -78,10 +75,6 @@ export const useDocumentVersions = ({ api, documents, loadDocuments, validateFil
     replaceFile.value = null;
     replaceError.value = '';
     replaceNextVersionNo.value = null;
-    // 2026.11.09(woojin.jung) 추가 - 닫으면 창을 연 버튼으로 포커스를 되돌린다(이력·복원 창과 동일)
-    const returnFocus = replaceReturnFocus;
-    replaceReturnFocus = null;
-    nextTick(() => restoreFocus(returnFocus));
   };
   // 2026.11.09(woojin.jung) 수정 - 고르는 즉시 새 문서 업로드와 같은 규칙으로 검사(올린 뒤에 거절되지 않게)
   const onReplaceFileChange = (event) => {
@@ -110,11 +103,8 @@ export const useDocumentVersions = ({ api, documents, loadDocuments, validateFil
     if (!target || !file) return '';
     const before = fileKind(target.filename);
     const after = fileKind(file.name);
-    return before === after ? '' : `기존 파일은 ${before}, 새 파일은 ${after}입니다. 같은 문서의 새 버전이 맞는지 확인하세요.`;
+    return before === after ? '' : `파일 형식 ${before} → ${after} · 같은 문서인지 확인하세요.`;
   });
-
-  // 2026.11.09(woojin.jung) 추가 - Esc로 닫기·Tab 포커스를 창 안에 유지(이력·복원 창과 동일)
-  const onReplaceKeydown = (event) => handleDialogKeydown(event, closeReplaceDialog);
 
   const schedulePoll = () => {
     clearTimeout(timer);
@@ -242,7 +232,7 @@ export const useDocumentVersions = ({ api, documents, loadDocuments, validateFil
 
   return {
     replaceTarget, replaceFile, replaceSubmitting, replaceError, replaceNextVersionNo, replaceFormatWarning, replaceHint,
-    openReplaceDialog, closeReplaceDialog, onReplaceFileChange, onReplaceKeydown, submitReplace,
+    openReplaceDialog, closeReplaceDialog, onReplaceFileChange, submitReplace,
     versionJobs, isVersionPending, pendingVersionNo, syncPendingJobs,
     replaceStatuses, dismissReplaceResult,
   };

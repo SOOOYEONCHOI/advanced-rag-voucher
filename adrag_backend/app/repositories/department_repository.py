@@ -78,7 +78,7 @@ class DepartmentRepository:
                 """
                 INSERT INTO tb_departments
                     (department_id, department_name, allowed_topics, is_active, created_at, updated_at)
-                VALUES (?, ?, '[]', TRUE, ?, ?)
+                VALUES (%s, %s, '[]', TRUE, %s, %s)
                 """,
                 (dept_id, department_name, now, now),
             )
@@ -90,7 +90,7 @@ class DepartmentRepository:
         """전체 부서 목록. search가 주어지면 department_name LIKE 필터 적용."""
         if search:
             rows = self.db.execute_query(
-                f"{_DEPT_SELECT} WHERE d.department_name ILIKE ? ORDER BY d.department_id",
+                f"{_DEPT_SELECT} WHERE d.department_name ILIKE %s ORDER BY d.department_id",
                 (f"%{search}%",),
             )
         else:
@@ -98,12 +98,12 @@ class DepartmentRepository:
         return [_row_with_stats(r) for r in rows]
 
     def get_by_id(self, department_id: str) -> Optional[Dict[str, Any]]:
-        rows = self.db.execute_query(f"{_DEPT_SELECT} WHERE d.department_id = ?", (department_id,))
+        rows = self.db.execute_query(f"{_DEPT_SELECT} WHERE d.department_id = %s", (department_id,))
         return _row_with_stats(rows[0]) if rows else None
 
     def get_by_name(self, department_name: str) -> Optional[Dict[str, Any]]:
         rows = self.db.execute_query(
-            "SELECT * FROM tb_departments WHERE department_name = ?", (department_name,)
+            "SELECT * FROM tb_departments WHERE department_name = %s", (department_name,)
         )
         return _row_to_dict(rows[0]) if rows else None
 
@@ -134,8 +134,8 @@ class DepartmentRepository:
         with self.db.get_connection() as conn:
             conn.execute(
                 "UPDATE tb_departments "
-                "SET department_name = ?, allowed_topics = ?, is_active = ?, updated_at = ? "
-                "WHERE department_id = ?",
+                "SET department_name = %s, allowed_topics = %s, is_active = %s, updated_at = %s "
+                "WHERE department_id = %s",
                 (
                     new_name,
                     json.dumps(new_topics, ensure_ascii=False),
@@ -146,13 +146,13 @@ class DepartmentRepository:
             )
             if new_name != existing["department_name"]:
                 conn.execute(
-                    "UPDATE tb_users SET department_name = ?, updated_at = ? "
-                    "WHERE department_id = ?",
+                    "UPDATE tb_users SET department_name = %s, updated_at = %s "
+                    "WHERE department_id = %s",
                     (new_name, now, department_id),
                 )
                 conn.execute(
-                    "UPDATE tb_collections SET department_name = ?, updated_at = ? "
-                    "WHERE department_id = ?",
+                    "UPDATE tb_collections SET department_name = %s, updated_at = %s "
+                    "WHERE department_id = %s",
                     (new_name, now, department_id),
                 )
         return self.get_by_id(department_id)
@@ -178,7 +178,7 @@ class DepartmentRepository:
             return
 
         department = conn.execute(
-            "SELECT allowed_topics FROM tb_departments WHERE department_id = ?",
+            "SELECT allowed_topics FROM tb_departments WHERE department_id = %s",
             (department_id,),
         ).fetchone()
         if department is None:
@@ -189,12 +189,12 @@ class DepartmentRepository:
         now = now_kst_iso()
 
         conn.execute(
-            "UPDATE tb_departments SET allowed_topics = ?, updated_at = ? "
-            "WHERE department_id = ?",
+            "UPDATE tb_departments SET allowed_topics = %s, updated_at = %s "
+            "WHERE department_id = %s",
             (json.dumps(new_topics, ensure_ascii=False), now, department_id),
         )
         users = conn.execute(
-            "SELECT user_id, blocked_topics FROM tb_users WHERE department_id = ?",
+            "SELECT user_id, blocked_topics FROM tb_users WHERE department_id = %s",
             (department_id,),
         ).fetchall()
         for user in users:
@@ -202,8 +202,8 @@ class DepartmentRepository:
             if topic_name in blocked:
                 blocked.remove(topic_name)
                 conn.execute(
-                    "UPDATE tb_users SET blocked_topics = ?, updated_at = ? "
-                    "WHERE user_id = ?",
+                    "UPDATE tb_users SET blocked_topics = %s, updated_at = %s "
+                    "WHERE user_id = %s",
                     (json.dumps(blocked, ensure_ascii=False), now, user["user_id"]),
                 )
 
@@ -218,7 +218,7 @@ class DepartmentRepository:
         sql = "SELECT DISTINCT topic_name FROM tb_collections WHERE topic_name IS NOT NULL AND topic_name != ''"
         params: tuple = ()
         if department_id:
-            sql += " AND department_id = ?"
+            sql += " AND department_id = %s"
             params = (department_id,)
         rows = self.db.execute_query(sql + " ORDER BY topic_name", params)
         return [r["topic_name"] for r in rows]

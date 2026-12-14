@@ -35,11 +35,11 @@ def reset_database_singletons():
 def repo(tmp_path):
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)",
         ("평가용 컬렉션", "eval_runner_coll"),
     )
     cid = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?",
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s",
         ("eval_runner_coll",),
     )[0]["collection_id"]
     r = EvalRepository()

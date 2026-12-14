@@ -1,9 +1,9 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { useToast } from './useToast';
 import { storeToRefs } from 'pinia';
 import { adminApi } from '../api/adminApi';
 import { collectionApi } from '../api/collectionApi';
 import { useAuthStore } from '../stores/authStore';
-import { handleDialogKeydown, restoreFocus } from '../utils/dialogKeydown';
 import { docTypeLabel, docTypeSourceLabel, formatFileSize, formatTime, parserTypeLabel } from '../utils/textFormat';
 import { useNavigationLock } from './useNavigationLock';
 import { modelNameError, useDocumentUpload } from './useDocumentUpload';
@@ -27,8 +27,7 @@ export const useAdminDocuments = ({ router }) => {
   const fileInput = ref(null);
   const isDragging = ref(false);
   const uploadError = ref(null);
-  const alertMessage = ref('');
-  const alertType = ref('success');
+  const { toast, showToast: showAlert, closeToast } = useToast(4000);
   const documents = ref([]);
   const collections = ref([]);
   const collectionsForFilter = ref([]);
@@ -75,14 +74,6 @@ export const useAdminDocuments = ({ router }) => {
 
   let filenameResizeState = null;
   let disposed = false;
-
-  const showAlert = (message, type = 'success') => {
-    alertMessage.value = message;
-    alertType.value = type;
-    setTimeout(() => {
-      alertMessage.value = '';
-    }, 4000);
-  };
 
   const filenameColumnStyle = computed(() => ({
     '--filename-column-width': `${filenameColumnWidth.value}px`,
@@ -248,26 +239,18 @@ export const useAdminDocuments = ({ router }) => {
   // 2026.06.18(sooyeon.choi) 수정 - 중복 컬렉션 조회 제거
   const loadRegisteredCollections = loadCollections;
 
-  // 2026.11.09(woojin.jung) 수정 - 삭제 확인 창도 다른 창과 같게: 바깥 클릭으로 닫지 않음, Esc 닫기, 포커스를 창 안에 유지·복귀
-  let deleteReturnFocus = null;
   const confirmDeleteDoc = (doc) => {
     uploadError.value = null;
-    deleteReturnFocus = document.activeElement;
     deleteDocTarget.value = doc;
   };
   const closeDeleteDialog = () => {
     deleteDocTarget.value = null;
-    const returnFocus = deleteReturnFocus;
-    deleteReturnFocus = null;
-    nextTick(() => restoreFocus(returnFocus));
   };
-  const onDeleteKeydown = (event) => handleDialogKeydown(event, closeDeleteDialog);
 
   const doDeleteDoc = async () => {
     const doc = deleteDocTarget.value;
     if (!doc) return;
     deleteDocTarget.value = null;
-    deleteReturnFocus = null;
     deletingId.value = doc.document_id;
 
     try {
@@ -387,17 +370,12 @@ export const useAdminDocuments = ({ router }) => {
   };
 
   const drawingResultTarget = ref(null);
-  let drawingReturnFocus = null;
   const openDrawingResult = (doc) => {
     if (!upload.drawingEnabled.value || doc?.doc_type !== 'drawing') return;
-    drawingReturnFocus = document.activeElement;
     drawingResultTarget.value = doc;
   };
   const closeDrawingResult = () => {
     drawingResultTarget.value = null;
-    const returnFocus = drawingReturnFocus;
-    drawingReturnFocus = null;
-    nextTick(() => restoreFocus(returnFocus));
   };
   const onDrawingReviewChanged = async () => {
     await loadDocuments();
@@ -422,8 +400,8 @@ export const useAdminDocuments = ({ router }) => {
     isDragging,
     isUploading,
     uploadError,
-    alertMessage,
-    alertType,
+    toast,
+    closeToast,
     documents,
     collections,
     filterCollection,
@@ -467,7 +445,6 @@ export const useAdminDocuments = ({ router }) => {
     openingDocId,
     confirmDeleteDoc,
     closeDeleteDialog,
-    onDeleteKeydown,
     doDeleteDoc,
     startFilenameResize,
     startFilenameResizeFromHeader,

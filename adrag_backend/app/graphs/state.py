@@ -105,6 +105,8 @@ class PipelineState(TypedDict):
     intent: Optional[str]            # 질의 의도 유형 (greeting/smalltalk/irrelevant/unsafe/empty_or_invalid/rag_query)
     should_retrieve: Optional[bool]  # RAG 파이프라인 수행 여부 (False면 build_response로 분기)
     guardrail_reason: Optional[str]  # 가드레일 처리 사유
+    # 2026.12.09(sooyeon.choi) 추가 - 판별 경로 rule/llm/llm_failed/default/disabled (tb_query_logs.guardrail_route)
+    guardrail_route: Optional[str]
     response_type: Optional[str]     # 응답 유형 (rag/guardrail)
 
     # ── 관측성 ──
@@ -158,6 +160,7 @@ def make_initial_state(
         "intent": None,
         "should_retrieve": None,
         "guardrail_reason": None,
+        "guardrail_route": None,  # 2026.12.09(sooyeon.choi) 추가
         "response_type": None,
         "query_embedding": None,
         "rewritten_queries": [],

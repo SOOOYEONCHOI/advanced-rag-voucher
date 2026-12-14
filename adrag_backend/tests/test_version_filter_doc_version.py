@@ -32,7 +32,7 @@ def _seed_db(db):
     for doc_id, version in (("doc-a", 2), ("doc-b", 1), ("doc-c", 1), ("doc-d", 3)):
         db.execute_update(
             "INSERT INTO tb_documents (document_id, collection_id, source_path, version_no) "
-            "VALUES (?, (SELECT collection_id FROM tb_collections WHERE qdrant_name = 'vf'), 'p', ?)", (doc_id, version))
+            "VALUES (%s, (SELECT collection_id FROM tb_collections WHERE qdrant_name = 'vf'), 'p', %s)", (doc_id, version))
     db.execute_update(
         "INSERT INTO tb_document_versions (document_id, version_no, status, source_path) VALUES "
         "('doc-a', 1, 'retired', 'p'), ('doc-a', 2, 'active', 'p'), ('doc-b', 1, 'active', 'p'), "

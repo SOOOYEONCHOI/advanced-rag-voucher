@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Set
 
 from app.evaluation.metric_catalog import (
     ALL_DENOMINATOR_KEYS,
+    NO_GOLD_BY_DESIGN_REASONS,
     FIRST_TOKEN_KEY,
     JUDGE_ACCURACY_KEY,
     RESPONSE_TIME_KEY,
@@ -512,12 +513,21 @@ def _aggregate_and_save_metrics(
                 value["std"] = None
             # 2026.11.19(sooyeon.choi) 추가 - 합의서 시험 1·2 계산식: 분모 = 전체 시험 질의 수.
             #   실행 오류·정답 없음(제외) 질의는 0으로 센다(평가 건수·제외·오류 건수는 그대로 표시)
+            # 2026.12.04(sooyeon.choi) 수정 - 단, 정답 근거가 없는 게 정상인 문항
+            #   (거절·가드레일·권한 거부)은 분모에서도 뺀다. 검색할 근거가 없는 질의를 0점으로 세면
+            #   거절 문항 비중만큼 검색 지표 상한이 내려간다(DS-01 10건 → 상한 0.90).
+            #   실행 오류·근거 미확정(missing_gold_chunks)은 그대로 0점으로 센다.
             # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
             # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (④ 질의별 값 합계 ÷ 전체 시험 질의 수)
             # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (④ 질의별 값 합계 ÷ 전체 시험 질의 수)
             if key in ALL_DENOMINATOR_KEYS and aggregate.total_count:
                 evaluated_sum = sum(float(r.value) for r in results_for_key if r.status == "evaluated")
-                value["value"] = evaluated_sum / aggregate.total_count
+                no_gold_by_design = sum(
+                    1 for r in results_for_key
+                    if r.status == "excluded" and r.reason in NO_GOLD_BY_DESIGN_REASONS
+                )
+                denominator = aggregate.total_count - no_gold_by_design
+                value["value"] = evaluated_sum / denominator if denominator else None
             # 2026.11.17(sooyeon.choi) 수정 - answer.correctness는 F2 지표 버전으로 기록
             if key == "answer.correctness":
                 metric_version = (config.get("answer_correctness_f2") or {}).get(

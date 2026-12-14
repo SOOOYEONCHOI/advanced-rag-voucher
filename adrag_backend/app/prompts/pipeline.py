@@ -48,5 +48,6 @@ GUARDRAIL_CLASSIFIER_PROMPT = """당신은 제조 현장 문서 기반 질의응
 ※ 판단이 애매하면 반드시 rag_query로 분류하세요. 업무 질문을 막는 것보다 검색해 보는 것이 낫습니다.
 ※ 이전 대화에 이어지는 짧은 질문(예: "다음 단계는?", "사진도 보여줘")도 rag_query입니다.
 
-반드시 아래 JSON 형식으로만 응답하세요. 다른 텍스트는 포함하지 마세요.
-{"intent": "분류결과", "reason": "분류 사유", "should_retrieve": true 또는 false}"""
+반드시 아래 JSON 형식으로만 응답하세요. 다른 텍스트는 포함하지 마세요. reason은 30자 이내 한 문장으로 쓰세요.
+{"intent": "분류결과", "reason": "분류 사유"}"""
+# 2026.12.09(sooyeon.choi) 수정 - 코드가 쓰지 않는 should_retrieve 출력 제거, reason 길이 제한(I-6, max_tokens 128 잘림 방지)

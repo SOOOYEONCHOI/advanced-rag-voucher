@@ -75,7 +75,7 @@ class DocumentRepository:
                     parser_type, total_pages, chunk_count, version_no,
                     status, error_message, content_updated_at,
                     created_at, updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 """,
                 (
                     metadata.document_id,
@@ -111,14 +111,14 @@ class DocumentRepository:
     # ── 조회 ─────────────────────────────────────────────────────────────────
 
     def get_by_id(self, document_id: str, include_deleted: bool = False) -> Optional[DocumentMetadata]:
-        where = "WHERE document_id = ?" + ("" if include_deleted else " AND deleted_at IS NULL")
+        where = "WHERE document_id = %s" + ("" if include_deleted else " AND deleted_at IS NULL")
         rows = self.db.execute_query(f"{_DOC_SELECT} {where}", (document_id,))
         return _row_to_metadata(rows[0]) if rows else None
 
     def update_review_due_at(self, document_id: str, review_due_at: str) -> bool:
         """관리자가 지정한 문서 검토기한을 갱신한다."""
         return bool(self.db.execute_update(
-            "UPDATE tb_documents SET review_due_at=?, updated_at=? WHERE document_id=? AND deleted_at IS NULL",
+            "UPDATE tb_documents SET review_due_at=%s, updated_at=%s WHERE document_id=%s AND deleted_at IS NULL",
             (review_due_at, now_kst_iso(), document_id),
         ))
 
@@ -132,19 +132,19 @@ class DocumentRepository:
         offset: int = 0,
     ) -> List[Dict[str, Any]]:
         """컬렉션별 문서 목록 (필터 + 페이지네이션)."""
-        conditions = ["collection_id = ?"]
+        conditions = ["collection_id = %s"]
         params: list = [collection_id]
         if not include_deleted:
             conditions.append("deleted_at IS NULL")
         if security_level:
-            conditions.append("security_level = ?")
+            conditions.append("security_level = %s")
             params.append(security_level)
         if doc_type:
-            conditions.append("doc_type = ?")
+            conditions.append("doc_type = %s")
             params.append(doc_type)
         where = "WHERE " + " AND ".join(conditions)
         rows = self.db.execute_query(
-            f"{_DOC_SELECT} {where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            f"{_DOC_SELECT} {where} ORDER BY created_at DESC LIMIT %s OFFSET %s",
             tuple(params) + (limit, offset),
         )
         return [
@@ -181,7 +181,7 @@ class DocumentRepository:
         with self.db.get_connection():
             rows = self.db.execute_query(
                 "SELECT document_id, collection_id, product_model FROM tb_documents "
-                "WHERE document_id = ? AND deleted_at IS NULL FOR UPDATE",
+                "WHERE document_id = %s AND deleted_at IS NULL FOR UPDATE",
                 (document_id,),
             )
             if not rows:
@@ -189,13 +189,13 @@ class DocumentRepository:
             before = rows[0]["product_model"]
             if before != product_model:
                 self.db.execute_update(
-                    "UPDATE tb_documents SET product_model = ?, updated_at = now() WHERE document_id = ?",
+                    "UPDATE tb_documents SET product_model = %s, updated_at = now() WHERE document_id = %s",
                     (product_model, document_id),
                 )
                 self.db.execute_update(
                     """INSERT INTO tb_document_events
                            (document_id, collection_id, event_type, event_message, actor_id, snapshot_json)
-                       VALUES (?, ?, 'update', ?, (SELECT user_id FROM tb_users WHERE user_id = ?), ?)""",
+                       VALUES (%s, %s, 'update', %s, (SELECT user_id FROM tb_users WHERE user_id = %s), %s)""",
                     (
                         document_id, rows[0]["collection_id"], "모델명 수정", actor_id,
                         json.dumps({"field": "product_model", "before": before, "after": product_model},
@@ -203,7 +203,7 @@ class DocumentRepository:
                     ),
                 )
             result = self.db.execute_query(
-                "SELECT document_id, product_model, version_no, updated_at FROM tb_documents WHERE document_id = ?",
+                "SELECT document_id, product_model, version_no, updated_at FROM tb_documents WHERE document_id = %s",
                 (document_id,),
             )
         return dict(result[0])
@@ -214,7 +214,7 @@ class DocumentRepository:
         """논리 삭제: deleted_at 설정 + status='deleted'."""
         now = now_kst_iso()
         affected = self.db.execute_update(
-            "UPDATE tb_documents SET deleted_at=?, status='deleted', updated_at=? WHERE document_id=?",
+            "UPDATE tb_documents SET deleted_at=%s, status='deleted', updated_at=%s WHERE document_id=%s",
             (now, now, document_id),
         )
         return affected > 0
@@ -230,7 +230,7 @@ class DocumentRepository:
                 INSERT INTO tb_document_events
                     (document_id, collection_id, event_type, event_message,
                      actor_id, event_at, snapshot_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     event.document_id,

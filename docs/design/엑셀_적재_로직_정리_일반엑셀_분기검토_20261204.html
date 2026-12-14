@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>엑셀 적재 로직 정리</title>
+<style>
+:root{
+  --bg:#f7f7f5; --panel:#ffffff; --ink:#1d1f23; --muted:#5d636e; --line:#dcdfe4;
+  --accent:#2f5bd3; --accent-soft:#e8eefc; --sop:#8a4b0f; --sop-soft:#fbefe1;
+  --gen:#16714a; --gen-soft:#e2f4ea; --warn:#a1281e; --warn-soft:#fbe7e4; --code:#f0f1f3;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15171a; --panel:#1d2024; --ink:#e6e8eb; --muted:#9aa1ab; --line:#30353c;
+    --accent:#7d9cf0; --accent-soft:#1f2a44; --sop:#e8a865; --sop-soft:#3a2a18;
+    --gen:#5fcf98; --gen-soft:#173326; --warn:#f08a7f; --warn-soft:#3d1d1a; --code:#262a30;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15171a; --panel:#1d2024; --ink:#e6e8eb; --muted:#9aa1ab; --line:#30353c;
+  --accent:#7d9cf0; --accent-soft:#1f2a44; --sop:#e8a865; --sop-soft:#3a2a18;
+  --gen:#5fcf98; --gen-soft:#173326; --warn:#f08a7f; --warn-soft:#3d1d1a; --code:#262a30;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 "Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:32px 16px 80px}
+h1{font-size:26px;margin:0 0 6px}
+h2{font-size:20px;margin:48px 0 12px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+h3{font-size:16px;margin:28px 0 8px}
+p{margin:8px 0}
+.sub{color:var(--muted);font-size:13px}
+code,.mono{font-family:"D2Coding",Consolas,ui-monospace,monospace;font-size:13px}
+code{background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:var(--code);padding:12px 14px;border-radius:8px;overflow-x:auto;font-size:12.5px;line-height:1.55;margin:10px 0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:12px 0}
+.tldr{border-left:4px solid var(--accent)}
+.tldr li{margin:4px 0}
+nav.toc{columns:2;column-gap:28px;font-size:14px}
+nav.toc a{color:var(--accent);text-decoration:none}
+nav.toc ol{margin:0;padding-left:20px}
+@media (max-width:640px){nav.toc{columns:1}}
+.tbl{width:100%;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px;background:var(--panel)}
+th,td{border:1px solid var(--line);padding:7px 9px;vertical-align:top;text-align:left}
+th{background:var(--accent-soft);font-weight:600;white-space:nowrap}
+.tag{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:999px;font-weight:600;white-space:nowrap}
+.t-sop{background:var(--sop-soft);color:var(--sop)}
+.t-gen{background:var(--gen-soft);color:var(--gen)}
+.t-warn{background:var(--warn-soft);color:var(--warn)}
+.t-acc{background:var(--accent-soft);color:var(--accent)}
+/* 흐름도 */
+.flow{display:flex;flex-direction:column;align-items:stretch;gap:0}
+.node{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.node b{display:block}
+.node .f{color:var(--muted);font-size:12.5px}
+.node.branch{border:2px dashed var(--gen);background:var(--gen-soft)}
+.node.sop{border-color:var(--sop)}
+.arrow{align-self:center;color:var(--muted);font-size:18px;line-height:1;padding:4px 0}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:720px){.row2{grid-template-columns:1fr}}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps>li{counter-increment:s;position:relative;padding:8px 0 8px 38px;border-bottom:1px dashed var(--line)}
+.steps>li:last-child{border-bottom:0}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:9px;width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.callout{border-radius:8px;padding:10px 14px;margin:10px 0;font-size:14px}
+.c-warn{background:var(--warn-soft);border-left:4px solid var(--warn)}
+.c-gen{background:var(--gen-soft);border-left:4px solid var(--gen)}
+.c-sop{background:var(--sop-soft);border-left:4px solid var(--sop)}
+.stat{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+@media (max-width:720px){.stat{grid-template-columns:repeat(2,1fr)}}
+.stat div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat .n{font-size:22px;font-weight:700}
+.stat .l{font-size:12px;color:var(--muted)}
+.star{color:var(--gen);font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>엑셀 적재 로직 정리 · 일반 엑셀 분기 검토</h1>
+<p class="sub">작성 2026-12-04 · 기준 코드: 작업 폴더 현재 상태(<code>refactor-1</code>) · 설정 기본값은 <code>app/core/config.py</code> 기준 · 관련 ID: F-2-01, F-3-01·02·04, R1-1, R2-1~3, R3-1·2, D-16, D-20, D-24<br>
+※ 원본 문서 내용은 싣지 않았습니다. <code>Excel_sample.xlsx</code>는 시트 구조·수치만 적었습니다(CLAUDE.md 절대 규칙 3).</p>
+
+<div class="panel tldr">
+<b>요약</b>
+<ul>
+  <li><b>현재 흐름</b>: 업로드 API에서 확장자·파일 서명 확인 → 작업 큐 → <code>ParseStep</code>(원본 보관) → <code>ChunkStep</code>에서 <code>resolve_parse_route</code>로 <code>excel_ingest</code> 경로 선택 → <code>run_excel_ingest</code>(.xls 변환 → <code>parse_workbook</code> → 흐름도 보강 → 확인용 md) → 사진 자원 계획·청크 연결 → <code>LCDocument</code> 변환·긴 청크 분할 → <code>EmbedStep</code>(밀집·희소·Kiwi BM25) → <code>IndexStep</code>(Qdrant + DB 한 트랜잭션).</li>
+  <li><b>SOP 특화 지점</b>은 거의 모두 <code>excel_ingest/sheet.py·parser.py</code> 안에 있습니다. 시트 분류 키워드(No·사진·작업내용·Check Point), 번호 표(Step) 인식, 사진 역할(작업 사진·확대도), Q/S 표시, 관리대장 개정 매칭이 그것입니다. 규칙에 맞지 않는 시트는 <code>other</code>가 되어 “빈 줄로 섹션 나눔 → 25행 묶음 <code>table_section</code>” 하나로만 처리됩니다.</li>
+  <li><b>Excel_sample.xlsx 실측</b>: 19개 시트가 <b>전부 <code>other</code></b>로 분류되어 시트마다 청크 1개(총 19개, 평균 3,037자, 최대 3,742자)가 됩니다. 머리글 행을 잘못 잡아 열 이름이 엉뚱하게 붙고, 세로 병합 값이 빠지고, 백분율 서식이 사라집니다.</li>
+  <li><b>추천 분기 위치</b>: <code>app/ingest/excel_runner.py</code>의 <code>run_excel_ingest</code> 안, <code>parse_workbook</code> 직후(흐름도 보강과 같은 자리)에서 <b>문서 프로필(sop / general)</b>을 판정하고, general이면 새 모듈 <code>app/ingest/excel_general/</code>이 <b>청크만 다시 만든다</b>. 업로드 검증·.xls 변환·사진 추출·사진 연결·버전·적재는 그대로 공유합니다. 설정 <code>EXCEL_GENERAL_MODE=off</code>(기본, 기존 동작)로 켜고 끕니다.</li>
+</ul>
+</div>
+
+<nav class="toc panel">
+<ol>
+  <li><a href="#s1">전체 처리 흐름</a></li>
+  <li><a href="#s2">단계별 상세 (업로드 → 적재)</a></li>
+  <li><a href="#s3">parse_workbook 내부 (시트 파싱)</a></li>
+  <li><a href="#s4">청크 생성 규칙</a></li>
+  <li><a href="#s5">사진 처리·연결</a></li>
+  <li><a href="#s6">임베딩·적재·답변 단계 의존</a></li>
+  <li><a href="#s7">SOP에 묶인 규칙 목록</a></li>
+  <li><a href="#s8">Excel_sample.xlsx 현재 처리 결과</a></li>
+  <li><a href="#s9">분기 위치 검토 (후보 4곳 비교)</a></li>
+  <li><a href="#s10">추천안 상세 설계</a></li>
+  <li><a href="#s11">결정이 필요한 것</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="s1">1. 전체 처리 흐름</h2>
+<p>점선 초록 상자는 <b>추천 분기 위치</b>입니다. 갈색 테두리는 SOP 전용 규칙이 들어 있는 단계입니다.</p>
+
+<div class="flow">
+  <div class="node"><b>① 업로드 API <span class="tag t-acc">API</span></b>
+    <span class="f">app/routes/ingest.py — <code>_validate_upload_options</code>(165) · <code>_store_upload_tmp</code>(206) · <code>upload_document</code>(253) → 작업 큐 <code>enqueue</code></span></div>
+  <div class="arrow">▼</div>
+  <div class="node"><b>② 파일 판별</b>
+    <span class="f">app/ingest/file_router.py — <code>resolve_parse_route</code>: EXCEL_PARSE_MODE=backend + xlsx·xlsm·xls → <code>excel_ingest</code> / 그 외 → <code>docling</code>. 서명(ZIP·OLE2)·암호·위장 파일 거부</span></div>
+  <div class="arrow">▼</div>
+  <div class="node"><b>③ IngestPipeline: ParseStep</b>
+    <span class="f">app/services/ingest_pipeline.py:130 — 컬렉션 확인, 원본 영구 보관(<code>_file_manager.save</code>), SHA-256 계산</span></div>
+  <div class="arrow">▼</div>
+  <div class="node"><b>④ ChunkStep (경로 분기)</b>
+    <span class="f">ingest_pipeline.py:156 — <code>resolve_parse_route</code>를 다시 호출해 <code>excel_ingest</code>면 <code>_run_excel_ingest</code>(195), 아니면 docling <code>_parse_and_chunk</code></span></div>
+  <div class="arrow">▼</div>
+  <div class="node"><b>⑤ run_excel_ingest</b>
+    <span class="f">app/ingest/excel_runner.py:124 — 임시 폴더 안에서 .xls → .xlsx(LibreOffice) 변환</span></div>
+  <div class="arrow">▼</div>
+  <div class="node sop"><b>⑥ excel_ingest.parse_workbook <span class="tag t-sop">SOP 규칙</span> <span class="tag t-warn">수정 금지(규칙 5)</span></b>
+    <span class="f">excel_ingest/parser.py:36 — 시트별 셀 그리드·도형 XML → 시트 분류 → 번호 표/섹션/도형/사진 → 공통 IR → <code>build_chunks</code></span></div>
+  <div class="arrow">▼</div>
+  <div class="node branch"><b>⑦ ★ 문서 프로필 판정 + 일반 엑셀 청크 재생성 (신규 제안)</b>
+    <span class="f">parse_workbook 직후, 같은 임시 폴더 안. general이면 <code>result.chunks</code>를 일반 표 청크로 교체 (IR·사진은 그대로)</span></div>
+  <div class="arrow">▼</div>
+  <div class="node sop"><b>⑧ 흐름도 보강 (FLOWCHART_GEOM_ENABLED, 기본 꺼짐)</b>
+    <span class="f">app/ingest/excel_vlm/pipeline.py:53 — 흐름도 시트 청크 교체(flow_overview·flow_branch), 구역 그림 PNG</span></div>
+  <div class="arrow">▼</div>
+  <div class="node"><b>⑨ 확인용 md 출력</b>
+    <span class="f">excel_runner.py:187 <code>_export</code> → <code>{MD_SAVE_DIR}/excel/{doc_key}/{job_id}/</code> (00_summary.md, sheets/, chunks.md, ir.json, images/) + LATEST, 최근 5회 보관</span></div>
+  <div class="arrow">▼</div>
+  <div class="row2">
+    <div class="node"><b>⑩ 사진 자원 계획·연결</b>
+      <span class="f">app/ingest/excel_images.py — <code>plan_excel_images</code>(배치 1개=자원 1행) · <code>add_flow_images</code> · <code>link_excel_images</code>(EXCEL_IMAGE_LINK_ALL=true)</span></div>
+    <div class="node"><b>⑪ LCDocument 변환</b>
+      <span class="f">app/ingest/excel_chunks.py:72 — 이미지 청크 제외, source_key 부여, MAX_CHUNK_SIZE 초과 시 행 단위 분할(머리말 반복)</span></div>
+  </div>
+  <div class="arrow">▼</div>
+  <div class="node"><b>⑫ EmbedStep</b>
+    <span class="f">ingest_pipeline.py:268 — 밀집 임베딩 · 희소 벡터 · Kiwi BM25 병렬, 선택적 의미 보강</span></div>
+  <div class="arrow">▼</div>
+  <div class="node"><b>⑬ IndexStep</b>
+    <span class="f">ingest_pipeline.py:290 — 청크 ID·uuid5 포인트 ID → Qdrant 저장 → 한 트랜잭션으로 문서·버전·청크·청크↔사진·흐름도·봉인·적용 이력 기록</span></div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s2">2. 단계별 상세 (업로드 → 적재)</h2>
+
+<h3>2.1 업로드 API · 파일 판별</h3>
+<ol class="steps">
+  <li><b>옵션 검사</b> <code>_validate_upload_options</code>: EXCEL_PARSE_MODE=backend이고 확장자가 xlsx·xlsm·xls면 <code>excel_ingest_upload=True</code>. 이때 <b>문서 유형·파서 선택 검사를 건너뜁니다</b>(D-16, 화면도 파서 선택 비활성). docling 모드에서 .xls는 거부(LEGACY_XLS).</li>
+  <li><b>임시 저장</b> <code>_store_upload_tmp</code>: 작업 대기 폴더에 <code>{job_id}.{ext}</code>로 저장 후 <code>resolve_parse_route</code>로 서명 확인. 실패 시 파일 삭제 + 400 + 오류 기록(E01-03).</li>
+  <li><b>서명 규칙</b>(<code>file_router.py</code>): .xls는 OLE2 서명이어야 하고 <code>needs_conversion=True</code>. .xlsx·.xlsm은 ZIP 서명 + <code>[Content_Types].xml</code>에 spreadsheetml 포함. OLE2인데 <code>EncryptedPackage</code>가 있으면 암호 파일로 거부. xltx·xltm은 backend 모드에서도 docling.</li>
+  <li><b>모델명</b>: 요청의 <code>product_model</code>(없으면 파일명에서 확장자 뺀 값, <code>model_name.py</code>) → 청크 머리말 <code>[모델 &gt; 시트 &gt; …]</code>에 들어갑니다.</li>
+  <li><b>작업 등록</b>: <code>tb_ingest_job</code> 기반 작업 관리자에 enqueue → 파이프라인이 단계별 체크포인트(pickle)로 실행·재시도.</li>
+</ol>
+
+<h3>2.2 ParseStep / ChunkStep</h3>
+<ul>
+  <li><b>ParseStep</b>: 원본을 <code>documents/{document_id}/…</code>에 영구 보관(최신본 변경이면 버전별 파일명), 원본 SHA-256 기록. 체크포인트가 있으면 건너뜀.</li>
+  <li><b>ChunkStep</b>: 경로를 다시 판별해(작업 재시작 대비) <code>excel_ingest</code>면 <code>_run_excel_ingest</code>. docling 파서는 호출하지 않으며, <code>parse_result</code>를 docling 결과와 같은 모양(<code>doc_type="spreadsheet"</code>, <code>doc_type_source="excel_ingest"</code>, <code>total_pages=시트 수</code>)으로 만들어 이후 단계가 그대로 동작하게 합니다.</li>
+</ul>
+
+<h3>2.3 run_excel_ingest (excel_runner.py)</h3>
+<ol class="steps">
+  <li><code>doc_key = safe_name(파일명 stem)</code> — 표시·md 폴더용. 개정 판단에는 쓰지 않음(D-01).</li>
+  <li><code>tempfile.TemporaryDirectory</code> 안에서 .xls면 <code>soffice --headless --convert-to xlsx</code>(EXCEL_XLS_CONVERT_TIMEOUT=120초). LibreOffice가 없으면 명확한 오류.</li>
+  <li><code>parse_workbook(source, doc_key, model)</code> 호출(소요 ms 기록). 예외는 <code>ExcelIngestError</code>로 감싸 작업 실패 사유로 노출.</li>
+  <li>FLOWCHART_GEOM_ENABLED면 <code>enrich_flowcharts</code> — <b>변환본이 남아 있는 임시 폴더 안, md 출력 전</b>에 <code>result.chunks</code>를 교체. 실패해도 XML 결과 유지(적재는 계속).</li>
+  <li>MD_SAVE_DIR가 있으면 확인용 md 출력(실패는 경고만). 작업별 staging 폴더에 쓰고 원자적 교체, LATEST 갱신·보관 정리는 잠금 안에서.</li>
+  <li><code>ExcelIngestOutput.summary()</code>: 시트 수, 청크 수, 사진 배치/고유 수, 인쇄영역 밖 수, 검수 필요 수, 경고 수, 시트별 유형, 시트별 개정 정보 → <code>tb_document_versions.summary_json</code>.</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="s3">3. parse_workbook 내부 (시트 파싱)</h2>
+<p>입력 파일을 세 번 읽습니다: ① <code>ooxml.Workbook</code>(drawing XML 직접 파싱), ② openpyxl <code>data_only=True</code>(수식 캐시값), ③ openpyxl <code>data_only=False</code>(수식 원문). 그다음 시트마다 아래 순서로 처리합니다.</p>
+
+<div class="tbl"><table>
+<tr><th>#</th><th>처리</th><th>함수</th><th>내용</th><th>SOP 의존</th></tr>
+<tr><td>1</td><td>셀 그리드</td><td><code>sheet.load_grid</code></td><td>비어 있지 않은 셀만 저장. 병합은 좌상단 셀 하나(anchor)만 값 보유. 수식 캐시값 없으면 <code>[수식 캐시값 없음] =…</code>. 숨김 행·열 기록. 값 정규화 <code>fmt_value</code>: 날짜→ISO, 정수형 실수→정수, 그 외 실수 <code>%g</code> (<b>셀 서식 number_format은 보지 않음</b>)</td><td><span class="tag t-gen">공통</span></td></tr>
+<tr><td>2</td><td>도형 XML</td><td><code>ooxml.sheet_drawing</code></td><td>그룹 내부·AlternateContent 포함 도형 텍스트, 그림, 연결선. 그룹 좌표를 실제 셀 위치로 환산</td><td><span class="tag t-gen">공통</span></td></tr>
+<tr><td>3</td><td>시트 분류</td><td><code>sheet.classify</code></td><td>40행 이내 30자 이하 셀을 키워드 매칭(아래 표). 결과: sop / flowchart / register / list / reference / inspection / other</td><td><span class="tag t-sop">SOP</span></td></tr>
+<tr><td>4</td><td>번호 표 인식</td><td><code>find_numbered_table</code></td><td>값이 “No”인 셀을 찾고 같은 행 머리글에 sop는 “작업내용”, flowchart는 “공정단계”가 있어야 함. 아래로 빈 줄 2개·두 번째 No·넓은 병합 제목 행에서 끝. 숫자 셀마다 Step 범위(r1~r2) 생성 → <code>steps[]</code>(title, fields, sub_rows). 표 위쪽 행은 <code>header_kv</code></td><td><span class="tag t-sop">SOP</span></td></tr>
+<tr><td>5</td><td>나머지 영역 섹션</td><td><code>split_sections</code> · <code>_detect_header</code> · <code>labeled_row</code></td><td>번호 표 밖의 행을 <b>빈 행 2개 초과 간격</b>으로 나눔. 섹션 첫 3행 안에서 “셀 3개 이상 + 70% 이상이 40자 이하 글자”인 첫 행을 머리글로 선택(2단 머리글은 상위 병합일 때만 합침). 각 행은 <code>머리글: 값 · 머리글: 값</code> 문자열</td><td><span class="tag t-gen">공통</span> ← 일반 엑셀은 여기만 탄다</td></tr>
+<tr><td>6</td><td>인쇄영역 밖</td><td><code>print_areas</code></td><td>인쇄영역 밖 셀·안내 도형을 <code>out_of_print_area</code>에 기록(B-5)</td><td><span class="tag t-gen">공통</span></td></tr>
+<tr><td>7</td><td>도형 텍스트</td><td><code>_split_shapes</code> · <code>_link_note</code></td><td>40자 이상(또는 여러 줄 20자 이상)은 안내문(notes), 나머지는 라벨. 안내문은 「이름」 또는 가까운 ■/1. 제목 셀에 연결. 흐름도 시트 도형은 제외</td><td><span class="tag t-gen">공통</span></td></tr>
+<tr><td>8</td><td>폼 컨트롤</td><td><code>form_controls</code></td><td>체크박스 상태·옆 라벨(양식 기본값 표시)</td><td><span class="tag t-gen">공통</span></td></tr>
+<tr><td>9</td><td>사진 배치</td><td><code>_placement</code></td><td>sha256으로 고유 이미지 묶음. 역할 판정(아래 5장 표), Step 연결, 겹치는 라벨에서 ①·Q·S 추출, 주변 글자(context_text), 신뢰도 0.7 미만은 needs_review</td><td><span class="tag t-sop">SOP</span> 일부</td></tr>
+<tr><td>10</td><td>확대도 보정</td><td><code>_fix_detail_views</code></td><td>확대도가 다른 Step 사진과 같은 파일이면 그 Step으로 옮김</td><td><span class="tag t-sop">SOP</span></td></tr>
+<tr><td>11</td><td>남은 라벨</td><td><code>_add_marker</code></td><td>사진에 안 붙은 라벨을 행 위치로 Step에 붙임(Q=품질, S=안전, ①~⑳ 콜아웃)</td><td><span class="tag t-sop">SOP</span></td></tr>
+<tr><td>12</td><td>흐름도 그래프</td><td><code>_flow_graph</code></td><td>flowchart 시트만. 글자 있는 도형=노드, 연결선=간선(화살표 방향 반영), OK/NG 라벨 분리, 미연결 목록</td><td><span class="tag t-sop">SOP</span></td></tr>
+<tr><td>13</td><td>관리대장</td><td><code>_parse_register</code> → <code>_apply_register</code></td><td>“공정명·제정일·N차” 표를 읽어 시트명과 유사도 0.72 이상 매칭 → 시트별 개정 차수·일자</td><td><span class="tag t-sop">SOP</span></td></tr>
+<tr><td>14</td><td>VLM 판정</td><td><code>_vlm_decision</code></td><td>판정만(실제 호출 없음): 장식이면 skipped, 성적서·기타 시트의 그림·낮은 신뢰도·주변 글자 부족이면 pending</td><td><span class="tag t-gen">공통</span></td></tr>
+<tr><td>15</td><td>IR + 청크</td><td><code>build_chunks</code></td><td>IR(doc / sections / assets) 완성 후 청크 목록 생성(4장)</td><td>혼합</td></tr>
+</table></div>
+
+<h3>3.1 시트 분류 규칙 (classify, 위에서부터 먼저 맞는 것)</h3>
+<div class="tbl"><table>
+<tr><th>순서</th><th>유형</th><th>조건</th></tr>
+<tr><td>1</td><td><code>sop</code></td><td>머리글 키워드 no · 사진 · 작업내용 · checkpoint 중 3개 이상</td></tr>
+<tr><td>2</td><td><code>flowchart</code></td><td>글자 있는 도형끼리 이어진 연결선 8개 이상</td></tr>
+<tr><td>3</td><td><code>register</code></td><td>제정일 · 개정일 · 공정명 모두</td></tr>
+<tr><td>4</td><td><code>list</code></td><td>시트명에 LIST</td></tr>
+<tr><td>5</td><td><code>reference</code></td><td>시트명에 “기준”</td></tr>
+<tr><td>6</td><td><code>inspection</code></td><td>판정·합격·규격·spec·검사·검수·check·측정·성적서 중 하나</td></tr>
+<tr><td>7</td><td><code>other</code></td><td>규칙 불일치 → <b>일반 엑셀은 대부분 여기로</b></td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="s4">4. 청크 생성 규칙 (build_chunks)</h2>
+<p>청크 ID는 <code>{doc_key}:{시트번호2자리}:{종류}:{블록}</code>, 머리말은 <code>[모델 &gt; 시트명 (개정 N차 일자) &gt; …]</code>. register 시트는 청크를 만들지 않습니다(메타로만 사용).</p>
+<div class="tbl"><table>
+<tr><th>content_type</th><th>만드는 조건</th><th>본문</th><th>주요 meta</th></tr>
+<tr><td><code>summary</code></td><td>번호 표가 있는 시트</td><td>header_kv 줄 + “Step 목록: 1. … 2. …”</td><td>section_type, revision</td></tr>
+<tr><td><code>step</code> / <code>flow_stage</code></td><td>Step(공정단계) 1개당 1청크</td><td>하위 행이 여러 개면 <code>- 행 문자열</code>, 아니면 <code>머리글: 값</code> 줄 + 표시: Q(품질)/S(안전)</td><td>step_no, prev, next, image_ids, callouts, markers</td></tr>
+<tr><td><code>table_section</code></td><td>번호 표 밖 섹션, <b>25행(MAX_ROWS_PER_CHUNK)씩</b></td><td>머리말 + <code>(열: 머리글1 | 머리글2 …)</code> + 행 문자열</td><td>rows=[시작행, 끝행]</td></tr>
+<tr><td><code>guide_note</code></td><td>안내 도형 1개당</td><td>“작성 안내: 첫 줄” + 전문</td><td>shape_range, linked_section</td></tr>
+<tr><td><code>form_control</code></td><td>체크박스가 있는 시트</td><td>☑/☐ 라벨 나열</td><td>is_form_default</td></tr>
+<tr><td><code>flow_overview</code></td><td>흐름도 시트</td><td>“A → B” 간선 목록 + 미연결 건수</td><td>vlm_status</td></tr>
+<tr><td><code>image</code></td><td>장식·양식 머리글 외 사진 배치</td><td>위치 + 역할 + 표시 + 주변 글자</td><td>image_id, role, confidence (기본은 적재 안 함)</td></tr>
+</table></div>
+
+<h3>4.1 LCDocument 변환 (excel_chunks.py)</h3>
+<ul>
+  <li><code>image</code> 청크는 건너뜀(사진은 자원 행으로 저장, 텍스트 청크의 <code>resource_ids</code>로 연결). 단, 사진 연결 규칙에서 “이미지 청크” 방식으로 남긴 것은 적재.</li>
+  <li><code>source_key</code> = 청크 ID에서 doc_key를 뗀 버전 무관 키(예: <code>09:step:6</code>). 같은 키가 또 나오면 <code>~2</code>.</li>
+  <li><code>split_text</code>: MAX_CHUNK_SIZE(글자 수)를 넘으면 행 단위로 자르고 첫 줄 머리말과 <code>(열: …)</code> 줄을 조각마다 반복 → <code>part_no</code>.</li>
+  <li>metadata: processing_engine=excel_ingest, chunk_key, sheet_name, sheet_index, block_type/chunk_type/content_type, source_range(<code>5:12</code>), display_markdown, section_type, step_no, revision, resource_ids. docling 스프레드시트 청크와 같은 키 이름을 써서 출처 표시(R4-4)를 공유합니다.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="s5">5. 사진 처리·연결</h2>
+<div class="row2">
+<div class="panel">
+<b>역할 판정 (_placement)</b>
+<div class="tbl"><table>
+<tr><th>조건</th><th>role</th><th>신뢰도</th></tr>
+<tr><td>sop 번호 표 안 + 열 머리글 “사진”</td><td>step_photo</td><td>0.95</td></tr>
+<tr><td>sop 번호 표 안 + “확대”/“point”</td><td>detail_view</td><td>0.6</td></tr>
+<tr><td>sop 번호 표 안 + 그 밖</td><td>step_related</td><td>0.7</td></tr>
+<tr><td>list 시트 + “사진” 열 근처</td><td>part_photo</td><td>0.95</td></tr>
+<tr><td>6행 이내 + 15KB 미만</td><td>form_header</td><td>0.9</td></tr>
+<tr><td>15KB 미만 + 그룹 아님 + 라벨 없음</td><td>decoration</td><td>0.6</td></tr>
+<tr><td>나머지</td><td>figure</td><td>0.4</td></tr>
+</table></div>
+</div>
+<div class="panel">
+<b>자원·연결 (excel_images.py)</b>
+<ol class="steps">
+  <li><code>plan_excel_images</code>: 배치 1개 = <code>tb_spreadsheet_resources</code> 1행, ID <code>{document_id}-v{버전}-i{순번4자리}</code>(재시도해도 같은 ID). 원본 그대로 저장(emf/wmf 미변환).</li>
+  <li><code>add_flow_images</code>: 흐름도 구역 PNG를 자원으로 추가(흐름 청크에만 연결).</li>
+  <li><code>link_excel_images</code>(EXCEL_IMAGE_LINK_ALL=true, D-20): 장식·양식 머리글 제외, <b>Step → 행 겹침 → 가장 가까운 청크 → 이미지 청크</b> 순으로 연결. 위치는 청크 meta의 <code>rows</code>/Step 범위/도형 범위를 씀.</li>
+</ol>
+<p class="sub">→ 일반 엑셀도 새 청크에 <code>meta.rows</code>만 넣어 주면 이 연결 규칙을 그대로 쓸 수 있습니다.</p>
+</div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s6">6. 임베딩·적재·답변 단계 의존</h2>
+<ul>
+  <li><b>EmbedStep</b>: 밀집 임베딩 · 희소 벡터 · Kiwi BM25를 동시에 만들고, 의미 보강(enable_enrichment)은 요청값 또는 설정값.</li>
+  <li><b>IndexStep</b>: <code>assign_chunk_identity</code> → 청크 ID <code>{document_id}:{version}:{source_key}#{part_no}</code>, 포인트 ID = uuid5(청크 ID). Qdrant 저장 후(최신본 변경이면 포인트 수 검증) 한 트랜잭션에서 <code>tb_documents</code> / <code>tb_document_versions</code>(summary_json·md_dir) / <code>tb_chunks</code> / 청크↔사진 / <code>tb_flow_graphs</code> / 버전 봉인 / 적용 이력 기록. 실패 시 보상 단계가 포인트·자원 파일 삭제.</li>
+  <li><b>답변 단계의 엑셀 의존</b>: <code>app/graphs/images.py</code>가 <code>resource_ids</code>, 없으면 같은 시트·<code>source_range</code> 안 사진을 찾고, <code>step_no</code>로 같은 Step 사진을 우선. <code>app/graphs/flow_intent.py</code>는 flow_overview·flow_branch 청크 순서를 조정. → 일반 엑셀 청크는 step_no가 없으므로 “행 범위 기준 사진” 경로만 타게 되며 별도 수정 없이 동작합니다.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="s7">7. SOP에 묶인 규칙 목록 (일반 엑셀에서 맞지 않는 곳)</h2>
+<div class="tbl"><table>
+<tr><th>위치</th><th>하드코딩된 가정</th><th>일반 엑셀에서 생기는 일</th></tr>
+<tr><td><code>sheet.classify</code></td><td>No·사진·작업내용·Check Point / 제정일·개정일·공정명 / LIST·기준 시트명</td><td>대부분 <code>other</code>(또는 우연히 inspection·list)</td></tr>
+<tr><td><code>find_numbered_table</code></td><td>“No” 열 + “작업내용”/“공정단계” 머리글</td><td>번호 표 없음 → Step 청크·요약 청크 없음</td></tr>
+<tr><td><code>parser.py</code> Step title</td><td>필드 이름 “작업 내용”, “공정단계”, “Check Point”</td><td>해당 없음</td></tr>
+<tr><td><code>_placement</code> · <code>_add_marker</code></td><td>사진/확대/point 열, Q·S, ①~⑳</td><td>사진은 figure(0.4)·needs_review로 몰림</td></tr>
+<tr><td><code>split_sections</code> · <code>_detect_header</code></td><td>빈 행 2개 초과로 표 구분, 섹션 첫 3행 안 머리글</td><td><b>요약 표 + 본 표가 빈 행 1개로 붙어 있으면 한 섹션</b>이 되어 머리글을 잘못 잡음</td></tr>
+<tr><td><code>build_chunks</code> table_section</td><td>25행 묶음 하나</td><td>시트 전체가 청크 1개 → 이후 글자 수로만 분할, 임베딩 희석</td></tr>
+<tr><td><code>fmt_value</code></td><td>셀 서식 무시</td><td>백분율·통화·천 단위가 원값(0.8333…)으로</td></tr>
+<tr><td><code>load_grid</code></td><td>병합 셀은 좌상단만 값</td><td>세로 병합된 구분 열이 아래 행에서 빠짐</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="s8">8. Excel_sample.xlsx 현재 처리 결과 (2026-12-04 실측)</h2>
+<p class="sub">로컬에서 <code>parse_workbook</code>만 직접 실행해 확인(적재·DB 기록 없음). 내용은 싣지 않고 구조·수치만 적습니다.</p>
+<div class="stat">
+  <div><div class="n">19</div><div class="l">시트 (전체 1 + 월별 실적 9 + 월별 계획·실적 9)</div></div>
+  <div><div class="n">19 / 19</div><div class="l"><code>other</code> 분류 (“규칙 불일치”)</div></div>
+  <div><div class="n">19</div><div class="l">청크 (전부 table_section, 시트당 1개)</div></div>
+  <div><div class="n">3,037자</div><div class="l">청크 평균 길이 (최대 3,742자)</div></div>
+</div>
+
+<h3>8.1 시트 구조 (형태만)</h3>
+<ul>
+  <li><b>전체 시트</b>: 1~2행에 상태별 건수 요약(작은 KPI 표) → 빈 행 1개 → 4행 본 표 머리글(구분·과제·과제 설명·담당·일정·상태 등) → 과제 행 약 12개. 첫 열 “구분”은 세로 병합.</li>
+  <li><b>월별 실적 시트(9개)</b>: 같은 형태 + “당월 실적 · 차월 계획 · 이슈” 열. 월만 다르고 과제 행은 거의 같음(<b>월별 스냅숏</b>).</li>
+  <li><b>월별 계획·실적 시트(9개)</b>: 2단 머리글(연도 병합 아래 1~12월), 병합 96개, 월 칸에 계획/실적 표시(간트형), 진척률 백분율 열.</li>
+  <li>사진·도형·연결선 없음.</li>
+</ul>
+
+<h3>8.2 현재 결과의 문제</h3>
+<div class="tbl"><table>
+<tr><th>#</th><th>문제</th><th>원인</th><th>영향</th></tr>
+<tr><td>1</td><td>머리글 오인 — 상태 건수 요약 행이 열 이름으로 쓰이고, 실제 머리글 행은 데이터 행으로 들어감. 과제 행에 “구분: (상태명)”처럼 엉뚱한 열 이름이 붙음</td><td>요약 표와 본 표 사이 빈 행이 1개라 <code>split_sections(gap=2)</code>가 한 섹션으로 묶고, <code>_detect_header</code>가 첫 행을 머리글로 선택</td><td>“OO 과제 담당자는?” 같은 열 기반 질문의 검색·답변 정확도 저하</td></tr>
+<tr><td>2</td><td>시트 전체가 청크 1개(평균 3천 자)</td><td>25행 이하 표라 table_section 1개, 이후 MAX_CHUNK_SIZE 글자 분할만</td><td>한 청크에 과제 12개가 섞여 임베딩이 희석, 출처 행 범위가 시트 전체</td></tr>
+<tr><td>3</td><td>세로 병합 “구분” 값이 첫 행에만</td><td>병합 anchor만 값 보유</td><td>두 번째 이후 과제 행이 어느 구분인지 모름</td></tr>
+<tr><td>4</td><td>백분율이 소수(예: 0.83…)로</td><td><code>fmt_value</code>가 number_format 무시</td><td>“진척률” 답변이 어색·오답</td></tr>
+<tr><td>5</td><td>월 열(1~12월) 계획/실적 표시가 “2026년 / 3월: 계획 · 2026년 / 4월: 계획 …”으로 길게 나열</td><td>행을 열 단위로 그대로 펼침</td><td>청크 길이 증가, 핵심 정보 희석</td></tr>
+<tr><td>6</td><td>9개월 × 같은 과제 행 → 거의 같은 청크 다수</td><td>기간 정보가 시트명(머리말)에만 있음, 기간 메타 없음</td><td>“최근 실적” 질문에 옛 달 청크가 섞임, 리랭커 상위 중복</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="s9">9. 분기 위치 검토 (후보 4곳 비교)</h2>
+<div class="tbl"><table>
+<tr><th>후보</th><th>방식</th><th>장점</th><th>단점</th><th>판단</th></tr>
+<tr><td>A. 업로드 API / file_router</td><td><code>ROUTE_EXCEL_GENERAL</code> 추가, 사용자가 고른 문서 유형 또는 파일 내용으로 판정</td><td>경로가 처음부터 분리, 화면에 선택지 노출 가능</td><td>내용 판정하려면 업로드 요청 안에서 통합 문서를 한 번 더 열어야 함(느림). 사용자 선택에 맡기면 오선택 위험 + D-16(엑셀은 문서 유형 무시)과 충돌. .xls 변환·사진 추출·md·버전을 경로마다 중복</td><td>✕</td></tr>
+<tr><td>B. ChunkStep</td><td><code>_run_excel_ingest</code>와 별도 <code>_run_excel_general</code> 메서드</td><td>파이프라인 코드에서 한눈에 보임</td><td>분기 판단에 파싱 결과가 필요한데 파싱은 runner 안에서 일어남 → runner 호출을 쪼개거나 두 번 파싱. .xls 변환본이 runner 임시 폴더에서 이미 지워진 뒤라 원본 셀 서식 재읽기 불가</td><td>△</td></tr>
+<tr><td><span class="star">C. run_excel_ingest 안, parse_workbook 직후</span></td><td>IR의 시트 유형으로 문서 프로필 판정 → general이면 새 모듈이 <code>result.chunks</code>만 교체</td><td><b>판정 근거(classify 결과)가 이미 있음</b>, 파일을 한 번만 변환, 변환본이 살아 있어 openpyxl로 셀 서식·병합 재읽기 가능, 흐름도 보강과 같은 검증된 패턴, 이후 md·사진 연결·적재가 손대지 않고 동작, excel_ingest 무수정</td><td>통합 문서를 openpyxl로 한 번 더 읽는 비용(일반 엑셀은 작아 영향 작음). IR과 청크가 다른 규칙으로 만들어짐(IR은 참고용)</td><td><span class="star">◎ 추천</span></td></tr>
+<tr><td>D. excel_ingest 내부</td><td>classify·build_chunks에 일반 규칙 추가</td><td>코드가 한곳에 모임</td><td><b>절대 규칙 5(추출 규칙 수정 금지)</b> 위반 — 승인 필요. SOP 결과 회귀 위험</td><td>✕ (승인 없으면)</td></tr>
+</table></div>
+
+<div class="callout c-gen"><b>추천: C안.</b> 판정은 “문서 단위”, 처리는 “시트 단위”가 가장 안전합니다.
+<ul>
+  <li><b>문서 프로필</b>: 시트 유형 중 <code>sop</code>·<code>flowchart</code>·<code>register</code>가 하나라도 있으면 <code>sop</code>, 하나도 없으면 <code>general</code>. → 기존 SOP 통합 문서(LIST·검사·기타 시트 포함)는 <b>1바이트도 바뀌지 않습니다</b>.</li>
+  <li><b>general 문서</b>: 모든 시트를 일반 표 처리로 청크 재생성. 사진 배치·IR은 excel_ingest 결과를 그대로 씁니다.</li>
+  <li>2단계(선택): SOP 문서 안의 <code>other</code> 시트에도 일반 처리를 적용하는 옵션(<code>EXCEL_GENERAL_SCOPE=document|sheet</code>). 기존 적재 결과가 바뀌므로 평가 후 결정.</li>
+</ul></div>
+
+<div class="callout c-sop"><b>docling 경로로 보내는 안은?</b> 기존 docling-parser의 StructuredSpreadsheet IR + <code>SpreadsheetChunker</code>(record_table·matrix·timeseries 블록 지원)를 재사용하는 방법도 있습니다. 파서 신규 개발이 거의 없다는 장점이 있지만, ① 경로 결정이 파싱 전(file_router)이라 내용 기반 판정을 하려면 결국 파일을 미리 열어야 하고, ② .xls를 받지 못하며, ③ 사진이 docling 자원 회수(push/pull) 경로를 타 excel_ingest 사진 연결(D-20)과 동작이 달라지고, ④ docling-parser 서버 코드는 수정 금지라 머리글 오인 같은 문제를 우리 쪽에서 고칠 수 없습니다. 비교 실험용 대안으로만 남기는 것을 권합니다.</div>
+
+<!-- ============================================================ -->
+<h2 id="s10">10. 추천안 상세 설계</h2>
+
+<h3>10.1 코드 위치</h3>
+<pre>adrag_backend/app/ingest/
+  excel_runner.py              ← 수정: parse_workbook 직후 profile 판정·general 청크 교체, summary에 profile 추가
+  excel_general/               ← 신규
+    __init__.py
+    profile.py                 detect_profile(ir) -> ("sop"|"general", 근거)
+    table_detect.py            표 영역·머리글(다단)·요약 블록 탐지
+    cells.py                   셀 서식 반영 값(백분율·날짜·통화), 병합 채우기
+    chunks.py                  build_general_chunks(source_path, result, doc_key, model, ...) -> list[dict]
+app/core/config.py            ← 수정: EXCEL_GENERAL_MODE 등 설정
+.env.example                  ← 수정: 설정 이름·설명
+tests/ingest/test_excel_general_*.py  ← 신규 (합성 통합 문서로, 원본 샘플은 테스트 데이터로 복사하지 않음)</pre>
+
+<h3>10.2 run_excel_ingest 변경 (의사 코드)</h3>
+<pre>result = parse_workbook(source, doc_key=doc_key, model=model or None)
+# 2026.12.xx(sooyeon.choi) 추가 - 일반 엑셀 분기(EXCEL_GENERAL_MODE, 기본 off)
+profile, reason = detect_profile(result.ir) if general_mode != "off" else ("sop", "disabled")
+if profile == "general":
+    try:
+        result.chunks = build_general_chunks(source, result, doc_key=doc_key, model=model, options=general_options)
+    except Exception:
+        logger.warning(... "일반 처리 실패(기존 table_section 유지)")   # 흐름도 보강과 같은 실패 정책
+if flowchart_geom: ...            # general 문서에는 flowchart 시트가 없으므로 자연히 건너뜀
+...
+output.profile = {"profile": profile, "reason": reason}   # summary_json → 문서 상세에서 확인</pre>
+<p>ChunkStep·excel_chunks·excel_images·IndexStep은 청크 dict 모양(<code>chunk_id, sheet, content_type, text, meta.rows</code>)만 맞추면 수정이 필요 없습니다.</p>
+
+<h3>10.3 일반 표 처리 단계 (excel_general)</h3>
+<ol class="steps">
+  <li><b>G1 표 영역 탐지</b>: 빈 행 <b>1개</b>와 빈 열로 블록 분리 + 블록마다 “머리글 점수”(글자 비율, 굵게·채우기 서식, 아래 행들의 열별 값 형식 일관성)로 머리글 행 선택. 작은 블록(행 ≤ 3, 숫자 위주)은 <b>요약 블록</b>으로 분류.</li>
+  <li><b>G2 다단 머리글</b>: 위 행이 가로 병합이면 <code>상위 / 하위</code>로 합침(예: 연도 / 월).</li>
+  <li><b>G3 병합 채우기</b>: 표 안 세로 병합은 아래 행에 값 복사(구분·대분류 열), 가로 병합은 한 번만.</li>
+  <li><b>G4 서식 반영 값</b>: openpyxl <code>number_format</code>을 보고 백분율(<code>83%</code>)·날짜·천 단위·통화 표기. 수식 캐시값 없음은 그대로 표시.</li>
+  <li><b>G5 행 = 레코드 청크</b>: <code>[모델 &gt; 시트 &gt; 표 제목 &gt; 키 열 값]</code> 머리말 + <code>열: 값</code> 줄. 빈 값·“-”는 생략. 짧은 행은 토큰 한도까지 여러 행을 묶되 경계는 행 단위. content_type <code>table_record</code>, meta <code>rows</code>·<code>table_id</code>·<code>record_key</code>.</li>
+  <li><b>G6 표 요약 청크</b>: 표마다 1개 — 열 목록, 행 수, 키 열 값 목록, 요약 블록(상태별 건수 등)을 <code>key: value</code>로. content_type <code>table_summary</code>.</li>
+  <li><b>G7 넓은 행렬 압축</b>: 같은 상위 머리글 아래 반복 열(1~12월 등)은 “계획: 1~3월 / 실적: 1~2월”처럼 값별 구간으로 접기.</li>
+  <li><b>G8 기간 메타</b>: 시트명·표 제목에서 기간(연·월·분기) 추출 → meta <code>period</code>. 월별 스냅숏 시트가 여러 개면 최신 기간 표시(검색 시 최신 우선·필터용, 검색 쪽 사용은 별도 결정).</li>
+</ol>
+
+<h3>10.4 청크 모양 예시 (값은 가짜)</h3>
+<pre>[모델A &gt; 실적_11월 &gt; 과제별 추진 실적 &gt; 과제X]
+구분: 분류1
+과제 설명: …
+담당: 담당자1
+완료 일정(계획): 2026-08
+상태: 완료
+당월 실적: …
+차월 계획: …</pre>
+
+<h3>10.5 설정 (기본값은 기존 동작 유지, 절대 규칙 6)</h3>
+<div class="tbl"><table>
+<tr><th>이름</th><th>기본</th><th>설명</th></tr>
+<tr><td><code>EXCEL_GENERAL_MODE</code></td><td><code>off</code></td><td>off: 기존 그대로 / auto: 문서 프로필이 general이면 일반 처리</td></tr>
+<tr><td><code>EXCEL_GENERAL_SCOPE</code></td><td><code>document</code></td><td>document: SOP 시트가 없는 문서만 / sheet: SOP 문서의 other 시트에도 적용(2단계)</td></tr>
+<tr><td><code>EXCEL_GENERAL_ROWS_PER_CHUNK</code></td><td>1</td><td>레코드 청크당 최대 행 수(짧은 행 묶기 상한)</td></tr>
+<tr><td><code>EXCEL_GENERAL_COLLAPSE_MATRIX</code></td><td>true</td><td>G7 반복 열 압축</td></tr>
+</table></div>
+
+<h3>10.6 검증 방법</h3>
+<ul>
+  <li>단위 테스트: 합성 통합 문서(요약 블록+빈 행 1개+본 표, 세로 병합, 2단 머리글, 백분율 서식, 월별 시트 2개)로 머리글·병합·서식·청크 수 확인.</li>
+  <li>회귀: 기존 SOP 샘플을 <code>EXCEL_GENERAL_MODE=auto</code>로 돌려 청크 목록이 <b>완전히 같음</b>(profile=sop)을 확인.</li>
+  <li>dev 적재 후 Excel_sample 질의 10~20개로 기존(off)과 비교 — 검색 적중률·답변 정확도(평가 화면 사용).</li>
+  <li>문서 상세의 summary_json에 <code>profile</code>·근거·표 수·레코드 수 노출 → 관리자가 오판정을 확인.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="s11">11. 결정이 필요한 것</h2>
+<div class="tbl"><table>
+<tr><th>#</th><th>질문</th><th>제안</th></tr>
+<tr><td>Q-1</td><td>일반 엑셀 지원이 1차 범위인가? (요구사항 정의서 v0.7은 엑셀 SOP 기준)</td><td>1차 범위 밖이면 2차 항목으로 변경로그에 기록 후 진행</td></tr>
+<tr><td>Q-2</td><td>판정을 자동(시트 유형)으로만 할지, 업로드 화면에 “SOP / 일반” 선택을 둘지</td><td>1단계는 자동 + 문서 상세에서 확인. 오판정이 많으면 선택지 추가(D-16 개정 필요)</td></tr>
+<tr><td>Q-3</td><td>SOP 문서 안의 other 시트에도 일반 처리를 적용할지</td><td>1단계는 적용 안 함(document 범위), 평가 후 결정</td></tr>
+<tr><td>Q-4</td><td>월별 스냅숏 시트의 최신 기간 우선을 검색 단계에 반영할지</td><td>1단계는 메타(period)만 저장, 검색 반영은 별도</td></tr>
+<tr><td>Q-5</td><td>답변 프롬프트가 “작업 단계·사진” 중심인데 일반 표 답변 형식을 따로 둘지</td><td>processing_engine·content_type으로 표 답변 지시문 분기(별도 작업)</td></tr>
+</table></div>
+
+<p class="sub" style="margin-top:36px">참고 파일: app/routes/ingest.py · app/ingest/file_router.py · app/services/ingest_pipeline.py · app/ingest/excel_runner.py · excel_ingest/{parser,sheet,ooxml}.py · app/ingest/excel_chunks.py · app/ingest/excel_images.py · app/ingest/records.py · app/ingest/excel_vlm/pipeline.py · app/graphs/images.py · app/parsers/chunkers/spreadsheet.py</p>
+</div>
+</body>
+</html>

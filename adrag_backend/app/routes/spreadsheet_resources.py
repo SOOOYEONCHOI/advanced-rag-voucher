@@ -148,7 +148,7 @@ def _authorize_document(document_id: str, principal: dict) -> None:
     rows = get_database_manager().execute_query(
         """SELECT d.security_level, c.qdrant_name AS source_collection
            FROM tb_documents d JOIN tb_collections c ON c.collection_id=d.collection_id
-           WHERE d.document_id=? AND d.deleted_at IS NULL""",
+           WHERE d.document_id=%s AND d.deleted_at IS NULL""",
         (document_id,),
     )
     if not rows:
@@ -178,7 +178,7 @@ async def list_document_resources(
     #   버전 정보가 없는 과거 리소스(version_no NULL)는 그대로 둔다
     if version_no is None:
         rows = get_database_manager().execute_query(
-            "SELECT version_no FROM tb_documents WHERE document_id = ?", (document_id,)
+            "SELECT version_no FROM tb_documents WHERE document_id = %s", (document_id,)
         )
         version_no = (dict(rows[0]).get("version_no") if rows else None) or 1
     resources = [r for r in resources if r.get("version_no") in (None, version_no)]

@@ -6,11 +6,10 @@ Permissions repository for tb_user_collection_permissions and tb_user_security_p
 
 import json
 import logging
-from typing import List, Optional
+from typing import Optional
 
 from app.models.data_models import (
     SecurityLevel,
-    UserCollectionPermission,
     UserPermission,
     UserSecurityPolicy,
 )
@@ -44,7 +43,7 @@ class PermissionsRepository:
                 """
                 INSERT INTO tb_user_collection_permissions
                     (user_id, collection_id, created_at)
-                VALUES (?, ?, ?)
+                VALUES (%s, %s, %s)
                 ON CONFLICT(user_id, collection_id) DO NOTHING
                 """,
                 (user_id, collection_id, now),
@@ -57,30 +56,8 @@ class PermissionsRepository:
     def revoke_all(self, user_id: str) -> int:
         """사용자의 모든 컬렉션 권한 회수."""
         return self.db.execute_update(
-            "DELETE FROM tb_user_collection_permissions WHERE user_id=?", (user_id,)
+            "DELETE FROM tb_user_collection_permissions WHERE user_id=%s", (user_id,)
         )
-
-    def get_user_collection_permissions(self, user_id: str) -> List[UserCollectionPermission]:
-        """사용자의 컬렉션별 권한 목록."""
-        rows = self.db.execute_query(
-            """
-            SELECT p.permission_id, p.user_id, p.collection_id,
-                   p.created_at
-            FROM tb_user_collection_permissions p
-            WHERE p.user_id = ?
-            ORDER BY p.created_at
-            """,
-            (user_id,),
-        )
-        return [
-            UserCollectionPermission(
-                permission_id=r["permission_id"],
-                user_id=r["user_id"],
-                collection_id=r["collection_id"],
-                created_at=r["created_at"],
-            )
-            for r in rows
-        ]
 
     # ── 보안 정책 (tb_user_security_policies) ────────────────────────────────
 
@@ -92,7 +69,7 @@ class PermissionsRepository:
                 """
                 INSERT INTO tb_user_security_policies
                     (user_id, max_security_level, allowed_doc_types, metadata_filters, updated_at)
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT(user_id) DO UPDATE SET
                     max_security_level = excluded.max_security_level,
                     allowed_doc_types  = excluded.allowed_doc_types,
@@ -115,7 +92,7 @@ class PermissionsRepository:
     def get_policy(self, user_id: str) -> Optional[UserSecurityPolicy]:
         """사용자 보안 정책 조회."""
         rows = self.db.execute_query(
-            "SELECT * FROM tb_user_security_policies WHERE user_id=?", (user_id,)
+            "SELECT * FROM tb_user_security_policies WHERE user_id=%s", (user_id,)
         )
         if not rows:
             return None

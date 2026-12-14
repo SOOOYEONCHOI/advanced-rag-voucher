@@ -62,7 +62,7 @@ tar -C "$BE" -cf - \
     --exclude='app/graphs/workflow-graphs' \
     "${BACKEND_INCLUDE[@]}" | tar -C "$STAGE/backend" -xf -
 # 들어가면 안 되는 것이 섞였는지 본다 — 있으면 멈춘다
-BAD=$(find "$STAGE/backend" \( -name 'instance' -o -name '.env*' -o -iname '*.db' -o -iname '*.sqlite*' \
+BAD=$(find "$STAGE/backend" \( -name 'instance' -o -name '.env*' -o -iname '*.db' \
       -o -iname '*.xls' -o -iname '*.xlsx' -o -iname '*.xlsm' -o -iname '*.dxf' -o -iname '*.dwg' -o -iname '*.pdf' \
       -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' -o -iname '*.bmp' \
       -o -iname '*.emf' -o -iname '*.wmf' -o -iname '*.wav' -o -iname '*.mp3' \) -print)

@@ -234,7 +234,7 @@ async def test_backend_mode_xlsx_skips_docling_and_indexes(tmp_path, monkeypatch
     assert all(p.payload["document_type"] == "spreadsheet" and p.payload["text"] for p in points)
     # 2026.10.16 수정 - Phase 1: 문서 행에 처리기 이름이 남는다(버전·청크 테이블은 Phase 2)
     row = get_database_manager().execute_query(
-        "SELECT parser_type, doc_type, chunk_count, total_pages FROM tb_documents WHERE document_id = ?",
+        "SELECT parser_type, doc_type, chunk_count, total_pages FROM tb_documents WHERE document_id = %s",
         (result["document_id"],),
     )[0]
     assert (row["parser_type"], row["doc_type"], row["chunk_count"], row["total_pages"]) == (

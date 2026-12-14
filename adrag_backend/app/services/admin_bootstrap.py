@@ -33,7 +33,7 @@ def ensure_dev_admin(db, user_id: str, name: str, password: str | None) -> tuple
             f"ADMIN_PASSWORD가 {MIN_PASSWORD_LENGTH}자 미만이라 관리자를 만들지 않았습니다. "
             ".env 값을 고친 뒤 backend 컨테이너를 재시작하세요."
         )
-    if db.execute_query("SELECT 1 FROM tb_users WHERE user_id = ?", (user_id,)):
+    if db.execute_query("SELECT 1 FROM tb_users WHERE user_id = %s", (user_id,)):
         return "skipped_user_exists", (
             f"'{user_id}'는 관리자가 아닌 계정으로 이미 있어 권한을 바꾸지 않았습니다. "
             "DEV_BOOTSTRAP_ADMIN_ID를 다른 아이디로 바꾸세요."
@@ -41,7 +41,7 @@ def ensure_dev_admin(db, user_id: str, name: str, password: str | None) -> tuple
     now = now_kst_iso()
     db.execute_update(
         "INSERT INTO tb_users (user_id, user_pwd, user_name, role, is_active, created_at, updated_at) "
-        "VALUES (?, ?, ?, 'admin', TRUE, ?, ?)",
+        "VALUES (%s, %s, %s, 'admin', TRUE, %s, %s)",
         (user_id, hash_password(password), name, now, now),
     )
     return "created", f"관리자 계정을 만들었습니다: {user_id}"

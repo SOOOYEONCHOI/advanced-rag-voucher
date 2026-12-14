@@ -1,0 +1,48 @@
+.dialog-layout {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+.dialog-layout > :not(.dialog-scroll, .dialog-form),
+.dialog-form > :not(.dialog-scroll) {
+  flex-shrink: 0;
+}
+
+.dialog-form,
+.dialog-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog-scroll {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.dialog-data-region {
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+}
+
+.dialog-message {
+  display: block;
+  flex-shrink: 0;
+  block-size: calc(var(--dialog-message-lines, 2) * 1lh + var(--dialog-message-space, 0px));
+  line-height: 1.45;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.dialog-action-feedback {
+  flex: 1 1 0;
+  min-width: 0;
+}

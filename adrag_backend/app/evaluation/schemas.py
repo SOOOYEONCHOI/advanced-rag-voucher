@@ -26,8 +26,10 @@ class DatasetCreateRequest(BaseModel):
 class QaItemUpdateRequest(BaseModel):
     question: Optional[str] = None
     gold_answer: Optional[str] = None
-    gold_chunk_ids: Optional[List[str]] = None
-    gold_document_ids: Optional[List[str]] = None
+    # 2026.12.04(sooyeon.choi) 수정 - 근거 청크 개수 상한. 본문(gold_chunk_texts)은 요청에서 받지 않고
+    #   서버가 청크ID로 다시 읽어 채운다
+    gold_chunk_ids: Optional[List[str]] = Field(default=None, max_length=50)
+    gold_document_ids: Optional[List[str]] = Field(default=None, max_length=50)
     # ①축 확장 — 가드레일/거절 분기와 한국어 세그먼트 태그를 검수 화면에서 편집
     expected_behavior: Optional[
         Literal["answer", "not_enough_info", "guardrail", "permission_denied"]

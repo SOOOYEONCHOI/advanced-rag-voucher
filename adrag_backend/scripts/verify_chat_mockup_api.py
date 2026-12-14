@@ -53,14 +53,14 @@ def main():
             samples[label] = shape(r.json())
         return r
 
-    db.execute_update("INSERT INTO tb_users (user_id,user_pwd,user_name,role,is_active) VALUES (?, '!', 'API verification', 'user', true)", (uid,))
+    db.execute_update("INSERT INTO tb_users (user_id,user_pwd,user_name,role,is_active) VALUES (%s, '!', 'API verification', 'user', true)", (uid,))
     headers = {"Authorization": "Bearer " + create_user_access_token(uid)}
     try:
         docs = db.execute_query("SELECT d.document_id,c.qdrant_name FROM tb_documents d JOIN tb_collections c ON c.collection_id=d.collection_id WHERE d.deleted_at IS NULL AND EXISTS (SELECT 1 FROM tb_spreadsheet_resources r WHERE r.document_id=d.document_id AND r.status!='deleted') LIMIT 1")
         all_cols = db.execute_query("SELECT qdrant_name FROM tb_collections ORDER BY collection_id")
         col = docs[0]["qdrant_name"] if docs else (all_cols[0]["qdrant_name"] if all_cols else None)
         if col:
-            db.execute_update("UPDATE tb_users SET department_id=(SELECT department_id FROM tb_collections WHERE qdrant_name=?) WHERE user_id=?", (col, uid))
+            db.execute_update("UPDATE tb_users SET department_id=(SELECT department_id FROM tb_collections WHERE qdrant_name=%s) WHERE user_id=%s", (col, uid))
         MetadataRepository().store_user_permission(UserPermission(user_id=uid, accessible_collections=[col] if col else [], max_security_level="restricted", allowed_document_types=[], metadata_filters={}))
         call("health", "GET", "/api/health", auth=False)
         call("models", "GET", "/api/models", auth=False)
@@ -114,14 +114,14 @@ def main():
                     r = call("image_download", "GET", f"/api/spreadsheet-resources/{rid}")
                     check("image_binary", r.headers.get("content-type", "").startswith("image/") and len(r.content)>0, bytes=len(r.content), content_type=r.headers.get("content-type"))
                 MetadataRepository().store_user_permission(UserPermission(user_id=uid, accessible_collections=[], max_security_level="public", allowed_document_types=[], metadata_filters={}))
-                db.execute_update("UPDATE tb_users SET blocked_topics=(SELECT jsonb_build_array(topic_name) FROM tb_collections WHERE qdrant_name=?) WHERE user_id=?", (col, uid))
+                db.execute_update("UPDATE tb_users SET blocked_topics=(SELECT jsonb_build_array(topic_name) FROM tb_collections WHERE qdrant_name=%s) WHERE user_id=%s", (col, uid))
                 call("resource_forbidden", "GET", f"/api/documents/{docs[0]['document_id']}/spreadsheet-resources", expected=403)
                 if ids:
                     call("image_forbidden", "GET", f"/api/spreadsheet-resources/{next(iter(ids))}", expected=403)
                 revoked = call("history_after_revoke", "GET", "/api/query/history", params={"collection_name":col}).json()
                 check("history_hides_revoked_content", not revoked.get("history"))
                 MetadataRepository().store_user_permission(UserPermission(user_id=uid, accessible_collections=[col], max_security_level="restricted", allowed_document_types=[], metadata_filters={}))
-                db.execute_update("UPDATE tb_users SET blocked_topics='[]'::jsonb WHERE user_id=?", (uid,))
+                db.execute_update("UPDATE tb_users SET blocked_topics='[]'::jsonb WHERE user_id=%s", (uid,))
             history = call("history_restore", "GET", "/api/query/history", params={"collection_name":col}).json().get("history",[])
             check("history_images_match", bool(history) and history[-1].get("images",[])==images)
             log = next((e.get("log_id") for e in events if e.get("type")=="meta"),None)
@@ -137,8 +137,8 @@ def main():
         else:
             check("data_available", False, reason="No development collection")
     finally:
-        db.execute_update("DELETE FROM tb_query_logs WHERE user_id=?", (uid,))
-        db.execute_update("DELETE FROM tb_users WHERE user_id=?", (uid,))
+        db.execute_update("DELETE FROM tb_query_logs WHERE user_id=%s", (uid,))
+        db.execute_update("DELETE FROM tb_users WHERE user_id=%s", (uid,))
         client.close()
         target = Path(__file__).resolve().parents[2] / "docs/design/reports/chat-api-verification-20261021.json"
         # /app is a backend-only mount in the container.

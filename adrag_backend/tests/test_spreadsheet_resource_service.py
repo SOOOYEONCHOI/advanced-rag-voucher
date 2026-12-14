@@ -27,7 +27,7 @@ def _ensure_document(db, document_id="doc-1"):
     )
     collection_id = db.execute_query("SELECT collection_id FROM tb_collections WHERE qdrant_name='parts'")[0][0]
     db.execute_update(
-        "INSERT INTO tb_documents (document_id, collection_id, source_path, status) VALUES (?,?,?,'ready') "
+        "INSERT INTO tb_documents (document_id, collection_id, source_path, status) VALUES (%s,%s,%s,'ready') "
         "ON CONFLICT DO NOTHING",
         (document_id, collection_id, f"data/{document_id}.xlsx"),
     )

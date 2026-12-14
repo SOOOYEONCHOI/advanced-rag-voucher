@@ -46,6 +46,7 @@
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/authStore';
+import { resolveLoginRedirect } from '../router/loginRedirect';
 import loginLogo from '../assets/brand/logo-rag-b.png';
 
 export default {
@@ -75,20 +76,7 @@ export default {
       isLoading.value = true;
       try {
         const result = await authStore.login(trimmedId, password.value);
-
-        if (result.role === 'admin') {
-          const redirect = route.query.redirect;
-          // 2026.07.23(sychoi) 수정 - RAG 평가 화면 경로 추가 (로그인 후 원래 화면으로 복귀)
-          const allowedAdminPaths = ['/admin/users', '/admin/statistics', '/admin/eval/datasets', '/admin/eval/runs', '/admin/eval/dashboard'];
-          router.push(typeof redirect === 'string' && allowedAdminPaths.includes(redirect) ? redirect : '/admin/users');
-          return;
-        }
-
-        // /admin 하위 경로로의 redirect는 무시하고 /chat으로
-        // 2026.11.20(woojin.jung) 수정 - 부서 운영관리자는 관리 콘솔 경로로 복귀 허용
-        const redirect = route.query.redirect;
-        const allowAdminPath = result.role === 'manager';
-        router.push(redirect && (allowAdminPath || !redirect.startsWith('/admin')) ? redirect : '/chat');
+        router.push(resolveLoginRedirect(router, result.role, route.query.redirect));
       } catch (err) {
         // 2026.07.23(sychoi) 수정 - 422 검증 오류의 detail은 배열이며 제출한 입력값이 echo되어 있다.
         // 그대로 출력하면 원문 JSON과 비밀번호가 화면에 노출되므로 문자열일 때만 사용한다.

@@ -1,12 +1,8 @@
-import { adminAuthConfig, authConfig, getAccessToken, http } from './http';
+import { authConfig, http } from './http';
 
 export const authApi = {
   loginUser(payload) {
-    return http.post('/auth/login', payload);
-  },
-
-  registerUser(payload) {
-    return http.post('/auth/register', payload, adminAuthConfig());
+    return http.post('/auth/session', payload, authConfig());
   },
 
   getMe(config = {}) {
@@ -19,8 +15,6 @@ export const authApi = {
   },
 
   logoutUser() {
-    const token = getAccessToken();
-    if (!token) return Promise.resolve();
-    return http.post('/auth/logout', {}, authConfig());
+    return http.delete('/auth/session', authConfig());
   },
 };

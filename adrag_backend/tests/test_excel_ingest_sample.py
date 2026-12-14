@@ -149,12 +149,12 @@ async def test_sample_upload_backend_mode_produces_expected_md(backend_mode, md_
     document_id = result["document_id"]
     db = service.db
     count = lambda sql, *p: db.execute_query(sql, p)[0][0]  # noqa: E731
-    assert count("SELECT count(*) FROM tb_image_placements WHERE document_id=?", document_id) == 190
+    assert count("SELECT count(*) FROM tb_image_placements WHERE document_id=%s", document_id) == 190
     assert count("SELECT count(*) FROM tb_image_assets") == 152
     assert s["new_asset_count"] == 152
-    assert count("SELECT count(*) FROM tb_flow_graphs WHERE document_id=?", document_id) == 1
+    assert count("SELECT count(*) FROM tb_flow_graphs WHERE document_id=%s", document_id) == 1
     points = service.vector_repo.points["documents"]
-    assert count("SELECT count(*) FROM tb_chunks WHERE document_id=?", document_id) == len(points)
+    assert count("SELECT count(*) FROM tb_chunks WHERE document_id=%s", document_id) == len(points)
     # 청크 길이는 MAX_CHUNK_SIZE(800자) 이하, 원본 296개 청크는 모두 적재(분할 조각 포함)
     assert max(len(p.payload["text"]) for p in points) <= 800
     assert {p.payload["source_chunk_id"] for p in points} >= {
@@ -165,7 +165,7 @@ async def test_sample_upload_backend_mode_produces_expected_md(backend_mode, md_
     step6 = next(p.payload for p in points if p.payload["chunk_key"] == "NEOCON_SAMPLE_XLSX:09:step:6")
     assert step6["step_no"] == 6 and step6["section_type"] == "sop" and step6["image_ids"]
     assert count(
-        "SELECT count(*) FROM tb_image_placements WHERE document_id=? AND image_id=? AND step_no=6",
+        "SELECT count(*) FROM tb_image_placements WHERE document_id=%s AND image_id=%s AND step_no=6",
         document_id, step6["image_ids"][0],
     ) >= 1
     # 이미지 파일은 해시 기준 공유 위치에 한 번만 저장된다(emf 1장은 PNG 변환을 시도한다).
@@ -178,7 +178,7 @@ async def test_sample_upload_backend_mode_produces_expected_md(backend_mode, md_
     again = await IngestPipeline().run(_Service(tmp_path, "documents-2"), _request("job-sample-2", "documents-2"))
     assert again["excel_ingest"]["new_asset_count"] == 0
     assert count("SELECT count(*) FROM tb_image_assets") == 152
-    assert count("SELECT count(*) FROM tb_image_placements WHERE document_id=?", again["document_id"]) == 190
+    assert count("SELECT count(*) FROM tb_image_placements WHERE document_id=%s", again["document_id"]) == 190
 
 
 @pytest.mark.asyncio
@@ -206,7 +206,7 @@ async def test_three_concurrent_uploads_of_same_file_do_not_collide(backend_mode
     assert sum(r["excel_ingest"]["new_asset_count"] for r in results) == 152
     for result in results:
         assert db.execute_query(
-            "SELECT count(*) FROM tb_image_placements WHERE document_id=?", (result["document_id"],)
+            "SELECT count(*) FROM tb_image_placements WHERE document_id=%s", (result["document_id"],)
         )[0][0] == 190
     assets_root = tmp_path / "xl_res" / "assets"
     assert not [p for p in assets_root.rglob(".*") if p.is_file()], "임시 파일 잔존"

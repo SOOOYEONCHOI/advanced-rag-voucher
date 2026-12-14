@@ -1,7 +1,6 @@
 """파일 저장 폴더 계산.
 
-전에는 SQLite 시절 설정 SQLITE_DB_PATH(<데이터>/db/x.db)의 위치에서 폴더를 정했다. 이제 원본 보관 폴더
-UPLOADED_FILES_BASE_DIR(<데이터>/data)를 기준으로 정하며, 결과 경로는 전과 같다.
+원본 보관 폴더 UPLOADED_FILES_BASE_DIR(<데이터>/data)를 기준으로 정한다.
 
     원본 보관 = UPLOADED_FILES_BASE_DIR                         (예: /data/data)
     청크 결과 = CHUNK_OUTPUT_DIR 또는 <상위 폴더>/chunk          (예: /data/chunk)

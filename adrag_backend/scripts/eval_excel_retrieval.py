@@ -153,7 +153,7 @@ async def main() -> int:
     db = get_database_manager()
     collection = f"phase2_eval_{datetime.now().strftime('%Y%m%d%H%M%S')}"
     collection_id = db.execute_query(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?) RETURNING collection_id",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s) RETURNING collection_id",
         (collection, collection),
     )[0][0]
     service = IngestService()
@@ -184,29 +184,29 @@ async def main() -> int:
             "chunks_source": first["excel_ingest"]["chunk_count"],
             "chunks_indexed": first["chunk_count"],
             "points": service.vector_repo.count_by_document_id(doc1, collection),
-            "tb_chunks": _count(db, "SELECT count(*) FROM tb_chunks WHERE document_id=?", doc1),
-            "max_chars": _count(db, "SELECT max(length(text)) FROM tb_chunks WHERE document_id=?", doc1),
-            "placements_1": _count(db, "SELECT count(*) FROM tb_image_placements WHERE document_id=?", doc1),
-            "placements_2": _count(db, "SELECT count(*) FROM tb_image_placements WHERE document_id=?", doc2),
+            "tb_chunks": _count(db, "SELECT count(*) FROM tb_chunks WHERE document_id=%s", doc1),
+            "max_chars": _count(db, "SELECT max(length(text)) FROM tb_chunks WHERE document_id=%s", doc1),
+            "placements_1": _count(db, "SELECT count(*) FROM tb_image_placements WHERE document_id=%s", doc1),
+            "placements_2": _count(db, "SELECT count(*) FROM tb_image_placements WHERE document_id=%s", doc2),
             "assets_new_1": first["excel_ingest"]["new_asset_count"],
             "assets_new_2": second["excel_ingest"]["new_asset_count"],
             "assets_total_delta": _count(db, "SELECT count(*) FROM tb_image_assets") - assets_before,
             "needs_review": _count(
-                db, "SELECT count(*) FROM tb_image_placements WHERE document_id=? AND review_status='needs_review'", doc1
+                db, "SELECT count(*) FROM tb_image_placements WHERE document_id=%s AND review_status='needs_review'", doc1
             ),
             "vlm_pending": _count(
                 db, """SELECT count(DISTINCT a.image_id) FROM tb_image_assets a JOIN tb_image_placements p
-                       ON p.image_id=a.image_id WHERE p.document_id=? AND a.vlm_status='pending'""", doc1
+                       ON p.image_id=a.image_id WHERE p.document_id=%s AND a.vlm_status='pending'""", doc1
             ),
             "converted": _count(
                 db, """SELECT count(DISTINCT a.image_id) FROM tb_image_assets a JOIN tb_image_placements p
-                       ON p.image_id=a.image_id WHERE p.document_id=? AND a.conversion_status='converted'""", doc1
+                       ON p.image_id=a.image_id WHERE p.document_id=%s AND a.conversion_status='converted'""", doc1
             ),
             "convert_failed": _count(
                 db, """SELECT count(DISTINCT a.image_id) FROM tb_image_assets a JOIN tb_image_placements p
-                       ON p.image_id=a.image_id WHERE p.document_id=? AND a.conversion_status='failed'""", doc1
+                       ON p.image_id=a.image_id WHERE p.document_id=%s AND a.conversion_status='failed'""", doc1
             ),
-            "flow_graphs": _count(db, "SELECT count(*) FROM tb_flow_graphs WHERE document_id=?", doc1),
+            "flow_graphs": _count(db, "SELECT count(*) FROM tb_flow_graphs WHERE document_id=%s", doc1),
         }
 
         hits_dense = sum(1 for r in evaluation if r["dense_rank"])
@@ -265,9 +265,9 @@ async def main() -> int:
                     print(f"[cleanup] 문서 삭제 실패 {document_id}: {exc}", file=sys.stderr)
             service.vector_repo.delete_collection(collection)
             with db.get_connection() as conn:
-                conn.execute("DELETE FROM tb_document_events WHERE collection_id=?", (collection_id,))
-                conn.execute("DELETE FROM tb_documents WHERE collection_id=?", (collection_id,))
-                conn.execute("DELETE FROM tb_collections WHERE collection_id=?", (collection_id,))
+                conn.execute("DELETE FROM tb_document_events WHERE collection_id=%s", (collection_id,))
+                conn.execute("DELETE FROM tb_documents WHERE collection_id=%s", (collection_id,))
+                conn.execute("DELETE FROM tb_collections WHERE collection_id=%s", (collection_id,))
                 conn.execute(
                     """DELETE FROM tb_image_assets a WHERE NOT EXISTS
                        (SELECT 1 FROM tb_image_placements p WHERE p.image_id = a.image_id)"""

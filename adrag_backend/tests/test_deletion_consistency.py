@@ -242,12 +242,12 @@ class SuccessfulCollectionVectorRepository(FakeCollectionVectorRepository):
         return True
 
 
-def make_collection_service(db_path, vector_repo):
+def make_collection_service(instance_dir, vector_repo):
     service = CollectionService.__new__(CollectionService)
     service.settings = SimpleNamespace(
         max_collections=5,
         embedding_dim=3,
-        instance_dir=str(db_path),
+        instance_dir=str(instance_dir),
     )
     service.collection_repo = CollectionRepository()
     service.vector_repo = vector_repo
@@ -258,14 +258,14 @@ def insert_user(repo, user_id="user01"):
     repo.db.execute_update(
         """
         INSERT INTO tb_users (user_id, user_pwd, user_name, department_name)
-        VALUES (?, 'hash', 'User', 'Dept')
+        VALUES (%s, 'hash', 'User', 'Dept')
         """,
         (user_id,),
     )
 
 
 def test_collection_delete_verifies_qdrant_absence_before_rdb_delete(tmp_path):
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     insert_user(repo)
     collection = repo.create(
@@ -277,12 +277,12 @@ def test_collection_delete_verifies_qdrant_absence_before_rdb_delete(tmp_path):
         """
         INSERT INTO tb_documents
             (document_id, collection_id, source_path, security_level, status)
-        VALUES ('doc-01', ?, '/tmp/manual.pdf', 'public', 'ready')
+        VALUES ('doc-01', %s, '/tmp/manual.pdf', 'public', 'ready')
         """,
         (collection.collection_id,),
     )
     vector_repo = FakeCollectionVectorRepository(exists=True)
-    service = make_collection_service(db_path, vector_repo)
+    service = make_collection_service(instance_dir, vector_repo)
 
     with pytest.raises(RuntimeError, match="Qdrant|컬렉션|삭제"):
         service.delete_collection(collection.collection_id)
@@ -299,7 +299,7 @@ def test_collection_delete_with_eval_dataset_returns_409_before_qdrant_change(
     from fastapi import HTTPException
     from app.routes import collections as collections_route
 
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     insert_user(repo)
     collection = repo.create(
@@ -310,17 +310,17 @@ def test_collection_delete_with_eval_dataset_returns_409_before_qdrant_change(
     repo.db.execute_update(
         """
         INSERT INTO tb_eval_datasets (name, collection_id, status, created_by)
-        VALUES ('Manual evaluation', ?, 'finalized', 'user01')
+        VALUES ('Manual evaluation', %s, 'finalized', 'user01')
         """,
         (collection.collection_id,),
     )
 
     vector_repo = FakeCollectionVectorRepository(exists=True)
-    service = make_collection_service(db_path, vector_repo)
+    service = make_collection_service(instance_dir, vector_repo)
     monkeypatch.setattr(
         collections_route,
         "get_settings",
-        lambda: SimpleNamespace(instance_dir=str(db_path)),
+        lambda: SimpleNamespace(instance_dir=str(instance_dir)),
     )
     monkeypatch.setattr(collections_route, "CollectionService", lambda: service)
 
@@ -338,11 +338,11 @@ def test_collection_delete_with_eval_dataset_returns_409_before_qdrant_change(
     assert vector_repo.deleted == []
     assert repo.get_by_id(collection.collection_id) is not None
     assert repo.db.execute_query(
-        "SELECT COUNT(*) AS count FROM tb_eval_datasets WHERE collection_id = ?",
+        "SELECT COUNT(*) AS count FROM tb_eval_datasets WHERE collection_id = %s",
         (collection.collection_id,),
     )[0]["count"] == 1
     assert repo.db.execute_query(
-        "SELECT is_active FROM tb_collections WHERE collection_id = ?",
+        "SELECT is_active FROM tb_collections WHERE collection_id = %s",
         (collection.collection_id,),
     )[0]["is_active"] == 1
 
@@ -354,7 +354,7 @@ def test_collection_delete_with_active_ingest_job_returns_409_before_changes(
     from fastapi import HTTPException
     from app.routes import collections as collections_route
 
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     insert_user(repo)
     collection = repo.create(
@@ -366,7 +366,7 @@ def test_collection_delete_with_active_ingest_job_returns_409_before_changes(
         """
         INSERT INTO tb_ingest_jobs
             (job_id, status, current_step, request_json, created_by)
-        VALUES (?, ?, 'queued', ?, 'user01')
+        VALUES (%s, %s, 'queued', %s, 'user01')
         """,
         (
             f"job-{job_status}",
@@ -376,11 +376,11 @@ def test_collection_delete_with_active_ingest_job_returns_409_before_changes(
     )
 
     vector_repo = FakeCollectionVectorRepository(exists=True)
-    service = make_collection_service(db_path, vector_repo)
+    service = make_collection_service(instance_dir, vector_repo)
     monkeypatch.setattr(
         collections_route,
         "get_settings",
-        lambda: SimpleNamespace(instance_dir=str(db_path)),
+        lambda: SimpleNamespace(instance_dir=str(instance_dir)),
     )
     monkeypatch.setattr(collections_route, "CollectionService", lambda: service)
 
@@ -398,7 +398,7 @@ def test_collection_delete_with_active_ingest_job_returns_409_before_changes(
     assert vector_repo.deleted == []
     assert repo.get_by_id(collection.collection_id) is not None
     assert repo.db.execute_query(
-        "SELECT is_active FROM tb_collections WHERE collection_id = ?",
+        "SELECT is_active FROM tb_collections WHERE collection_id = %s",
         (collection.collection_id,),
     )[0]["is_active"] == 1
 
@@ -409,7 +409,7 @@ def test_collection_delete_with_generating_dataset_returns_409_before_changes(
     from fastapi import HTTPException
     from app.routes import collections as collections_route
 
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     insert_user(repo)
     collection = repo.create(
@@ -420,17 +420,17 @@ def test_collection_delete_with_generating_dataset_returns_409_before_changes(
     repo.db.execute_update(
         """
         INSERT INTO tb_eval_datasets (name, collection_id, status, created_by)
-        VALUES ('Generating evaluation', ?, 'generating', 'user01')
+        VALUES ('Generating evaluation', %s, 'generating', 'user01')
         """,
         (collection.collection_id,),
     )
 
     vector_repo = FakeCollectionVectorRepository(exists=True)
-    service = make_collection_service(db_path, vector_repo)
+    service = make_collection_service(instance_dir, vector_repo)
     monkeypatch.setattr(
         collections_route,
         "get_settings",
-        lambda: SimpleNamespace(instance_dir=str(db_path)),
+        lambda: SimpleNamespace(instance_dir=str(instance_dir)),
     )
     monkeypatch.setattr(collections_route, "CollectionService", lambda: service)
 
@@ -447,7 +447,7 @@ def test_collection_delete_with_generating_dataset_returns_409_before_changes(
     assert exc_info.value.detail["generating_dataset_count"] == 1
     assert vector_repo.deleted == []
     assert repo.db.execute_query(
-        "SELECT is_active FROM tb_collections WHERE collection_id = ?",
+        "SELECT is_active FROM tb_collections WHERE collection_id = %s",
         (collection.collection_id,),
     )[0]["is_active"] == 1
 
@@ -459,7 +459,7 @@ def test_collection_delete_with_active_eval_run_returns_409_before_changes(
     from fastapi import HTTPException
     from app.routes import collections as collections_route
 
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     insert_user(repo)
     collection = repo.create(
@@ -470,41 +470,41 @@ def test_collection_delete_with_active_eval_run_returns_409_before_changes(
     repo.db.execute_update(
         """
         INSERT INTO tb_eval_datasets (name, collection_id, status, created_by)
-        VALUES ('Manual evaluation', ?, 'finalized', 'user01')
+        VALUES ('Manual evaluation', %s, 'finalized', 'user01')
         """,
         (collection.collection_id,),
     )
     dataset_id = repo.db.execute_query(
-        "SELECT dataset_id FROM tb_eval_datasets WHERE collection_id = ?",
+        "SELECT dataset_id FROM tb_eval_datasets WHERE collection_id = %s",
         (collection.collection_id,),
     )[0]["dataset_id"]
     repo.db.execute_update(
         """
         INSERT INTO tb_eval_goldsets
             (dataset_id, version, item_count, items_snapshot_json, created_by)
-        VALUES (?, 1, 0, '[]', 'user01')
+        VALUES (%s, 1, 0, '[]', 'user01')
         """,
         (dataset_id,),
     )
     goldset_id = repo.db.execute_query(
-        "SELECT goldset_id FROM tb_eval_goldsets WHERE dataset_id = ?",
+        "SELECT goldset_id FROM tb_eval_goldsets WHERE dataset_id = %s",
         (dataset_id,),
     )[0]["goldset_id"]
     repo.db.execute_update(
         """
         INSERT INTO tb_eval_runs
             (goldset_id, run_type, status, created_by)
-        VALUES (?, 'retrieval', ?, 'user01')
+        VALUES (%s, 'retrieval', %s, 'user01')
         """,
         (goldset_id, run_status),
     )
 
     vector_repo = FakeCollectionVectorRepository(exists=True)
-    service = make_collection_service(db_path, vector_repo)
+    service = make_collection_service(instance_dir, vector_repo)
     monkeypatch.setattr(
         collections_route,
         "get_settings",
-        lambda: SimpleNamespace(instance_dir=str(db_path)),
+        lambda: SimpleNamespace(instance_dir=str(instance_dir)),
     )
     monkeypatch.setattr(collections_route, "CollectionService", lambda: service)
 
@@ -521,7 +521,7 @@ def test_collection_delete_with_active_eval_run_returns_409_before_changes(
     assert exc_info.value.detail["running_eval_run_count"] == 1
     assert vector_repo.deleted == []
     assert repo.db.execute_query(
-        "SELECT is_active FROM tb_collections WHERE collection_id = ?",
+        "SELECT is_active FROM tb_collections WHERE collection_id = %s",
         (collection.collection_id,),
     )[0]["is_active"] == 1
 
@@ -529,7 +529,7 @@ def test_collection_delete_with_active_eval_run_returns_409_before_changes(
 def test_collection_delete_rolls_back_rdb_changes_on_metadata_delete_failure(
     tmp_path, monkeypatch
 ):
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     insert_user(repo)
     collection = repo.create(
@@ -541,12 +541,12 @@ def test_collection_delete_rolls_back_rdb_changes_on_metadata_delete_failure(
         """
         INSERT INTO tb_documents
             (document_id, collection_id, source_path, security_level, status)
-        VALUES ('doc-01', ?, '/tmp/manual.pdf', 'public', 'ready')
+        VALUES ('doc-01', %s, '/tmp/manual.pdf', 'public', 'ready')
         """,
         (collection.collection_id,),
     )
     service = make_collection_service(
-        db_path, FakeCollectionVectorRepository(exists=False)
+        instance_dir, FakeCollectionVectorRepository(exists=False)
     )
 
     def fail_collection_delete(collection_id, conn=None):
@@ -566,7 +566,7 @@ def test_collection_delete_rolls_back_rdb_changes_on_metadata_delete_failure(
 def test_collection_delete_reconciles_when_qdrant_collection_is_already_absent(
     tmp_path,
 ):
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     insert_user(repo)
     collection = repo.create(
@@ -575,7 +575,7 @@ def test_collection_delete_reconciles_when_qdrant_collection_is_already_absent(
         qdrant_name="user01_Manual",
     )
     vector_repo = FakeCollectionVectorRepository(exists=False)
-    service = make_collection_service(db_path, vector_repo)
+    service = make_collection_service(instance_dir, vector_repo)
 
     result = service.delete_collection(collection.collection_id)
 
@@ -586,7 +586,7 @@ def test_collection_delete_reconciles_when_qdrant_collection_is_already_absent(
 def test_collection_delete_route_returns_verified_result(tmp_path, monkeypatch):
     from app.routes import collections as collections_route
 
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     insert_user(repo)
     collection = repo.create(
@@ -599,16 +599,16 @@ def test_collection_delete_route_returns_verified_result(tmp_path, monkeypatch):
         INSERT INTO tb_documents
             (document_id, collection_id, uploaded_by, source_path,
              security_level, status)
-        VALUES ('doc-01', ?, 'user01', '/tmp/manual.pdf', 'public', 'ready')
+        VALUES ('doc-01', %s, 'user01', '/tmp/manual.pdf', 'public', 'ready')
         """,
         (collection.collection_id,),
     )
     vector_repo = SuccessfulCollectionVectorRepository(exists=True)
-    service = make_collection_service(db_path, vector_repo)
+    service = make_collection_service(instance_dir, vector_repo)
     monkeypatch.setattr(
         collections_route,
         "get_settings",
-        lambda: SimpleNamespace(instance_dir=str(db_path)),
+        lambda: SimpleNamespace(instance_dir=str(instance_dir)),
     )
     monkeypatch.setattr(collections_route, "CollectionService", lambda: service)
 

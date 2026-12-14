@@ -1,10 +1,12 @@
 // 2026.07.22(sychoi) 추가 - RAG 평가: 실행/결과 화면 로직 (P3-③ 최소 UI)
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useToast } from './useToast';
+import { formatMetricState } from '../utils/evalMetricFormat';
 import { useRouter } from 'vue-router';
 import { evalApi } from '../api/evalApi';
 import { useAuthStore } from '../stores/authStore';
-import { metricLabel } from '../constants/evalMetrics';
+import { metricLabel, scopeLabel } from '../constants/evalMetrics';
 
 const POLL_INTERVAL_MS = 3000;
 
@@ -18,10 +20,6 @@ const FIRST_TOKEN_TARGET_MS = 5000;
 
 const STATUS_LABELS = {
   pending: '대기', running: '실행 중', completed: '완료', failed: '실패', cancelled: '취소됨',
-};
-
-const RUN_TYPE_LABELS = {
-  retrieval: '검색·재정렬', full: '전체 RAG',
 };
 
 export const useEvalRuns = () => {
@@ -57,13 +55,7 @@ export const useEvalRuns = () => {
     rerank_top_k: 5,
   });
 
-  const toast = ref({ visible: false, message: '', type: 'success' });
-  let toastTimer = null;
-  const showToast = (message, type = 'success') => {
-    if (toastTimer) clearTimeout(toastTimer);
-    toast.value = { visible: true, message, type };
-    toastTimer = setTimeout(() => { toast.value.visible = false; }, 2500);
-  };
+  const { toast, showToast, closeToast } = useToast();
 
   let pollTimer = null;
 
@@ -235,9 +227,8 @@ export const useEvalRuns = () => {
       if (created) await selectRun(created);
       const goldset = goldsets.value.find((g) => g.goldset_id === runForm.value.goldset_id);
       const target = goldset ? `'${goldset.dataset_name || goldset.collection_name}' v${goldset.version}` : '';
-      const scopeLabel = scope === 'full' ? '전체 RAG' : '검색·재정렬';
       // 2026.08.03(sooyeon.choi) 수정 - 평가 대상과 실행 정보를 의미 단위로 개행
-      showToast(`${target} 평가 실행을 시작했습니다.\n${data.total}건 · ${scopeLabel}`);
+      showToast(`${target} 평가 실행을 시작했습니다.\n${data.total}건 · ${scopeLabel(scope)}`);
     } catch (e) {
       showToast(e.response?.data?.detail || '평가 실행 요청에 실패했습니다.', 'error');
     }
@@ -456,39 +447,6 @@ export const useEvalRuns = () => {
   const showDetail = (item) => { detailItem.value = item; };
   const closeDetail = () => { detailItem.value = null; };
 
-  // ── 상세 모달 헬퍼 (reference EvalRunView 이식) ──────────────────────────
-  const channelLabel = (c) => ({
-    dense: '벡터 검색 (Dense)', kiwi_bm25: '키워드 검색 (Kiwi BM25)',
-    rrf: '하이브리드 (RRF)', rerank: '리랭킹 후 (Top-5)',
-  }[c] || c);
-  const formatHeaderPath = (hp) => (Array.isArray(hp) && hp.length ? hp.join(' > ') : '');
-
-  // 골드/시스템 참조를 동일 형태로 통일: {num, documentId, name, headerPath, pageNumber, referencedInAnswer}
-  const goldRefs = (item) => {
-    if (!item?.goldDocumentIds?.length) return [];
-    const single = item.goldDocumentIds.length === 1;
-    return item.goldDocumentIds.map((docId, i) => ({
-      num: i + 1,
-      documentId: docId,
-      name: (single && item.goldSourceMeta?.original_filename) || docId,
-      headerPath: single ? (formatHeaderPath(item.goldSourceMeta?.header_path) || item.goldSourceMeta?.section_title || '') : '',
-      pageNumber: single ? item.goldSourceMeta?.page_number : null,
-    }));
-  };
-  const systemRefs = (item, onlyReferenced = false) => {
-    if (!item?.citationDetail?.cited?.length) return [];
-    const list = onlyReferenced
-      ? item.citationDetail.cited.filter((c) => c.referenced_in_answer)
-      : item.citationDetail.cited;
-    return list.map((c) => ({
-      num: c.citation_id,
-      documentId: c.document_id,
-      name: c.original_filename || c.document_id,
-      headerPath: formatHeaderPath(c.header_path),
-      pageNumber: c.page_number,
-      referencedInAnswer: c.referenced_in_answer,
-    }));
-  };
   // 참조 문서 클릭 → 원본 PDF를 해당 페이지로 연다 (기존 ingest 파일 엔드포인트 재사용)
   const openDocument = async (documentId, pageNumber) => {
     if (!documentId) return;
@@ -502,7 +460,6 @@ export const useEvalRuns = () => {
       showToast('원본 문서를 열 수 없습니다.', 'error');
     }
   };
-  const prettyJson = (obj) => JSON.stringify(obj, null, 2);
 
   const stopPolling = () => {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
@@ -522,21 +479,6 @@ export const useEvalRuns = () => {
     }
   };
 
-  // C3 — 화면 전체 비율 지표 표기 통일: 0~1 값을 백분율(소수1자리)로 표시한다.
-  //   (기존 toFixed(3)은 KPI 카드·대시보드의 % 표기와 불일치했다. 모든 formatMetric
-  //   사용처는 hit/recall/rr/ndcg/citation 등 0~1 비율 지표이므로 % 통일이 안전하다.)
-  const formatMetric = (value) => (typeof value === 'number' ? `${(value * 100).toFixed(1)}%` : '-');
-  const formatMetricState = (metric) => {
-    if (!metric) return '-';
-    if (metric.status === 'measuring') return '평가 중'; // 2026.11.23(sooyeon.choi) 추가 - 진행 중 필수 지표
-    if (metric.status === 'not_measured') return '미측정'; // 2026.11.19(sooyeon.choi) 추가
-    if (metric.status === 'incomplete') return '측정 미완료';
-    if (metric.status === 'excluded') return '제외';
-    if (metric.status === 'error') return '오류';
-    // 2026.11.19(sooyeon.choi) 추가 - ms 단위(반환 시간)는 초로 표시
-    if (metric.unit === 'ms') return typeof metric.value === 'number' ? `${(metric.value / 1000).toFixed(2)}초` : '-';
-    return formatMetric(metric.value);
-  };
   // 2026.11.19(sooyeon.choi) 추가 - 목표·표준편차 표시(비율 %, ms는 초)
   const formatKpiTarget = (kpi) => {
     if (kpi.target == null) return '';
@@ -558,18 +500,18 @@ export const useEvalRuns = () => {
   const formatSeconds = (ms) => (typeof ms === 'number' ? `${(ms / 1000).toFixed(2)}초` : '-');
   const questionTypeLabel = (type) => QUESTION_TYPE_LABELS[type] || type || '-';
   const statusLabel = (status) => STATUS_LABELS[status] || status;
-  const runTypeLabel = (t) => RUN_TYPE_LABELS[t] || t;
+  // 2026.11.26 수정 - 평가 범위 이름은 공통 이름표 사용
+  const runTypeLabel = scopeLabel;
   // 저장 형식 '2026-07-23T10:24:43+09:00'(KST) → '2026-07-23 10:24:43'
   const formatDate = (v, len = 19) => (v || '').slice(0, len).replace('T', ' ');
   watch(resultsTypeFilter, () => { resultsPage.value = 1; loadRunResults(); });
   watch(resultsLawFilter, () => { resultsPage.value = 1; loadRunResults(); });
   onBeforeUnmount(() => {
     stopPolling();
-    if (toastTimer) clearTimeout(toastTimer);
   });
 
   return {
-    isAdmin, displayName, sidebarOpen, isLoading, loadError, toast,
+    isAdmin, displayName, sidebarOpen, isLoading, loadError, toast, closeToast,
     goldsets, runs, selectedRun, runResults, displayResults, resultsTotal,
     resultsPage, resultsPageSize, resultsTotalPages, detailItem,
     deleteRunId, isDeletingRun, downloadingRunId,
@@ -581,9 +523,9 @@ export const useEvalRuns = () => {
     loadGoldsets, loadRuns, startRun, selectRun, loadRunResults, goToResultsPage,
     cancelRun, downloadRunExcel, deleteRun, closeDeleteRunModal, confirmDeleteRun,
     showDetail, closeDetail, logout,
-    formatMetric, formatPct, formatLatency, formatHit, formatSeconds, questionTypeLabel,
+    formatPct, formatLatency, formatHit, formatSeconds, questionTypeLabel,
     statusLabel, runTypeLabel, formatDate,
     // 상세 모달
-    channelLabel, goldRefs, systemRefs, openDocument, prettyJson, formatMetricState, formatKpiTarget, formatKpiStd,
+    openDocument, formatKpiTarget, formatKpiStd,
   };
 };

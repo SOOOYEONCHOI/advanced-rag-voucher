@@ -3,7 +3,7 @@ import { chatApi } from '../api/chatApi';
 import { chatStreamApi } from '../api/chatStreamApi';
 import { TEMPORARY_ERROR_MESSAGE } from '../constants/userMessages';
 import { useAuthStore } from '../stores/authStore';
-import { escapeHtml, formatResponse, renderInlineCitations, sortCitations } from '../utils/textFormat';
+import { sortCitations } from '../utils/textFormat';
 
 export const useChatView = ({ router, route }) => {
   const authStore = useAuthStore();
@@ -20,7 +20,6 @@ export const useChatView = ({ router, route }) => {
   const isStreaming = ref(false);
   const streamingStage = ref('');
   const isOnline = ref(false);
-  const modelName = ref('');
   const chatArea = ref(null);
   const lastError = ref('');
 
@@ -49,15 +48,8 @@ export const useChatView = ({ router, route }) => {
     const col = chatCollections.value.find((c) => c.qdrant_name === selectedCollection.value);
     return col ? col.collection_name : '';
   });
-  const displayModelName = computed(() => {
-    const provider = selectedModel.value?.provider?.toLowerCase();
-    if (provider === 'openai' || selectedModel.value?.requires_api_key) {
-      return selectedModel.value?.model_name || selectedModel.value?.model_id || '';
-    }
-
-    if (!modelName.value) return selectedModel.value?.model_name || '';
-    return modelName.value.split(/[\\/]/).filter(Boolean).pop() || modelName.value;
-  });
+  // 2026.12.04(woojin.jung) 수정 - 로컬 모델도 실제 모델명(vLLM) 대신 하단과 같은 표시 이름(Local-LLM)으로 표기
+  const displayModelName = computed(() => selectedModel.value?.model_name || selectedModel.value?.model_id || '');
   const streamingStatusText = computed(() => {
     if (streamingStage.value === 'searching') return '문서 검색 중...';
     if (streamingStage.value === 'generating') return '답변 생성 중...';
@@ -113,13 +105,6 @@ export const useChatView = ({ router, route }) => {
     } catch {
       isOnline.value = false;
     }
-
-    try {
-      const res = await chatApi.loadedModel({ timeout: 5000 });
-      if (res.data?.model) modelName.value = res.data.model;
-    } catch {
-      /* ignore */
-    }
   };
 
   const loadChatCollections = async () => {
@@ -141,7 +126,7 @@ export const useChatView = ({ router, route }) => {
       // 2026.10.26(woojin.jung) 수정 - 참고 문서 컨텍스트에 실제 답변 시각을 표시할 수 있도록 메시지 생성 시각 보존
       messages.value = history.map((h) => ({
         role: h.role,
-        content: h.role === 'assistant' ? formatResponse(h.content) : escapeHtml(h.content),
+        content: String(h.content ?? ''),
         createdAt: h.created_at ?? h.createdAt ?? h.timestamp ?? null,
         citations: normalizeCitations(h.citations || []),
         images: normalizeImages(h.images || []),
@@ -270,7 +255,7 @@ export const useChatView = ({ router, route }) => {
       return;
     }
 
-    messages.value.push({ role: 'user', content: escapeHtml(text), createdAt: new Date().toISOString() });
+    messages.value.push({ role: 'user', content: text, createdAt: new Date().toISOString() });
     userInput.value = '';
     isLoading.value = true;
     lastError.value = '';
@@ -289,7 +274,7 @@ export const useChatView = ({ router, route }) => {
       const images = normalizeImages(res.data.images || []);
       messages.value.push({
         role: 'assistant',
-        content: formatResponse(reply),
+        content: String(reply),
         createdAt: new Date().toISOString(),
         citations,
         images,
@@ -309,7 +294,8 @@ export const useChatView = ({ router, route }) => {
       lastError.value = TEMPORARY_ERROR_MESSAGE;
       messages.value.push({
         role: 'assistant',
-        content: `<span style="color:#ef4444;">${escapeHtml(TEMPORARY_ERROR_MESSAGE)}</span>`,
+        content: TEMPORARY_ERROR_MESSAGE,
+        isError: true,
         createdAt: new Date().toISOString(),
       });
     } finally {
@@ -336,7 +322,7 @@ export const useChatView = ({ router, route }) => {
 
     messages.value.push({
       role: 'user',
-      content: escapeHtml(text),
+      content: text,
       createdAt: new Date().toISOString(),
       inputMode,
       voiceTranscriptionId,
@@ -360,7 +346,7 @@ export const useChatView = ({ router, route }) => {
 
     const renderStreamingReply = async () => {
       renderFrame = null;
-      messages.value[idx].content = rawReply ? formatResponse(rawReply) : '';
+      messages.value[idx].content = rawReply;
       await scrollToBottom({ force: false });
     };
 
@@ -400,6 +386,13 @@ export const useChatView = ({ router, route }) => {
               messages.value[idx].stage = event.stage || 'searching';
             }
             await scrollToBottom({ force: false });
+            return;
+          }
+
+          // 2026.12.09(sooyeon.choi) 추가 - reset: 지금까지 받은 토큰을 지운다(LLM 재시도·인용 번호 정리 후 답변 재전송)
+          if (event.type === 'reset') {
+            rawReply = '';
+            scheduleStreamingRender();
             return;
           }
 
@@ -447,7 +440,7 @@ export const useChatView = ({ router, route }) => {
         window.cancelAnimationFrame(renderFrame);
         renderFrame = null;
       }
-      messages.value[idx].content = rawReply ? formatResponse(rawReply) : '';
+      messages.value[idx].content = rawReply;
       messages.value[idx].isStage = false;
       messages.value[idx].isStreaming = false;
       messages.value[idx].citations = citations;
@@ -469,7 +462,8 @@ export const useChatView = ({ router, route }) => {
       }
       messages.value[idx].isStage = false;
       messages.value[idx].isStreaming = false;
-      messages.value[idx].content = `<span style="color:#ef4444;">${escapeHtml(TEMPORARY_ERROR_MESSAGE)}</span>`;
+      messages.value[idx].content = TEMPORARY_ERROR_MESSAGE;
+      messages.value[idx].isError = true;
     } finally {
       isLoading.value = false;
       isStreaming.value = false;
@@ -534,48 +528,13 @@ export const useChatView = ({ router, route }) => {
 
   const logoutUser = async () => {
     await authStore.logoutAny();
-    selectedCollection.value = '';
-    messages.value = [];
-    lastError.value = '';
-    availableModels.value = [];
-    selectedModel.value = null;
-    sourcesPanelOpen.value = false;
-    activeCitations.value = [];
-    selectedCitationId.value = null;
-    await loadChatCollections();
+    await router.replace('/login');
   };
 
   const openSourcesPanel = (citation, citations) => {
     activeCitations.value = citations;
     selectedCitationId.value = citation.citation_id;
     sourcesPanelOpen.value = true;
-  };
-
-  // 2026.07.10(sooyeon.choi) 수정 - 동일 citation_id가 있는 이전 답변 대신 클릭한 메시지의 출처를 우선 선택
-  const openCitationHandler = (citationId, messageIndex = null) => {
-    if (Number.isInteger(messageIndex)) {
-      const msg = messages.value[messageIndex];
-      const found = msg?.citations?.some((c) => c.citation_id === citationId || c.citation_id === String(citationId));
-      if (found) {
-        activeCitations.value = msg.citations;
-        selectedCitationId.value = citationId;
-        sourcesPanelOpen.value = true;
-        return;
-      }
-    }
-
-    // messageIndex 없이 호출되는 기존 마크업은 최신 답변부터 탐색한다.
-    for (const msg of [...messages.value].reverse()) {
-      if (msg.citations?.length > 0) {
-        const found = msg.citations.some((c) => c.citation_id === citationId || c.citation_id === String(citationId));
-        if (found) {
-          activeCitations.value = msg.citations;
-          selectedCitationId.value = citationId;
-          sourcesPanelOpen.value = true;
-          return;
-        }
-      }
-    }
   };
 
   watch(
@@ -595,12 +554,10 @@ export const useChatView = ({ router, route }) => {
     await loadChatCollections();
     checkHealth();
     healthCheckTimer = window.setInterval(checkHealth, 30000);
-    window.__openCitation = openCitationHandler;
   });
 
   onUnmounted(() => {
     if (healthCheckTimer) window.clearInterval(healthCheckTimer);
-    delete window.__openCitation;
   });
 
   return {
@@ -615,7 +572,6 @@ export const useChatView = ({ router, route }) => {
     streamingStage,
     streamingStatusText,
     isOnline,
-    modelName,
     displayModelName,
     chatArea,
     lastError,
@@ -648,6 +604,5 @@ export const useChatView = ({ router, route }) => {
     logoutUser,
     openSourcesPanel,
     sortCitations,
-    renderInlineCitations,
   };
 };

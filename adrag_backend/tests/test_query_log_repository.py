@@ -47,12 +47,11 @@ def reset_database_singletons():
 
 
 def test_log_query_stores_outcome_answer_and_snapshots(tmp_path):
-    db_path = str(tmp_path / "query-log.db")
     repo = QueryLogRepository()
     repo.db.execute_update(
         """
         INSERT INTO tb_users (user_id, user_pwd, user_name, department_name)
-        VALUES (?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s)
         """,
         ("user01", "hash", "사용자", "안전보건팀"),
     )
@@ -68,7 +67,7 @@ def test_log_query_stores_outcome_answer_and_snapshots(tmp_path):
                 """
                 INSERT INTO tb_collections
                     (display_name, qdrant_name, description, created_by)
-                VALUES (?, ?, '', ?)
+                VALUES (%s, %s, '', %s)
                 RETURNING collection_id
                 """,
                 ("테스트 컬렉션", "test_collection", "user01"),
@@ -100,7 +99,7 @@ def test_log_query_stores_outcome_answer_and_snapshots(tmp_path):
                outcome_code, department_snapshot,
                collection_name_snapshot, extracted_keywords
         FROM tb_query_logs
-        WHERE log_id = ?
+        WHERE log_id = %s
         """,
         (log_id,),
     )[0]
@@ -141,13 +140,66 @@ def test_log_query_stores_outcome_answer_and_snapshots(tmp_path):
     assert history["collection_name_snapshot"] == "테스트 컬렉션"
 
 
+# 2026.12.09(sooyeon.choi) 추가 - 가드레일 판별 기록 컬럼(0017) 저장·조회
+def test_log_query_stores_guardrail_fields(tmp_path):
+    from app.repositories.query_log_admin_repository import QueryLogAdminRepository
+
+    repo = QueryLogRepository()
+    repo.db.execute_update(
+        "INSERT INTO tb_users (user_id, user_pwd, user_name) VALUES (%s, %s, %s)",
+        ("guard01", "hash", "가드레일"),
+    )
+    greeting_id = repo.log_query(
+        query_text="hi",
+        user_id="guard01",
+        answer_text="안녕하세요.",
+        answer_generated=True,
+        outcome_code="guardrail_blocked",
+        guardrail_intent="greeting",
+        guardrail_route="rule",
+        guardrail_reason="단순 인사말",
+        guardrail_ms=0.456,
+    )
+    plain_id = repo.log_query(query_text="이전 로그 형식", user_id="guard01", outcome_code="success")
+
+    rows = {
+        r["log_id"]: r
+        for r in repo.db.execute_query(
+            "SELECT log_id, guardrail_intent, guardrail_route, guardrail_reason, guardrail_ms "
+            "FROM tb_query_logs WHERE user_id = %s",
+            ("guard01",),
+        )
+    }
+    assert rows[greeting_id]["guardrail_intent"] == "greeting"
+    assert rows[greeting_id]["guardrail_route"] == "rule"
+    assert rows[greeting_id]["guardrail_reason"] == "단순 인사말"
+    assert float(rows[greeting_id]["guardrail_ms"]) == 0.46
+    assert rows[plain_id]["guardrail_route"] is None
+
+    # 허용하지 않는 판별 경로는 CHECK 제약으로 저장되지 않는다(log_query는 실패 시 None)
+    assert repo.log_query(
+        query_text="잘못된 경로", user_id="guard01", guardrail_route="unknown"
+    ) is None
+
+    admin = QueryLogAdminRepository()
+    where, params = admin.build_where(
+        start="2000-01-01T00:00:00+09:00",
+        end="2100-01-01T00:00:00+09:00",
+        department_id=None,
+        collection_id=None,
+        feedback=None,
+        search="hi",
+    )
+    items = [i for i in admin.fetch_page(where, params, 10) if i["log_id"] == greeting_id]
+    assert items and items[0]["guardrail_intent"] == "greeting"
+
+
 def test_store_citations_deduplicates_same_document(tmp_path):
-    db_path = str(tmp_path / "citations.db")
     repo = QueryLogRepository()
     repo.db.execute_update(
         """
         INSERT INTO tb_users (user_id, user_pwd, user_name)
-        VALUES (?, ?, ?)
+        VALUES (%s, %s, %s)
         """,
         ("user01", "hash", "사용자"),
     )
@@ -178,7 +230,7 @@ def test_store_citations_deduplicates_same_document(tmp_path):
         """
         SELECT document_id, collection_name_snapshot
         FROM tb_query_citations
-        WHERE log_id = ?
+        WHERE log_id = %s
         """,
         (log_id,),
     )
@@ -188,12 +240,11 @@ def test_store_citations_deduplicates_same_document(tmp_path):
 
 
 def test_daily_stats_preserve_kst_calendar_date(tmp_path):
-    db_path = str(tmp_path / "kst-stats.db")
     repo = QueryLogRepository()
     repo.db.execute_update(
         """
         INSERT INTO tb_users (user_id, user_pwd, user_name)
-        VALUES (?, ?, ?)
+        VALUES (%s, %s, %s)
         """,
         ("user01", "hash", "사용자"),
     )
@@ -205,7 +256,7 @@ def test_daily_stats_preserve_kst_calendar_date(tmp_path):
         cost_usd=0.1,
     )
     repo.db.execute_update(
-        "UPDATE tb_query_logs SET created_at=? WHERE log_id=?",
+        "UPDATE tb_query_logs SET created_at=%s WHERE log_id=%s",
         ("2026-06-19T00:30:00+09:00", log_id),
     )
     stats = StatsRepository()
@@ -232,13 +283,12 @@ def test_daily_stats_preserve_kst_calendar_date(tmp_path):
 
 
 def test_user_statistics_are_isolated_and_use_outcome_codes(tmp_path):
-    db_path = str(tmp_path / "user-stats.db")
     repo = QueryLogRepository()
     for user_id in ("user01", "user02"):
         repo.db.execute_update(
             """
             INSERT INTO tb_users (user_id, user_pwd, user_name)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
             """,
             (user_id, "hash", user_id),
         )
@@ -270,11 +320,11 @@ def test_user_statistics_are_isolated_and_use_outcome_codes(tmp_path):
     )
     for log_id in (user01_success, user01_failure, user01_guardrail):
         repo.db.execute_update(
-            "UPDATE tb_query_logs SET created_at=? WHERE log_id=?",
+            "UPDATE tb_query_logs SET created_at=%s WHERE log_id=%s",
             ("2026-06-19T10:00:00+09:00", log_id),
         )
     repo.db.execute_update(
-        "UPDATE tb_query_logs SET feedback=0 WHERE log_id=?",
+        "UPDATE tb_query_logs SET feedback=0 WHERE log_id=%s",
         (user01_success,),
     )
 
@@ -303,7 +353,6 @@ def test_user_statistics_are_isolated_and_use_outcome_codes(tmp_path):
 
 
 def test_admin_flagged_queries_are_paginated_with_user_snapshot(tmp_path):
-    db_path = str(tmp_path / "admin-flagged.db")
     repo = QueryLogRepository()
     for index in range(3):
         user_id = f"user{index}"
@@ -311,7 +360,7 @@ def test_admin_flagged_queries_are_paginated_with_user_snapshot(tmp_path):
             """
             INSERT INTO tb_users
                 (user_id, user_pwd, user_name, department_name)
-            VALUES (?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s)
             """,
             (user_id, "hash", f"사용자{index}", f"부서{index}"),
         )
@@ -321,7 +370,7 @@ def test_admin_flagged_queries_are_paginated_with_user_snapshot(tmp_path):
             outcome_code="no_context",
         )
         repo.db.execute_update(
-            "UPDATE tb_query_logs SET created_at=? WHERE log_id=?",
+            "UPDATE tb_query_logs SET created_at=%s WHERE log_id=%s",
             (f"2026-06-19T10:00:0{index}+09:00", log_id),
         )
 
@@ -345,12 +394,11 @@ def test_admin_flagged_queries_are_paginated_with_user_snapshot(tmp_path):
 
 
 def test_department_statistics_keep_query_time_snapshot(tmp_path):
-    db_path = str(tmp_path / "department-stats.db")
     repo = QueryLogRepository()
     repo.db.execute_update(
         """
         INSERT INTO tb_users (user_id, user_pwd, user_name, department_name)
-        VALUES (?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s)
         """,
         ("user01", "hash", "사용자", "기존부서"),
     )
@@ -362,13 +410,13 @@ def test_department_statistics_keep_query_time_snapshot(tmp_path):
     repo.db.execute_update(
         """
         UPDATE tb_query_logs
-        SET created_at=?, feedback=1
-        WHERE log_id=?
+        SET created_at=%s, feedback=1
+        WHERE log_id=%s
         """,
         ("2026-06-18T10:00:00+09:00", log_id),
     )
     repo.db.execute_update(
-        "UPDATE tb_users SET department_name=? WHERE user_id=?",
+        "UPDATE tb_users SET department_name=%s WHERE user_id=%s",
         ("변경부서", "user01"),
     )
 
@@ -388,12 +436,11 @@ def test_department_statistics_keep_query_time_snapshot(tmp_path):
 
 
 def test_department_weekly_trend_uses_monday_boundaries(tmp_path, monkeypatch):
-    db_path = str(tmp_path / "department-weekly.db")
     repo = QueryLogRepository()
     repo.db.execute_update(
         """
         INSERT INTO tb_users (user_id, user_pwd, user_name, department_name)
-        VALUES (?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s)
         """,
         ("user01", "hash", "사용자", "안전보건팀"),
     )
@@ -408,7 +455,7 @@ def test_department_weekly_trend_uses_monday_boundaries(tmp_path, monkeypatch):
             outcome_code="success",
         )
         repo.db.execute_update(
-            "UPDATE tb_query_logs SET created_at=? WHERE log_id=?",
+            "UPDATE tb_query_logs SET created_at=%s WHERE log_id=%s",
             (created_at, log_id),
         )
 
@@ -432,13 +479,12 @@ def test_department_weekly_trend_uses_monday_boundaries(tmp_path, monkeypatch):
 
 
 def test_top_users_apply_tie_break_order(tmp_path):
-    db_path = str(tmp_path / "top-users.db")
     repo = QueryLogRepository()
     for user_id in ("user01", "user02", "user03"):
         repo.db.execute_update(
             """
             INSERT INTO tb_users (user_id, user_pwd, user_name, department_name)
-            VALUES (?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s)
             """,
             (user_id, "hash", user_id, "공통부서"),
         )
@@ -451,8 +497,8 @@ def test_top_users_apply_tie_break_order(tmp_path):
             repo.db.execute_update(
                 """
                 UPDATE tb_query_logs
-                SET created_at=?, feedback=?
-                WHERE log_id=?
+                SET created_at=%s, feedback=%s
+                WHERE log_id=%s
                 """,
                 (
                     f"2026-06-19T10:00:0{index}+09:00",
@@ -477,7 +523,6 @@ def test_top_users_apply_tie_break_order(tmp_path):
 
 
 def test_document_health_excludes_deleted_and_non_ready_documents(tmp_path):
-    db_path = str(tmp_path / "document-health.db")
     repo = QueryLogRepository()
     repo.db.execute_update(
         """
@@ -528,7 +573,7 @@ def test_document_health_excludes_deleted_and_non_ready_documents(tmp_path):
                 document_id, collection_id, original_filename, source_path,
                 status, deleted_at, created_at, updated_at,
                 content_updated_at, review_due_at
-            ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 document_id,
@@ -552,7 +597,7 @@ def test_document_health_excludes_deleted_and_non_ready_documents(tmp_path):
         """
         INSERT INTO tb_query_citations
             (log_id, document_id, original_filename, collection_id, cited_at)
-        VALUES (?, 'healthy', 'healthy.pdf', 1, ?)
+        VALUES (%s, 'healthy', 'healthy.pdf', 1, %s)
         """,
         (log_id, "2026-06-18T09:00:00+09:00"),
     )
@@ -580,7 +625,6 @@ def test_document_health_excludes_deleted_and_non_ready_documents(tmp_path):
 
 
 def test_document_repository_sets_content_date_and_updates_review_date(tmp_path):
-    db_path = str(tmp_path / "document-review.db")
     repo = DocumentRepository()
     repo.db.execute_update(
         """

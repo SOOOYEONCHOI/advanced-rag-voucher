@@ -44,7 +44,7 @@ class IngestRecordRepository:
 
     def update_document_info(self, document_id: str, *, doc_key: Optional[str], product_model: Optional[str]) -> None:
         self.db.execute_update(
-            "UPDATE tb_documents SET doc_key = ?, product_model = ?, active_activated_at = now() WHERE document_id = ?",
+            "UPDATE tb_documents SET doc_key = %s, product_model = %s, active_activated_at = now() WHERE document_id = %s",
             (doc_key, product_model or None, document_id),
         )
 
@@ -58,10 +58,10 @@ class IngestRecordRepository:
                    original_filename, stored_filename, source_path, file_size, file_format, parser_type,
                    total_pages, chunk_count, revision_label, md_dir, summary_json, warnings_json,
                    job_id, uploaded_by)
-               VALUES (?, ?, 'active', now(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+               VALUES (%s, %s, 'active', now(), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
                        -- 작업·사용자 행이 없으면(직접 호출·테스트) FK 대신 NULL
-                       (SELECT job_id FROM tb_ingest_jobs WHERE job_id = ?),
-                       (SELECT user_id FROM tb_users WHERE user_id = ?))""",
+                       (SELECT job_id FROM tb_ingest_jobs WHERE job_id = %s),
+                       (SELECT user_id FROM tb_users WHERE user_id = %s))""",
             (
                 document_id, version_no, fields.get("processing_engine"), fields.get("file_sha256"),
                 fields.get("original_filename"), fields.get("stored_filename"), fields["source_path"],
@@ -79,7 +79,7 @@ class IngestRecordRepository:
             "UPDATE tb_document_versions SET status = 'retired', retired_at = coalesce(retired_at, now()), "
             "vectors_purged_at = coalesce(vectors_purged_at, now()), "
             "vector_storage_state = 'missing' "  # 2026.11.06(sooyeon.choi) 수정 - 보관 상태도 함께 기록
-            "WHERE document_id = ? AND (status <> 'retired' OR vectors_purged_at IS NULL)",
+            "WHERE document_id = %s AND (status <> 'retired' OR vectors_purged_at IS NULL)",
             (document_id,),
         )
 
@@ -89,25 +89,25 @@ class IngestRecordRepository:
 
     def lock_document(self, document_id: str) -> None:
         """같은 문서의 버전 접수·전환을 직렬화한다(트랜잭션 끝까지 유지, D-01 pg_advisory_xact_lock)."""
-        self.db.execute_query("SELECT pg_advisory_xact_lock(hashtext(?))", (f"doc-version:{document_id}",))
+        self.db.execute_query("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"doc-version:{document_id}",))
 
     def in_progress_version(self, document_id: str) -> Optional[dict[str, Any]]:
         rows = self.db.execute_query(
             "SELECT version_no, status, job_id FROM tb_document_versions "
-            "WHERE document_id = ? AND status IN ('building', 'ready')",
+            "WHERE document_id = %s AND status IN ('building', 'ready')",
             (document_id,),
         )
         return dict(rows[0]) if rows else None
 
     def next_version_no(self, document_id: str) -> int:
         return int(self.db.execute_query(
-            "SELECT coalesce(max(version_no), 0) + 1 FROM tb_document_versions WHERE document_id = ?",
+            "SELECT coalesce(max(version_no), 0) + 1 FROM tb_document_versions WHERE document_id = %s",
             (document_id,),
         )[0][0])
 
     def active_version_sha(self, document_id: str) -> Optional[str]:
         rows = self.db.execute_query(
-            "SELECT file_sha256 FROM tb_document_versions WHERE document_id = ? AND status = 'active'",
+            "SELECT file_sha256 FROM tb_document_versions WHERE document_id = %s AND status = 'active'",
             (document_id,),
         )
         return rows[0][0] if rows else None
@@ -118,9 +118,9 @@ class IngestRecordRepository:
             """INSERT INTO tb_document_versions (
                    document_id, version_no, status, original_filename, file_sha256, file_size, source_path,
                    job_id, uploaded_by)
-               VALUES (?, ?, 'building', ?, ?, ?, '',
-                       (SELECT job_id FROM tb_ingest_jobs WHERE job_id = ?),
-                       (SELECT user_id FROM tb_users WHERE user_id = ?))""",
+               VALUES (%s, %s, 'building', %s, %s, %s, '',
+                       (SELECT job_id FROM tb_ingest_jobs WHERE job_id = %s),
+                       (SELECT user_id FROM tb_users WHERE user_id = %s))""",
             (
                 document_id, version_no, fields.get("original_filename"), fields.get("file_sha256"),
                 fields.get("file_size"), fields.get("job_id"), fields.get("uploaded_by"),
@@ -138,18 +138,18 @@ class IngestRecordRepository:
             purged_sql = ", vectors_purged_at = coalesce(vectors_purged_at, now()), vector_storage_state = 'missing'"
         elif vectors_purged is False:
             purged_sql = ", vectors_purged_at = NULL"
-        placeholders = ", ".join("?" for _ in from_statuses)
+        placeholders = ", ".join("%s" for _ in from_statuses)
         return self.db.execute_update(
-            f"UPDATE tb_document_versions SET status = ?{purged_sql} "
-            f"WHERE document_id = ? AND version_no = ? AND status IN ({placeholders})",
+            f"UPDATE tb_document_versions SET status = %s{purged_sql} "
+            f"WHERE document_id = %s AND version_no = %s AND status IN ({placeholders})",
             (status, document_id, version_no, *from_statuses),
         )
 
     def set_version_source(self, document_id: str, version_no: int, source_path: str, stored_filename: Optional[str]) -> None:
         """실패한 버전도 저장한 원본 경로를 남긴다(이력 표시·문서 삭제 시 파일 정리)."""
         self.db.execute_update(
-            "UPDATE tb_document_versions SET source_path = ?, stored_filename = coalesce(?, stored_filename) "
-            "WHERE document_id = ? AND version_no = ? AND source_path = ''",
+            "UPDATE tb_document_versions SET source_path = %s, stored_filename = coalesce(%s, stored_filename) "
+            "WHERE document_id = %s AND version_no = %s AND source_path = ''",
             (source_path, stored_filename, document_id, version_no),
         )
 
@@ -160,30 +160,30 @@ class IngestRecordRepository:
         """
         self.lock_document(document_id)
         doc = self.db.execute_query(
-            "SELECT version_no FROM tb_documents WHERE document_id = ? AND deleted_at IS NULL FOR UPDATE",
+            "SELECT version_no FROM tb_documents WHERE document_id = %s AND deleted_at IS NULL FOR UPDATE",
             (document_id,),
         )
         if not doc:
             raise RuntimeError("새 버전을 등록할 문서가 없거나 삭제되었습니다.")
         previous_version_no = doc[0][0]  # 2026.11.06(sooyeon.choi) 수정 - 적용 이력(from_version_no)용
         state = self.db.execute_query(
-            "SELECT status FROM tb_document_versions WHERE document_id = ? AND version_no = ? FOR UPDATE",
+            "SELECT status FROM tb_document_versions WHERE document_id = %s AND version_no = %s FOR UPDATE",
             (document_id, version_no),
         )
         if not state or state[0][0] not in ("building", "ready"):
             raise RuntimeError(f"v{version_no}은 전환할 수 있는 상태가 아닙니다.")
         self.db.execute_update(
             "UPDATE tb_document_versions SET status = 'retired', retired_at = now() "
-            "WHERE document_id = ? AND status = 'active'",
+            "WHERE document_id = %s AND status = 'active'",
             (document_id,),
         )
         self.db.execute_update(
             """UPDATE tb_document_versions SET
-                   status = 'active', activated_at = now(), processing_engine = ?, file_sha256 = coalesce(?, file_sha256),
-                   original_filename = ?, stored_filename = ?, source_path = ?, file_size = ?, file_format = ?,
-                   parser_type = ?, total_pages = ?, chunk_count = ?, md_dir = ?, summary_json = ?,
+                   status = 'active', activated_at = now(), processing_engine = %s, file_sha256 = coalesce(%s, file_sha256),
+                   original_filename = %s, stored_filename = %s, source_path = %s, file_size = %s, file_format = %s,
+                   parser_type = %s, total_pages = %s, chunk_count = %s, md_dir = %s, summary_json = %s,
                    vectors_purged_at = NULL
-               WHERE document_id = ? AND version_no = ?""",
+               WHERE document_id = %s AND version_no = %s""",
             (
                 fields.get("processing_engine"), fields.get("file_sha256"), fields.get("original_filename"),
                 fields.get("stored_filename"), fields["source_path"], fields.get("file_size"),
@@ -195,11 +195,11 @@ class IngestRecordRepository:
         # 문서 행: 표시 정보·활성 버전만 갱신. 모델명(product_model)·doc_key·업로더·대화 주제는 유지
         self.db.execute_update(
             """UPDATE tb_documents SET
-                   version_no = ?, original_filename = ?, stored_filename = ?, source_path = ?, file_size = ?,
-                   doc_type = ?, requested_doc_type = ?, doc_type_source = ?, title = ?, file_format = ?,
-                   parser_type = ?, total_pages = ?, chunk_count = ?, status = 'ready', error_message = NULL,
+                   version_no = %s, original_filename = %s, stored_filename = %s, source_path = %s, file_size = %s,
+                   doc_type = %s, requested_doc_type = %s, doc_type_source = %s, title = %s, file_format = %s,
+                   parser_type = %s, total_pages = %s, chunk_count = %s, status = 'ready', error_message = NULL,
                    active_activated_at = now(), content_updated_at = now(), updated_at = now()
-               WHERE document_id = ?""",
+               WHERE document_id = %s""",
             (
                 version_no, fields.get("original_filename"), fields.get("stored_filename"), fields["source_path"],
                 fields.get("file_size"), fields.get("doc_type"), fields.get("requested_doc_type") or "auto",
@@ -209,8 +209,8 @@ class IngestRecordRepository:
         )
         # 2026.11.06(sooyeon.choi) 수정 - 이 버전 작업의 점유 표식 해제(자기 소유만)
         self.db.execute_update(
-            "UPDATE tb_documents SET pending_job_id = NULL WHERE document_id = ? AND pending_job_id = "
-            "(SELECT job_id FROM tb_document_versions WHERE document_id = ? AND version_no = ?)",
+            "UPDATE tb_documents SET pending_job_id = NULL WHERE document_id = %s AND pending_job_id = "
+            "(SELECT job_id FROM tb_document_versions WHERE document_id = %s AND version_no = %s)",
             (document_id, document_id, version_no),
         )
         return previous_version_no
@@ -220,7 +220,7 @@ class IngestRecordRepository:
         return self.db.execute_update(
             """UPDATE tb_document_versions v SET vectors_purged_at = now(), vector_storage_state = 'missing'
                FROM tb_documents d
-               WHERE d.document_id = v.document_id AND v.document_id = ? AND v.version_no <> d.version_no
+               WHERE d.document_id = v.document_id AND v.document_id = %s AND v.version_no <> d.version_no
                  AND v.status IN ('retired', 'failed') AND v.vectors_purged_at IS NULL""",
             (document_id,),
         )
@@ -231,7 +231,7 @@ class IngestRecordRepository:
             """UPDATE tb_document_versions v SET vectors_purged_at = coalesce(v.vectors_purged_at, now()),
                    vector_storage_state = 'missing'
                FROM tb_documents d
-               WHERE d.document_id = v.document_id AND v.document_id = ? AND v.version_no = ?
+               WHERE d.document_id = v.document_id AND v.document_id = %s AND v.version_no = %s
                  AND v.version_no <> d.version_no""",
             (document_id, version_no),
         )
@@ -262,7 +262,7 @@ class IngestRecordRepository:
                FROM tb_document_versions v
                LEFT JOIN tb_ingest_jobs j ON j.job_id = v.job_id
                LEFT JOIN tb_users u ON u.user_id = v.uploaded_by
-               WHERE v.document_id = ?
+               WHERE v.document_id = %s
                ORDER BY v.version_no DESC""",
             (document_id,),
         )
@@ -271,21 +271,21 @@ class IngestRecordRepository:
     # ── 이전 버전 복원·적용 이력·점유 표식 (2026.11.06(sooyeon.choi) 수정 - UI-12 R1-5, 설계 v1.1 5·6절) ──
 
     def pending_job_id(self, document_id: str) -> Optional[str]:
-        rows = self.db.execute_query("SELECT pending_job_id FROM tb_documents WHERE document_id = ?", (document_id,))
+        rows = self.db.execute_query("SELECT pending_job_id FROM tb_documents WHERE document_id = %s", (document_id,))
         return rows[0][0] if rows else None
 
     def acquire_pending(self, document_id: str, job_id: str) -> bool:
         """문서 변경 작업 점유(최신본 변경·복원 공통). 비어 있거나 이미 자기 것일 때만 성공. 호출자가 lock_document 아래에서 호출."""
         return bool(self.db.execute_update(
-            "UPDATE tb_documents SET pending_job_id = ? WHERE document_id = ? AND deleted_at IS NULL "
-            "AND (pending_job_id IS NULL OR pending_job_id = ?)",
+            "UPDATE tb_documents SET pending_job_id = %s WHERE document_id = %s AND deleted_at IS NULL "
+            "AND (pending_job_id IS NULL OR pending_job_id = %s)",
             (job_id, document_id, job_id),
         ))
 
     def release_pending(self, document_id: str, job_id: str) -> int:
         """자기 소유 점유만 해제한다."""
         return self.db.execute_update(
-            "UPDATE tb_documents SET pending_job_id = NULL WHERE document_id = ? AND pending_job_id = ?",
+            "UPDATE tb_documents SET pending_job_id = NULL WHERE document_id = %s AND pending_job_id = %s",
             (document_id, job_id),
         )
 
@@ -308,16 +308,16 @@ class IngestRecordRepository:
             revision = 1
         else:
             revision = int(self.db.execute_query(
-                "UPDATE tb_documents SET activation_revision = activation_revision + 1 WHERE document_id = ? "
+                "UPDATE tb_documents SET activation_revision = activation_revision + 1 WHERE document_id = %s "
                 "RETURNING activation_revision",
                 (document_id,),
             )[0][0])
         row = self.db.execute_query(
             """INSERT INTO tb_document_version_activations
                    (document_id, from_version_no, to_version_no, activation_revision, operation_type, actor_id, job_id)
-               VALUES (?, ?, ?, ?, ?,
-                       (SELECT user_id FROM tb_users WHERE user_id = ?),
-                       (SELECT job_id FROM tb_ingest_jobs WHERE job_id = ?))
+               VALUES (%s, %s, %s, %s, %s,
+                       (SELECT user_id FROM tb_users WHERE user_id = %s),
+                       (SELECT job_id FROM tb_ingest_jobs WHERE job_id = %s))
                RETURNING activation_id, activated_at""",
             (document_id, from_version_no, to_version_no, revision, operation_type, actor_id, job_id),
         )[0]
@@ -329,27 +329,27 @@ class IngestRecordRepository:
     ) -> None:
         """적재 성공 버전의 프로필·벡터 명세·문서 snapshot 기록(봉인). 이후 복원 판정·검증의 기준."""
         self.db.execute_update(
-            """UPDATE tb_document_versions SET embedding_profile_id = ?, vector_manifest_json = ?,
-                   document_snapshot_json = ?, vector_storage_state = 'available', restore_verified_at = now()
-               WHERE document_id = ? AND version_no = ?""",
+            """UPDATE tb_document_versions SET embedding_profile_id = %s, vector_manifest_json = %s,
+                   document_snapshot_json = %s, vector_storage_state = 'available', restore_verified_at = now()
+               WHERE document_id = %s AND version_no = %s""",
             (embedding_profile_id, _dump(manifest), _dump(snapshot), document_id, version_no),
         )
 
     def get_version(self, document_id: str, version_no: int) -> Optional[dict[str, Any]]:
         rows = self.db.execute_query(
-            "SELECT * FROM tb_document_versions WHERE document_id = ? AND version_no = ?", (document_id, version_no)
+            "SELECT * FROM tb_document_versions WHERE document_id = %s AND version_no = %s", (document_id, version_no)
         )
         return dict(rows[0]) if rows else None
 
     def version_point_ids(self, document_id: str, version_no: int) -> list[str]:
         return [str(r[0]) for r in self.db.execute_query(
-            "SELECT point_id FROM tb_chunks WHERE document_id = ? AND version_no = ? ORDER BY point_id",
+            "SELECT point_id FROM tb_chunks WHERE document_id = %s AND version_no = %s ORDER BY point_id",
             (document_id, version_no),
         )]
 
     def version_resources(self, document_id: str, version_no: int) -> list[str]:
         return [r[0] for r in self.db.execute_query(
-            "SELECT resource_id FROM tb_spreadsheet_resources WHERE document_id = ? AND version_no = ? "
+            "SELECT resource_id FROM tb_spreadsheet_resources WHERE document_id = %s AND version_no = %s "
             "AND status <> 'deleted'",
             (document_id, version_no),
         )]
@@ -366,7 +366,7 @@ class IngestRecordRepository:
         self.lock_document(document_id)
         doc = self.db.execute_query(
             "SELECT version_no, activation_revision, pending_job_id, deleted_at FROM tb_documents "
-            "WHERE document_id = ? FOR UPDATE",
+            "WHERE document_id = %s FOR UPDATE",
             (document_id,),
         )
         if not doc or doc[0]["deleted_at"] is not None:
@@ -377,7 +377,7 @@ class IngestRecordRepository:
         if int(doc["version_no"] or 1) != expected_version_no or int(doc["activation_revision"]) != expected_revision:
             raise RestoreStateError("STATE_CHANGED", "현재 적용 버전이 변경되었습니다.")
         target = self.db.execute_query(
-            "SELECT * FROM tb_document_versions WHERE document_id = ? AND version_no = ? FOR UPDATE",
+            "SELECT * FROM tb_document_versions WHERE document_id = %s AND version_no = %s FOR UPDATE",
             (document_id, version_no),
         )
         if not target:
@@ -393,22 +393,22 @@ class IngestRecordRepository:
         from_version_no = int(doc["version_no"] or 1)
         self.db.execute_update(
             "UPDATE tb_document_versions SET status = 'retired', retired_at = now() "
-            "WHERE document_id = ? AND status = 'active'",
+            "WHERE document_id = %s AND status = 'active'",
             (document_id,),
         )
         self.db.execute_update(
             "UPDATE tb_document_versions SET status = 'active', activated_at = now(), retired_at = NULL "
-            "WHERE document_id = ? AND version_no = ?",
+            "WHERE document_id = %s AND version_no = %s",
             (document_id, version_no),
         )
         self.db.execute_update(
             """UPDATE tb_documents SET
-                   version_no = ?, original_filename = ?, stored_filename = ?, source_path = ?, file_size = ?,
-                   file_format = ?, parser_type = ?, total_pages = ?, chunk_count = ?,
-                   doc_type = ?, requested_doc_type = ?, doc_type_source = ?, title = ?,
+                   version_no = %s, original_filename = %s, stored_filename = %s, source_path = %s, file_size = %s,
+                   file_format = %s, parser_type = %s, total_pages = %s, chunk_count = %s,
+                   doc_type = %s, requested_doc_type = %s, doc_type_source = %s, title = %s,
                    status = 'ready', error_message = NULL, pending_job_id = NULL,
                    active_activated_at = now(), content_updated_at = now(), updated_at = now()
-               WHERE document_id = ?""",
+               WHERE document_id = %s""",
             (
                 version_no, target["original_filename"], target["stored_filename"], target["source_path"],
                 target["file_size"], target["file_format"], target["parser_type"], target["total_pages"],
@@ -436,7 +436,7 @@ class IngestRecordRepository:
         params: list[Any] = [document_id]
         cursor_sql = ""
         if before_activation_id is not None:
-            cursor_sql = " AND a.activation_id < ?"
+            cursor_sql = " AND a.activation_id < %s"
             params.append(before_activation_id)
         params.append(limit)
         rows = self.db.execute_query(
@@ -444,8 +444,8 @@ class IngestRecordRepository:
                        a.actor_id, nullif(u.user_name, '') AS actor_name, a.activated_at
                 FROM tb_document_version_activations a
                 LEFT JOIN tb_users u ON u.user_id = a.actor_id
-                WHERE a.document_id = ?{cursor_sql}
-                ORDER BY a.activation_id DESC LIMIT ?""",
+                WHERE a.document_id = %s{cursor_sql}
+                ORDER BY a.activation_id DESC LIMIT %s""",
             tuple(params),
         )
         return [dict(r) for r in rows]
@@ -460,14 +460,14 @@ class IngestRecordRepository:
         if not params:
             return 0
         return self.db.execute_many(
-            f"INSERT INTO tb_chunks ({', '.join(_CHUNK_COLUMNS)}) VALUES ({', '.join('?' for _ in _CHUNK_COLUMNS)})",
+            f"INSERT INTO tb_chunks ({', '.join(_CHUNK_COLUMNS)}) VALUES ({', '.join('%s' for _ in _CHUNK_COLUMNS)})",
             params,
         )
 
     def delete_document_chunks(self, document_id: str) -> int:
         """문서 삭제 시 청크·연결·흐름도 행을 지운다(Qdrant 포인트는 호출자가 지움)."""
-        deleted = self.db.execute_update("DELETE FROM tb_chunks WHERE document_id = ?", (document_id,))
-        self.db.execute_update("DELETE FROM tb_flow_graphs WHERE document_id = ?", (document_id,))
+        deleted = self.db.execute_update("DELETE FROM tb_chunks WHERE document_id = %s", (document_id,))
+        self.db.execute_update("DELETE FROM tb_flow_graphs WHERE document_id = %s", (document_id,))
         return deleted
 
     # ── 청크↔사진 ───────────────────────────────────────────────────
@@ -479,7 +479,7 @@ class IngestRecordRepository:
             return 0
         return self.db.execute_many(
             """INSERT INTO tb_chunk_resources (chunk_id, resource_id, sort_order)
-               SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM tb_spreadsheet_resources r WHERE r.resource_id = ?)
+               SELECT %s, %s, %s WHERE EXISTS (SELECT 1 FROM tb_spreadsheet_resources r WHERE r.resource_id = %s)
                ON CONFLICT DO NOTHING""",
             [(chunk_id, resource_id, order, resource_id) for chunk_id, resource_id, order in params],
         )
@@ -495,7 +495,7 @@ class IngestRecordRepository:
             return 0
         return self.db.execute_many(
             f"INSERT INTO tb_spreadsheet_resources ({', '.join(_RESOURCE_COLUMNS)}) "
-            f"VALUES ({', '.join('?' for _ in _RESOURCE_COLUMNS)})",
+            f"VALUES ({', '.join('%s' for _ in _RESOURCE_COLUMNS)})",
             params,
         )
 
@@ -515,7 +515,7 @@ class IngestRecordRepository:
         return self.db.execute_many(
             """INSERT INTO tb_flow_graphs (document_id, version_no, sheet_name, nodes_json, edges_json,
                                            unresolved_json, source_hash, vlm_status, review_status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             params,
         )
 
@@ -524,12 +524,12 @@ class IngestRecordRepository:
     def count_by_document(self, document_id: str) -> dict[str, int]:
         row = self.db.execute_query(
             """SELECT
-                 (SELECT count(*) FROM tb_document_versions WHERE document_id = ?) AS versions,
-                 (SELECT count(*) FROM tb_chunks WHERE document_id = ?) AS chunks,
+                 (SELECT count(*) FROM tb_document_versions WHERE document_id = %s) AS versions,
+                 (SELECT count(*) FROM tb_chunks WHERE document_id = %s) AS chunks,
                  (SELECT count(*) FROM tb_chunk_resources cr JOIN tb_chunks c ON c.chunk_id = cr.chunk_id
-                   WHERE c.document_id = ?) AS chunk_resources,
-                 (SELECT count(*) FROM tb_flow_graphs WHERE document_id = ?) AS flow_graphs,
-                 (SELECT count(*) FROM tb_spreadsheet_resources WHERE document_id = ? AND status <> 'deleted')
+                   WHERE c.document_id = %s) AS chunk_resources,
+                 (SELECT count(*) FROM tb_flow_graphs WHERE document_id = %s) AS flow_graphs,
+                 (SELECT count(*) FROM tb_spreadsheet_resources WHERE document_id = %s AND status <> 'deleted')
                    AS resources""",
             (document_id,) * 5,
         )[0]

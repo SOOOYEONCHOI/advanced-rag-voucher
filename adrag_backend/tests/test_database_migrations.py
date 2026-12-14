@@ -11,10 +11,10 @@ from alembic import command
 from sqlalchemy.exc import IntegrityError
 
 from app.repositories import database
-from app.repositories.database import Row, get_database_manager, to_driver_sql
+from app.repositories.database import Row, get_database_manager
 
 # 2026.10.16 수정 - Phase 1.5 재구현(설계 docs/design/phase-1_5_PostgreSQL_전환_설계.md 3.5):
-#   현재 소스 기준 0001_baseline = SQLite schema.sql 24테이블
+#   현재 소스 기준 0001_baseline = 24테이블
 # 2026.10.16 수정 - 0002_schema_hardening(테이블 추가 없음), 0003(Phase 2): 버전·청크·청크↔사진·흐름도·staging +5
 # 2026.10.19 수정 - 0004(UI-12 모델명)·0005(최신본 변경): 테이블 추가 없음
 # 2026.11.06(sooyeon.choi) 수정 - 0006(이전 버전 복원): tb_embedding_profiles·tb_document_version_activations +2
@@ -29,7 +29,7 @@ def _tables(db):
     return {
         r["table_name"]
         for r in db.execute_query(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'tb!_%' ESCAPE '!'"
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'tb!_%%' ESCAPE '!'"
         )
     }
 
@@ -58,15 +58,15 @@ def test_duplicate_indexes_removed():
 
 def _insert_user(db, user_id="u1"):
     db.execute_update(
-        "INSERT INTO tb_users (user_id, user_pwd, role, is_active) VALUES (?, 'x', 'user', TRUE)", (user_id,)
+        "INSERT INTO tb_users (user_id, user_pwd, role, is_active) VALUES (%s, 'x', 'user', TRUE)", (user_id,)
     )
 
 
 @pytest.mark.parametrize(
     "sql,params",
     [
-        ("INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES ('D1', 'd', ?)", ('{"a": 1}',)),
-        ("INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES ('D1', 'd', ?)", ("not json",)),
+        ("INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES ('D1', 'd', %s)", ('{"a": 1}',)),
+        ("INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES ('D1', 'd', %s)", ("not json",)),
         ("INSERT INTO tb_ingest_jobs (job_id, status, request_json) VALUES ('j', 'unknown', '{}')", ()),
         ("INSERT INTO tb_ingest_jobs (job_id, status, request_json) VALUES ('j', 'queued', '[]')", ()),
         ("INSERT INTO tb_documents (document_id, collection_id, source_path, file_size) VALUES ('d', 1, 'p', -1)", ()),
@@ -81,15 +81,15 @@ def test_eval_item_results_unique_per_run_and_question():
     db = get_database_manager()
     with db.get_connection() as conn:
         cid = conn.execute("INSERT INTO tb_collections (display_name, qdrant_name) VALUES ('c', 'c') RETURNING collection_id").fetchone()[0]
-        did = conn.execute("INSERT INTO tb_eval_datasets (name, collection_id) VALUES ('d', ?) RETURNING dataset_id", (cid,)).fetchone()[0]
+        did = conn.execute("INSERT INTO tb_eval_datasets (name, collection_id) VALUES ('d', %s) RETURNING dataset_id", (cid,)).fetchone()[0]
         gid = conn.execute(
-            "INSERT INTO tb_eval_goldsets (dataset_id, version, item_count, items_snapshot_json) VALUES (?, 1, 0, '[]') RETURNING goldset_id",
+            "INSERT INTO tb_eval_goldsets (dataset_id, version, item_count, items_snapshot_json) VALUES (%s, 1, 0, '[]') RETURNING goldset_id",
             (did,),
         ).fetchone()[0]
-        rid = conn.execute("INSERT INTO tb_eval_runs (goldset_id) VALUES (?) RETURNING run_id", (gid,)).fetchone()[0]
-        conn.execute("INSERT INTO tb_eval_item_results (run_id, qa_id) VALUES (?, 1)", (rid,))
+        rid = conn.execute("INSERT INTO tb_eval_runs (goldset_id) VALUES (%s) RETURNING run_id", (gid,)).fetchone()[0]
+        conn.execute("INSERT INTO tb_eval_item_results (run_id, qa_id) VALUES (%s, 1)", (rid,))
     with pytest.raises(IntegrityError):
-        db.execute_update("INSERT INTO tb_eval_item_results (run_id, qa_id) VALUES (?, 1)", (rid,))
+        db.execute_update("INSERT INTO tb_eval_item_results (run_id, qa_id) VALUES (%s, 1)", (rid,))
 
 
 def test_ingest_job_creator_fk_sets_null_on_user_delete():
@@ -106,10 +106,10 @@ def test_rows_keep_legacy_value_formats():
     db = get_database_manager()
     db.execute_update(
         "INSERT INTO tb_departments (department_id, department_name, allowed_topics, is_active, created_at) "
-        "VALUES ('D1', '품질팀', ?, TRUE, ?)",
+        "VALUES ('D1', '품질팀', %s, TRUE, %s)",
         (json.dumps(["안전"], ensure_ascii=False), "2026-09-29T01:02:03+00:00"),
     )
-    row = db.execute_query("SELECT * FROM tb_departments WHERE department_id = ?", ("D1",))[0]
+    row = db.execute_query("SELECT * FROM tb_departments WHERE department_id = %s", ("D1",))[0]
     assert row["created_at"] == "2026-09-29T10:02:03+09:00"          # timestamptz → KST ISO 문자열
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+09:00", row["updated_at"])
     assert json.loads(row["allowed_topics"]) == ["안전"]              # jsonb → JSON 문자열
@@ -118,12 +118,12 @@ def test_rows_keep_legacy_value_formats():
     assert "department_id" in row.keys()
 
 
-def test_placeholder_translation_keeps_literals():
-    assert to_driver_sql("SELECT '%?' , ? WHERE a LIKE ?") == "SELECT '%%?' , %s WHERE a LIKE %s"
+def test_percent_literal_and_placeholder():
+    # SQL 리터럴 %는 %%로 쓰고, 파라미터가 없어도 같은 규칙이 적용된다
     db = get_database_manager()
-    db.execute_update("INSERT INTO tb_departments (department_id, department_name) VALUES ('D1', '100% 품질')")
-    assert db.execute_query("SELECT COUNT(*) FROM tb_departments WHERE department_name LIKE '100%'")[0][0] == 1
-    assert db.execute_query("SELECT COUNT(*) FROM tb_departments WHERE department_name ILIKE ?", ("%품질",))[0][0] == 1
+    db.execute_update("INSERT INTO tb_departments (department_id, department_name) VALUES ('D1', '100%% 품질')")
+    assert db.execute_query("SELECT COUNT(*) FROM tb_departments WHERE department_name LIKE '100%%'")[0][0] == 1
+    assert db.execute_query("SELECT COUNT(*) FROM tb_departments WHERE department_name ILIKE %s", ("%품질",))[0][0] == 1
 
 
 def test_nested_calls_share_transaction_and_roll_back_together():
@@ -211,7 +211,7 @@ def test_updated_at_trigger_overrides_stale_application_value():
     db = get_database_manager()
     db.execute_update("INSERT INTO tb_departments (department_id, department_name) VALUES ('D1', '품질팀')")
     db.execute_update(
-        "UPDATE tb_departments SET department_name = '품질1팀', updated_at = ? WHERE department_id = 'D1'",
+        "UPDATE tb_departments SET department_name = '품질1팀', updated_at = %s WHERE department_id = 'D1'",
         ("2000-01-01T00:00:00+09:00",),
     )
     row = db.execute_query("SELECT updated_at, created_at FROM tb_departments WHERE department_id = 'D1'")[0]
@@ -233,7 +233,7 @@ def test_hardening_downgrade_restores_baseline_and_upgrades_again(postgres_schem
     command.downgrade(postgres_schema, "0001_baseline")
     names = {r[0] for r in db.execute_query("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")}
     assert {"idx_logs_user", "idx_ingest_jobs_status"} <= names and "idx_logs_user_created" not in names
-    assert db.execute_query("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'trg_tb_%_touch_updated_at'")[0][0] == 0
+    assert db.execute_query("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'trg_tb_%%_touch_updated_at'")[0][0] == 0
     command.upgrade(postgres_schema, "head")
     assert database.ensure_schema_ready() == HEAD
 
@@ -251,7 +251,7 @@ def _seed_0002_rows(db):
             conn.execute(
                 "INSERT INTO tb_spreadsheet_resources (resource_id, document_id, parse_job_id, resource_type,"
                 " resource_path, content_hash, mime_type, file_size, status)"
-                " VALUES (?, 'd1', 'p1', 'image', 'x', 'h', 'image/png', 1, ?)", (rid, status))
+                " VALUES (%s, 'd1', 'p1', 'image', 'x', 'h', 'image/png', 1, %s)", (rid, status))
 
 
 def test_0003_migrates_documents_and_moves_staging_both_ways(postgres_schema):

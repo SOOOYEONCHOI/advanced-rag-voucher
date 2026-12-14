@@ -32,11 +32,11 @@ def client(tmp_path, monkeypatch):
     # 임시 DB 초기화 + 부모 컬렉션
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)",
         ("평가용 컬렉션", "eval_api_coll"),
     )
     cid = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?",
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s",
         ("eval_api_coll",),
     )[0]["collection_id"]
 
@@ -353,7 +353,7 @@ def gen_models(monkeypatch):
 def _stored_gen_config(dataset_id):
     import json as _json
     row = database.get_database_manager().execute_query(
-        "SELECT gen_config_json FROM tb_eval_datasets WHERE dataset_id = ?", (dataset_id,)
+        "SELECT gen_config_json FROM tb_eval_datasets WHERE dataset_id = %s", (dataset_id,)
     )[0]
     return _json.loads(row["gen_config_json"])
 

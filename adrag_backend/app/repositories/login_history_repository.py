@@ -45,7 +45,7 @@ class LoginHistoryRepository:
                     user_agent,
                     auth_session_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     attempted_user_id,

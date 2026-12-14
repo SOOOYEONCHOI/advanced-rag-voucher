@@ -31,7 +31,7 @@ def get_member(user_id: str) -> Optional[dict]:
                d.department_name AS dept_name, d.allowed_topics
         FROM   tb_users u
         LEFT JOIN tb_departments d ON d.department_id = u.department_id
-        WHERE  u.user_id = ? AND {MEMBER_ROLE_SQL}
+        WHERE  u.user_id = %s AND {MEMBER_ROLE_SQL}
         """,
         (user_id,),
     )
@@ -46,7 +46,7 @@ def get_member(user_id: str) -> Optional[dict]:
 def get_department_manager(department_id: str) -> Optional[dict]:
     """부서 운영관리자(부서당 1명). 없으면 None."""
     rows = get_database_manager().execute_query(
-        "SELECT user_id, user_name, is_active FROM tb_users WHERE department_id = ? AND role = 'manager'",
+        "SELECT user_id, user_name, is_active FROM tb_users WHERE department_id = %s AND role = 'manager'",
         (department_id,),
     )
     return dict(rows[0]) if rows else None
@@ -65,13 +65,13 @@ def list_members(
     conditions = [MEMBER_ROLE_SQL]
     params: list = []
     if search:
-        conditions.append("(u.user_id ILIKE ? OR u.user_name ILIKE ?)")
+        conditions.append("(u.user_id ILIKE %s OR u.user_name ILIKE %s)")
         params += [f"%{search}%", f"%{search}%"]
     if department_id:
-        conditions.append("u.department_id = ?")
+        conditions.append("u.department_id = %s")
         params.append(department_id)
     if role in ("manager", "user"):
-        conditions.append("u.role = ?")
+        conditions.append("u.role = %s")
         params.append(role)
     if status == "active":
         conditions.append("u.is_active = TRUE")
@@ -93,7 +93,7 @@ def list_members(
         LEFT JOIN tb_departments d ON d.department_id = u.department_id
         {where}
         ORDER BY (u.role = 'manager') DESC, u.is_active DESC, u.created_at DESC
-        LIMIT ? OFFSET ?
+        LIMIT %s OFFSET %s
         """,
         tuple(params) + (size, (page - 1) * size),
     )
@@ -124,7 +124,7 @@ def save_member_permissions(member: dict, blocked_topics: List[str]) -> dict:
     if invalid:
         raise ValueError(invalid)
     get_database_manager().execute_update(
-        "UPDATE tb_users SET blocked_topics = ?, updated_at = ? WHERE user_id = ?",
+        "UPDATE tb_users SET blocked_topics = %s, updated_at = %s WHERE user_id = %s",
         (json.dumps(blocked_topics, ensure_ascii=False), now_kst_iso(), member["user_id"]),
     )
     blocked_set = set(blocked_topics)

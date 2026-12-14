@@ -328,9 +328,9 @@ def test_testset_download_api(monkeypatch):
     dataset_id = None
     try:
         db = database.get_database_manager()
-        db.execute_update("INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)", ("법령", "testset_api"))
+        db.execute_update("INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)", ("법령", "testset_api"))
         collection_id = db.execute_query(
-            "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("testset_api",))[0]["collection_id"]
+            "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("testset_api",))[0]["collection_id"]
         repo = EvalRepository()
         dataset_id = repo.create_dataset("법령 시험", collection_id, {"generation_mode": "law_article", "query_id_prefix": "산안"})
         qa_id = repo.insert_qa_item(  # 0013: question_type 'law' 허용
@@ -452,9 +452,9 @@ def test_regenerate_api_guards(monkeypatch):
     dataset_id = None
     try:
         db = database.get_database_manager()
-        db.execute_update("INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)", ("법령", "regen_api"))
+        db.execute_update("INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)", ("법령", "regen_api"))
         collection_id = db.execute_query(
-            "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("regen_api",))[0]["collection_id"]
+            "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("regen_api",))[0]["collection_id"]
         repo = EvalRepository()
         dataset_id = repo.create_dataset("법령", collection_id, {"generation_mode": "law_article", "llm_backend": "vllm"})
         repo.update_dataset_status(dataset_id, "review")

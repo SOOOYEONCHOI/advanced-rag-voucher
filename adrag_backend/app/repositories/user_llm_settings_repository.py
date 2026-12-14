@@ -47,7 +47,7 @@ class UserLlmSettingsRepository:
     def get(self, user_id: str, collection_id: int) -> Optional[UserLlmSetting]:
         """사용자+컬렉션 기준으로 저장된 LLM 설정을 조회한다."""
         rows = self.db.execute_query(
-            "SELECT * FROM tb_user_llm_settings WHERE user_id=? AND collection_id=?",
+            "SELECT * FROM tb_user_llm_settings WHERE user_id=%s AND collection_id=%s",
             (user_id, collection_id),
         )
         return self._row_to_setting(rows[0]) if rows else None
@@ -66,8 +66,8 @@ class UserLlmSettingsRepository:
             self.db.execute_update(
                 """
                 UPDATE tb_user_llm_settings
-                SET model_id=?, api_key_enc=?, updated_at=?
-                WHERE user_id=? AND collection_id=?
+                SET model_id=%s, api_key_enc=%s, updated_at=%s
+                WHERE user_id=%s AND collection_id=%s
                 """,
                 (model_id, api_key_enc, now, user_id, collection_id),
             )
@@ -76,7 +76,7 @@ class UserLlmSettingsRepository:
                 """
                 INSERT INTO tb_user_llm_settings
                     (user_id, collection_id, model_id, api_key_enc, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 """,
                 (user_id, collection_id, model_id, api_key_enc, now, now),
             )
@@ -84,7 +84,7 @@ class UserLlmSettingsRepository:
 
     def delete(self, user_id: str, collection_id: int) -> bool:
         affected = self.db.execute_update(
-            "DELETE FROM tb_user_llm_settings WHERE user_id=? AND collection_id=?",
+            "DELETE FROM tb_user_llm_settings WHERE user_id=%s AND collection_id=%s",
             (user_id, collection_id),
         )
         return affected > 0

@@ -10,9 +10,10 @@ from time import perf_counter
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 
+from app.core.config import get_settings
 from app.evaluation.excel_exporter import (
     build_approved_dataset_workbook,
     build_excel_filename,
@@ -21,6 +22,7 @@ from app.evaluation.excel_exporter import (
     build_testset_filename,
     build_testset_workbook,
 )
+from app.repositories.collection_repository import CollectionRepository
 from app.repositories.evaluation_repository import EvalRepository
 from app.evaluation.metric_catalog import present_run_metrics
 from app.evaluation.schemas import (
@@ -159,6 +161,165 @@ async def create_dataset(
     return {"dataset_id": dataset, "status": "generating"}
 
 
+# ── 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드 → 평가 데이터셋 ──────────────────
+#   사람이 만든 질의셋(엑셀·CSV)의 '근거 문서명·시트명'을 근거 청크 ID로 바꿔 평가 데이터셋을 만든다.
+#   LLM 자동 생성 경로(POST /eval/datasets)는 그대로 둔다.
+
+def require_dataset_import_enabled() -> None:
+    if not get_settings().eval_dataset_import_enabled:
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+def _import_dataset_name(name: Optional[str], filename: Optional[str]) -> str:
+    candidate = (name or "").strip()
+    if not candidate:
+        candidate = (filename or "질의셋").rsplit("/", 1)[-1]
+        for ext in (".xlsx", ".csv"):
+            if candidate.lower().endswith(ext):
+                candidate = candidate[: -len(ext)]
+                break
+    return (candidate.strip() or "질의셋")[:100]
+
+
+@router.post(
+    "/datasets/import",
+    status_code=201,
+    dependencies=[Depends(require_dataset_import_enabled)],
+)
+async def import_dataset_from_queryset(
+    file: UploadFile = File(...),
+    collection_id: int = Form(...),
+    name: Optional[str] = Form(default=None),
+    match_threshold: Optional[float] = Form(default=None),
+    # 2026.12.04(sooyeon.choi) 추가 - 자동 채움: 질의문으로 검색해 근거를 찾고 정답 초안을 LLM이 쓴다
+    auto_fill: bool = Form(default=False),
+    admin: dict = Depends(get_current_admin),
+):
+    """질의셋 파일을 올려 평가 데이터셋을 만든다.
+
+    - 기본: 파일에 적힌 근거 표기(문서명·시트명·내용)를 근거 청크로 바꾼다(동기 처리, 상태는 바로 review)
+    - auto_fill=true: 질의문으로 검색해 근거를 찾고 정답 답변 초안을 LLM이 쓴다
+      (검색·LLM이 오래 걸려 백그라운드 처리, 상태는 generating → review. 화면은 기존 진행률 폴링을 쓴다)
+
+    한 행이라도 오류가 있으면 아무것도 만들지 않고 400 + 행별 오류를 돌려준다.
+    """
+    settings = get_settings()
+    collection = CollectionRepository().get_by_id(collection_id)
+    if not collection:
+        raise HTTPException(status_code=404, detail="대화 주제를 찾을 수 없습니다")
+
+    limit = settings.eval_import_upload_max_mb * 1024 * 1024
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(
+            status_code=413,
+            detail=f"파일은 {settings.eval_import_upload_max_mb}MB 이하만 올릴 수 있습니다",
+        )
+
+    # 평가 패키지 부분 배포에서도 서버가 뜨도록 지연 import(이 파일의 다른 평가 모듈과 같은 방식)
+    from app.evaluation.dataset.importer import ImportTooLargeError, file_digest, import_queryset
+    from app.evaluation.dataset.queryset_reader import QueryFileError, read_queryset_file
+    from app.repositories.eval_batch_repository import EvalBatchRepository
+
+    try:
+        parsed = read_queryset_file(
+            file.filename or "",
+            content,
+            max_rows=settings.eval_import_max_rows,
+            max_chars=settings.eval_import_query_max_chars,
+        )
+    except QueryFileError as exc:
+        raise HTTPException(status_code=400, detail={"message": str(exc), "errors": []})
+    if parsed.errors:
+        raise HTTPException(
+            status_code=400,
+            detail={"message": "질의셋 파일에 오류가 있어 데이터셋을 만들지 않았습니다", "errors": parsed.errors},
+        )
+
+    # 청크ID를 직접 지정한 행은 그 대화 주제에 실제로 있는 포인트인지 확인한다
+    direct_ids = sorted({chunk_id for row in parsed.rows for chunk_id in row.chunk_ids})
+    if direct_ids:
+        known_ids = EvalBatchRepository().existing_chunk_ids(collection.qdrant_name, direct_ids)
+        unknown = [chunk_id for chunk_id in direct_ids if chunk_id not in known_ids]
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "message": "질의셋 파일에 오류가 있어 데이터셋을 만들지 않았습니다",
+                    "errors": [{
+                        "row": None,
+                        "column": "청크ID",
+                        "reason": f"대화 주제에 없는 청크ID {len(unknown)}건: {', '.join(unknown[:3])}",
+                    }],
+                },
+            )
+
+    # 2026.12.04(sooyeon.choi) 추가 - 자동 채움 분기(근거 표기 대조를 하지 않는다)
+    if auto_fill:
+        if not settings.eval_import_auto_fill_enabled:
+            raise HTTPException(status_code=400, detail="자동 채움 기능이 꺼져 있습니다")
+        from app.evaluation.dataset.auto_fill import create_dataset_shell, start_auto_fill
+
+        dataset_name = _import_dataset_name(name, file.filename)
+        file_info = {"filename": (file.filename or "")[:255], "sha256": file_digest(content)}
+        dataset_id = create_dataset_shell(
+            name=dataset_name,
+            collection={"collection_id": collection.collection_id, "qdrant_name": collection.qdrant_name},
+            parsed=parsed,
+            filename=file_info["filename"],
+            sha256=file_info["sha256"],
+            created_by=admin.get("admin_id"),
+        )
+        start_auto_fill(
+            dataset_id,
+            parsed.rows,
+            qdrant_name=collection.qdrant_name,
+            file_info=file_info,
+        )
+        logger.info(
+            "[eval-import] 질의셋 자동 채움 시작 admin=%s dataset=%s rows=%s",
+            admin.get("admin_id"), dataset_id, len(parsed.rows),
+        )
+        return {
+            "dataset_id": dataset_id,
+            "name": dataset_name,
+            "status": "generating",
+            "auto_fill": True,
+            "total": len(parsed.rows),
+            "columns": parsed.columns,
+            "file": file_info,
+        }
+
+    threshold = settings.eval_import_match_threshold
+    if match_threshold is not None:
+        threshold = max(0.0, min(1.0, float(match_threshold)))
+    # 대체 입력(정답 답변으로 대조)은 임계값을 넘길 수 없으므로 둘 중 낮은 값을 쓴다
+    threshold_fallback = min(settings.eval_import_match_threshold_fallback, threshold)
+
+    try:
+        summary = import_queryset(
+            name=_import_dataset_name(name, file.filename),
+            collection={"collection_id": collection.collection_id, "qdrant_name": collection.qdrant_name},
+            parsed=parsed,
+            filename=(file.filename or "")[:255],
+            sha256=file_digest(content),
+            threshold=threshold,
+            threshold_fallback=threshold_fallback,
+            created_by=admin.get("admin_id"),
+            max_pairs=settings.eval_import_sync_max_pairs,
+        )
+    except ImportTooLargeError as exc:
+        raise HTTPException(
+            status_code=413,
+            detail="질의 수와 청크 수가 많아 한 번에 대조할 수 없습니다. 질의셋을 나눠 올려 주세요.",
+        ) from exc
+    logger.info(
+        "[eval-import] 질의셋 업로드 admin=%s dataset=%s rows=%s",
+        admin.get("admin_id"), summary["dataset_id"], summary["total"],
+    )
+    return summary
+
+
 # ── 2026.11.20(sooyeon.choi) 수정 - 합본 데이터셋 (eval-merged-dataset-design-v1.0.md) ──────────────
 
 def _ensure_not_merged(repo: EvalRepository, dataset_id: int) -> None:
@@ -248,10 +409,17 @@ async def merge_datasets(body: DatasetMergeRequest, admin: dict = Depends(get_cu
 
 @router.get("/datasets")
 async def list_datasets(_: dict = Depends(get_current_admin)):
-    from app.core.config import get_settings
-
+    settings = get_settings()
     # 2026.11.20(sooyeon.choi) 수정 - 화면의 [합본 데이터셋 만들기] 버튼 표시 여부
-    return {"items": _repo().list_datasets(), "merge_enabled": get_settings().eval_dataset_merge_enabled}
+    # 2026.12.04(sooyeon.choi) 추가 - [질의셋 업로드] 버튼 표시 여부
+    return {
+        "items": _repo().list_datasets(),
+        "merge_enabled": settings.eval_dataset_merge_enabled,
+        "import_enabled": settings.eval_dataset_import_enabled,
+        # 2026.12.04(sooyeon.choi) 추가 - 업로드 모달의 [근거·정답 자동으로 채우기] 체크박스 표시 여부
+        "import_auto_fill_enabled": settings.eval_dataset_import_enabled
+        and settings.eval_import_auto_fill_enabled,
+    }
 
 
 @router.get("/datasets/{dataset_id}")
@@ -384,6 +552,41 @@ async def list_qa_items(
     )
 
 
+# 2026.12.04(sooyeon.choi) 추가 - 근거 청크ID → 본문·문서ID. 검수에서 근거를 바꿔도 '근거 원문'이
+#   옛 값으로 남지 않게 서버에서 다시 읽는다(설계 eval-dataset-import-design-v0.1.md 5.1 ②)
+def _resolve_gold_chunks(
+    repo: EvalRepository,
+    item: dict,
+    chunk_ids: list,
+    given_document_ids: Optional[list],
+) -> tuple:
+    from app.repositories.eval_batch_repository import EvalBatchRepository
+
+    if not chunk_ids:
+        return [], (given_document_ids if given_document_ids is not None else [])
+    batch_repo = EvalBatchRepository()
+    dataset = repo.get_dataset(item["dataset_id"]) or {}
+    qdrant_name = dataset.get("qdrant_name")
+    if qdrant_name:
+        known_ids = batch_repo.existing_chunk_ids(qdrant_name, chunk_ids)
+        unknown = [chunk_id for chunk_id in chunk_ids if chunk_id not in known_ids]
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail=f"대화 주제에 없는 청크ID {len(unknown)}건: {', '.join(unknown[:3])}",
+            )
+    found = batch_repo.chunks_by_ids(chunk_ids)
+    texts = [(found.get(chunk_id) or {}).get("chunk_text") or "" for chunk_id in chunk_ids]
+    if given_document_ids is not None:
+        return texts, given_document_ids
+    document_ids: list = []
+    for chunk_id in chunk_ids:
+        document_id = (found.get(chunk_id) or {}).get("document_id")
+        if document_id and document_id not in document_ids:
+            document_ids.append(document_id)
+    return texts, document_ids
+
+
 @router.patch("/items/{qa_id}")
 async def update_qa_item(
     qa_id: int,
@@ -391,13 +594,20 @@ async def update_qa_item(
     admin: dict = Depends(get_current_admin),
 ):
     repo = _repo()
-    _ensure_item_not_merged(repo, qa_id)  # 2026.11.20(sooyeon.choi) 수정 - 합본 문항 수정 금지
+    item = _ensure_item_not_merged(repo, qa_id)  # 2026.11.20(sooyeon.choi) 수정 - 합본 문항 수정 금지
+    gold_chunk_texts = None
+    gold_document_ids = body.gold_document_ids
+    if body.gold_chunk_ids is not None:
+        gold_chunk_texts, gold_document_ids = _resolve_gold_chunks(
+            repo, item, body.gold_chunk_ids, body.gold_document_ids
+        )
     repo.update_qa_item(
         qa_id,
         question=body.question,
         gold_answer=body.gold_answer,
         gold_chunk_ids=body.gold_chunk_ids,
-        gold_document_ids=body.gold_document_ids,
+        gold_document_ids=gold_document_ids,
+        gold_chunk_texts=gold_chunk_texts,
         expected_behavior=body.expected_behavior,
         tags=body.tags,
         review_status="edited",

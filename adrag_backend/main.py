@@ -32,6 +32,8 @@ from app.routes.admin_departments import router as admin_departments_router
 from app.routes.manager_members import router as manager_members_router
 from app.routes.admin_users import router as admin_users_router
 from app.routes.admin_settings import router as admin_settings_router
+# 2026.12.03(woojin.jung) 추가 - 질의 로그 조회 · 피드백 보기 · 엑셀 다운로드(관리자 · 부서 운영관리자)
+from app.routes.admin_query_logs import router as admin_query_logs_router
 # 2026.07.22(sychoi) 추가 - RAG 평가 자동화 API (evaluation 패키지)
 from app.routes.evaluation import router as eval_router
 # 2026.11.18(sooyeon.choi) 추가 - 시험 대응 일괄 질의 API(eval_batch_query_enabled=false면 404)
@@ -116,6 +118,30 @@ def _purge_inactive_version_points() -> None:
     logger.info("event=version_purge status=completed documents=%s versions=%s", len(targets), purged)
 
 
+# 2026.12.01(sooyeon.choi) 추가 - 기동 시 DB와 Qdrant 비교: DB에 없는(또는 삭제 표시된) 문서·대화 주제 데이터 건수만 경고한다.
+#   읽기만 하고 지우지 않는다(정리는 scripts/cleanup_qdrant_unregistered.py). 실패해도 기동과 무관(QDRANT_STARTUP_CONSISTENCY_CHECK)
+def _check_qdrant_consistency() -> None:
+    from qdrant_client import QdrantClient
+
+    from app.repositories.database import get_database_manager
+    from app.services.qdrant_unregistered_cleanup import plan_for
+
+    try:
+        plan = plan_for(get_database_manager(), QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port))
+    except Exception as exc:
+        logger.warning("event=qdrant_consistency status=failed error=%s", exc)
+        return
+    if plan.is_empty:
+        logger.info("event=qdrant_consistency status=ok")
+        return
+    points = sum(sum(docs.values()) for docs in plan.unregistered_points.values())
+    logger.warning(
+        "event=qdrant_consistency status=mismatch collections=%d documents=%d points=%d "
+        "(DB에 없는 Qdrant 데이터 — 적재 중인 문서가 섞여 있을 수 있음. scripts/cleanup_qdrant_unregistered.py로 확인)",
+        len(plan.drop_collections), sum(len(d) for d in plan.unregistered_points.values()), points,
+    )
+
+
 async def _session_cleanup_loop() -> None:
     """만료된 세션 컨텍스트를 매 24시간마다 삭제하는 백그라운드 태스크."""
     while True:
@@ -146,6 +172,22 @@ async def _resource_cleanup_loop() -> None:
             logger.exception("event=resource_cleanup status=failed")
 
 
+# 2026.12.03(sooyeon.choi) 추가 - 오류 관리 보관 기간 정리(기동 직후 1회, 이후 24시간마다). ERROR_LOG_ENABLED일 때만
+async def _error_log_cleanup_loop() -> None:
+    from app.services.error_log_service import get_error_log_service
+
+    while True:
+        try:
+            await asyncio.to_thread(get_error_log_service().purge_expired)
+            await asyncio.sleep(24 * 60 * 60)
+        except asyncio.CancelledError:
+            logger.info("event=error_log_purge status=stopped")
+            raise
+        except Exception:
+            logger.exception("event=error_log_purge status=failed")
+            await asyncio.sleep(24 * 60 * 60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """앱 시작 시 백그라운드 정리 태스크를 시작하고, 종료 시 취소한다."""
@@ -155,11 +197,27 @@ async def lifespan(app: FastAPI):
     # 2026.04.21(sooyeon.choi) 추가 - Kiwi 워밍업: 첫 요청 시 초기화로 발생하는 ~2100ms 지연 방지
     await asyncio.to_thread(get_kiwi)
     logger.info("[워밍업] Kiwi 형태소 분석기 초기화 완료")
+    # 2026.12.07(sooyeon.choi) 수정 - 한자 차단 토큰 목록 워밍업(첫 질문에서 토크나이저 전체를 훑는 지연 방지)
+    if settings.answer_cjk_guard_enabled and settings.answer_cjk_tokenizer_path:
+        try:
+            from app.utils.cjk_guard import load_cjk_tokens
+            await asyncio.to_thread(load_cjk_tokens, settings.answer_cjk_tokenizer_path)
+        except Exception as exc:
+            logger.warning(f"[워밍업] 한자 차단 토큰 준비 실패(생성 단계 차단 없이 진행): {exc}")
     await asyncio.to_thread(_cleanup_spreadsheet_resources)
     # 2026.04.21(sooyeon.choi) 수정 - vLLM HTTP 방식 전환으로 로컬 모델 워밍업 불필요 (제거)
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     resource_cleanup_task = asyncio.create_task(_resource_cleanup_loop())
+    # 2026.12.03(sooyeon.choi) 추가 - 오류 관리 보관 기간 정리
+    error_log_cleanup_task = (
+        asyncio.create_task(_error_log_cleanup_loop()) if getattr(settings, "error_log_enabled", False) else None
+    )
     await get_ingest_job_manager().start()
+    # 2026.12.01(sooyeon.choi) 추가 - DB·Qdrant 불일치 경고(백그라운드, 기동을 늦추지 않음). 참조를 잡아 두어야 작업이 중간에 사라지지 않는다
+    consistency_task = (
+        asyncio.create_task(asyncio.to_thread(_check_qdrant_consistency))
+        if getattr(settings, "qdrant_startup_consistency_check", True) else None
+    )
     logger.info("[스케줄러] 만료 세션 정리 태스크 시작 (24시간 간격)")
     logger.info(
         "event=resource_cleanup_scheduler status=started interval_seconds=%s",
@@ -199,6 +257,13 @@ async def lifespan(app: FastAPI):
             await resource_cleanup_task
         except asyncio.CancelledError:
             pass
+        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리 보관 기간 정리 태스크 종료
+        if error_log_cleanup_task is not None:
+            error_log_cleanup_task.cancel()
+            try:
+                await error_log_cleanup_task
+            except asyncio.CancelledError:
+                pass
         # 2026.07.16(sooyeon.choi) 추가 - 공유 httpx.AsyncClient 종료 (B6)
         await close_shared_async_client()
         await get_ingest_job_manager().stop()
@@ -246,6 +311,7 @@ app.include_router(admin_departments_router, prefix="/api")
 app.include_router(admin_users_router, prefix="/api")
 app.include_router(manager_members_router, prefix="/api")
 app.include_router(admin_settings_router, prefix="/api")
+app.include_router(admin_query_logs_router, prefix="/api")  # 2026.12.03(woojin.jung) 추가 - 질의 로그
 # 2026.07.22(sychoi) 추가 - RAG 평가 자동화 API
 app.include_router(eval_router, prefix="/api")
 app.include_router(eval_batch_router, prefix="/api")  # 2026.11.18(sooyeon.choi) 추가 - 일괄 질의

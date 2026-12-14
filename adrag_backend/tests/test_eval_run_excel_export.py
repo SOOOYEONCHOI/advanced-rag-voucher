@@ -117,11 +117,11 @@ def test_retrieval_run_uses_status_text_and_legacy_metrics():
 def test_repository_export_returns_all_results_in_dataset_order(tmp_path):
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)",
         ("컬렉션", "run_export"),
     )
     collection_id = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("run_export",)
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("run_export",)
     )[0]["collection_id"]
     repo = EvalRepository()
     dataset_id = repo.create_dataset("데이터셋", collection_id, {})
@@ -152,11 +152,11 @@ def test_run_filename_is_sanitized():
 def client(tmp_path):
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)",
         ("평가용 컬렉션", "run_excel_api"),
     )
     collection_id = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("run_excel_api",)
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("run_excel_api",)
     )[0]["collection_id"]
     app = FastAPI()
     app.include_router(eval_router, prefix="/api")

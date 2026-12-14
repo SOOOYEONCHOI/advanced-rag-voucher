@@ -8,6 +8,7 @@
 로컬 실행: WSL에서 ``docker-compose -f docker-compose.dev.yml up -d postgres-dev`` 후 pytest.
 """
 
+import functools
 import os
 from pathlib import Path
 
@@ -145,4 +146,33 @@ def clean_tables(postgres_schema):
         conn.exec_driver_sql(
             "INSERT INTO tb_users (user_id, user_pwd, user_name, role) VALUES ('admin', '!test-only-unusable', '관리자', 'admin')"
         )
+        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리 코드 기준 정보(마이그레이션 초기 데이터)도 TRUNCATE 후 다시 넣는다
+        _reseed_error_codes(conn)
     yield
+
+
+@functools.lru_cache(maxsize=1)
+def load_error_log_migration():
+    """0016 마이그레이션 모듈(초기 데이터 SEED_CODES·seed_rows)을 파일 경로로 읽는다."""
+    import importlib.util
+
+    path = BACKEND_ROOT / "migrations" / "versions" / "0016_error_log.py"
+    spec = importlib.util.spec_from_file_location("migration_0016_error_log", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _reseed_error_codes(conn) -> None:
+    if not conn.exec_driver_sql("SELECT to_regclass('public.tb_error_code')").scalar():
+        return
+    migration = load_error_log_migration()
+    from sqlalchemy import text
+
+    conn.execute(
+        text(
+            "INSERT INTO tb_error_code (code, sub_code, name, severity, review_required, handling_rule, close_rule, use_yn) "
+            "VALUES (:code, :sub_code, :name, :severity, :review_required, :handling_rule, :close_rule, :use_yn)"
+        ),
+        migration.seed_rows(),
+    )

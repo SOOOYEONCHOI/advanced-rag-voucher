@@ -260,7 +260,7 @@
           <button class="btn-retry" @click="uploadError = null">닫기</button>
         </div>
 
-        <AppToast :message="alertMessage" :type="alertType" admin-position @close="alertMessage = ''" />
+        <AppToast :message="toast.message" :type="toast.type" admin-position @close="closeToast" />
 
         <!-- Documents Table -->
         <div class="card table-card">
@@ -533,56 +533,53 @@
       </div>
     </div>
     <!-- 2026.04.02(sooyeon.choi) - 문서 삭제 기능 추가 -->
-    <!-- 2026.11.09(woojin.jung) 수정 - 다른 창과 같게: 바깥 클릭으로 닫지 않음, Esc 닫기, 포커스를 창 안에 유지 -->
-    <div v-if="deleteDocTarget" class="dialog-overlay" @keydown="onDeleteKeydown">
-      <div v-focus class="dialog-box" role="alertdialog" aria-modal="true" aria-labelledby="deleteDialogTitle" tabindex="-1">
-        <div id="deleteDialogTitle" class="dialog-title">
-          <i class="fa-solid fa-triangle-exclamation" style="color: #ef4444"></i>
-          문서 삭제 확인
-        </div>
-        <p class="dialog-msg">
-          "<strong>{{ deleteDocTarget.filename }}</strong
-          >" 문서를 삭제하시겠습니까?<br />
-          <span class="dialog-hint">벡터 데이터와 업로드 이력이 모두 삭제됩니다.</span>
-        </p>
-        <div class="dialog-actions">
-          <button class="btn-cancel" @click="closeDeleteDialog">취소</button>
-          <button class="btn-confirm-delete" @click="doDeleteDoc">삭제</button>
-        </div>
-      </div>
-    </div>
+    <!-- 2026.11.09(woojin.jung) 수정 - 다른 창과 같게: 바깥 클릭으로 닫지 않음 -->
+    <DocumentDialog v-if="deleteDocTarget" title-id="deleteDialogTitle" alert>
+      <template #heading>
+        <i class="fa-solid fa-triangle-exclamation" style="color: #ef4444"></i>
+        문서 삭제 확인
+      </template>
+      "<strong>{{ deleteDocTarget.filename }}</strong
+      >" 문서를 삭제하시겠습니까?<br />
+      <span class="dialog-hint">벡터 데이터와 업로드 이력이 모두 삭제됩니다.</span>
+      <template #actions>
+        <button class="btn-cancel" @click="closeDeleteDialog">취소</button>
+        <button class="btn-confirm-delete" @click="doDeleteDoc">삭제</button>
+      </template>
+    </DocumentDialog>
 
     <!-- 2026.10.19(sooyeon.choi) 추가 - 최신본 변경 대화상자: 처리 완료 후 다음 버전으로 적용 -->
-    <!-- 2026.11.09(woojin.jung) 수정 - 이력·복원 창과 같게: 바깥 클릭으로 닫지 않음, Esc 닫기, 포커스를 창 안에 유지 -->
-    <div v-if="replaceTarget" class="dialog-overlay" @keydown="onReplaceKeydown">
-      <div v-focus class="dialog-box version-dialog" role="dialog" aria-modal="true" aria-labelledby="replaceDialogTitle" tabindex="-1">
-        <div id="replaceDialogTitle" class="dialog-title"><i class="fa-solid fa-arrow-up-from-bracket" style="color: #2563eb"></i>새 버전 등록</div>
-        <p class="version-dialog-name">
-          <strong>{{ replaceTarget.product_model || '-' }}</strong>
-          <!-- 2026.11.09(woojin.jung) 수정 - 새 파일이 등록될 버전 번호 안내(복원 뒤에는 현재 버전+1이 아닐 수 있음) -->
-          <span
-            >{{ replaceTarget.filename }} · 현재 v{{ replaceTarget.version_no ?? 1 }}<template v-if="replaceNextVersionNo"> → 새 버전 v{{ replaceNextVersionNo }}</template></span
-          >
-        </p>
-        <!-- 2026.11.09(woojin.jung) 수정 - "기존 문서의 다음 버전"이 현재 적용 버전 기준으로 읽혀 혼동 → 등록될 버전 번호로 안내 -->
-        <p class="dialog-hint">{{ replaceHint }}</p>
-        <label class="replacement-file" :class="{ disabled: replaceSubmitting }">
-          <span class="replacement-file-button"><i class="fa-solid fa-file-circle-plus"></i> 새 파일 선택</span>
-          <input type="file" :accept="acceptedExtensions" :disabled="replaceSubmitting" @change="onReplaceFileChange" />
-          <strong class="replacement-file-name">{{ replaceFile ? replaceFile.name : '파일을 선택하세요' }}</strong>
-        </label>
-        <p v-if="replaceError" class="model-error" role="alert">{{ replaceError }}</p>
-        <!-- 2026.11.09(woojin.jung) 추가 - 기존 파일과 형식이 다를 때 알림(접수는 막지 않음) -->
-        <p v-else-if="replaceFormatWarning" class="replace-format-warning" role="status"><i class="fa-solid fa-triangle-exclamation"></i> {{ replaceFormatWarning }}</p>
-        <div class="dialog-actions">
-          <button class="btn-cancel" :disabled="replaceSubmitting" @click="closeReplaceDialog">취소</button>
-          <button class="btn-activate-version" :disabled="!replaceFile || replaceSubmitting" @click="submitReplace">
-            <i v-if="replaceSubmitting" class="fa-solid fa-spinner fa-spin"></i>
-            업로드 및 등록
-          </button>
+    <!-- 2026.11.09(woojin.jung) 수정 - 이력·복원 창과 같게: 바깥 클릭으로 닫지 않음 -->
+    <DocumentDialog v-if="replaceTarget" title-id="replaceDialogTitle" :width="520" body-tag="div">
+      <template #heading>
+        <i class="fa-solid fa-arrow-up-from-bracket" style="color: #2563eb"></i>새 버전 등록
+      </template>
+      <p class="version-dialog-name">
+        <strong>{{ replaceTarget.product_model || '-' }}</strong>
+        <!-- 2026.11.09(woojin.jung) 수정 - 새 파일이 등록될 버전 번호 안내(복원 뒤에는 현재 버전+1이 아닐 수 있음) -->
+        <span class="version-original-name" :title="replaceTarget.filename">{{ replaceTarget.filename }}</span>
+        <span>현재 v{{ replaceTarget.version_no ?? 1 }}<template v-if="replaceNextVersionNo"> → 새 버전 v{{ replaceNextVersionNo }}</template></span>
+      </p>
+      <!-- 2026.11.09(woojin.jung) 수정 - "기존 문서의 다음 버전"이 현재 적용 버전 기준으로 읽혀 혼동 → 등록될 버전 번호로 안내 -->
+      <p class="dialog-hint version-dialog-hint dialog-message">{{ replaceHint }}</p>
+      <label class="replacement-file" :class="{ disabled: replaceSubmitting }">
+        <span class="replacement-file-button"><i class="fa-solid fa-file-circle-plus"></i> 새 파일 선택</span>
+        <input type="file" :accept="acceptedExtensions" :disabled="replaceSubmitting" @change="onReplaceFileChange" />
+        <strong class="replacement-file-name" :title="replaceFile?.name">{{ replaceFile ? replaceFile.name : '파일을 선택하세요' }}</strong>
+      </label>
+      <template #actions>
+        <div class="replacement-message dialog-message dialog-action-feedback" role="status">
+          <p v-if="replaceError" class="model-error">{{ replaceError }}</p>
+          <!-- 2026.11.09(woojin.jung) 추가 - 기존 파일과 형식이 다를 때 알림(접수는 막지 않음) -->
+          <p v-else-if="replaceFormatWarning" class="replace-format-warning"><i class="fa-solid fa-triangle-exclamation"></i> {{ replaceFormatWarning }}</p>
         </div>
-      </div>
-    </div>
+        <button class="btn-cancel" :disabled="replaceSubmitting" @click="closeReplaceDialog">취소</button>
+        <button class="btn-activate-version" :disabled="!replaceFile || replaceSubmitting" @click="submitReplace">
+          <i v-if="replaceSubmitting" class="fa-solid fa-spinner fa-spin"></i>
+          업로드 및 등록
+        </button>
+      </template>
+    </DocumentDialog>
 
     <!-- 2026.11.09(woojin.jung) 수정 - 버전 이력 대화상자를 이전 버전 복원(버전 선택·복원 확인·진행·적용 이력) 화면으로 교체 -->
     <DocumentVersionHistoryDialog :restore="versionRestore" />
@@ -598,6 +595,7 @@ import { useRouter } from 'vue-router';
 import AdminSidebar from '../components/AdminSidebar.vue';
 import AppToast from '../components/AppToast.vue';
 import DepartmentReadOnlyNotice from '../components/DepartmentReadOnlyNotice.vue';
+import DocumentDialog from '../components/DocumentDialog.vue';
 import DocumentVersionHistoryDialog from '../components/DocumentVersionHistoryDialog.vue';
 import DrawingResultDialog from '../components/DrawingResultDialog.vue';
 import SpreadsheetViewer from '../components/SpreadsheetViewer.vue';
@@ -605,7 +603,7 @@ import { useAdminDocuments } from '../composables/useAdminDocuments';
 import { useAuthStore } from '../stores/authStore';
 
 export default {
-  components: { AdminSidebar, AppToast, DepartmentReadOnlyNotice, DocumentVersionHistoryDialog, DrawingResultDialog, SpreadsheetViewer },
+  components: { AdminSidebar, AppToast, DepartmentReadOnlyNotice, DocumentDialog, DocumentVersionHistoryDialog, DrawingResultDialog, SpreadsheetViewer },
   // 2026.10.19(sooyeon.choi) 추가 - 모델명 수정 입력창이 열리면 바로 입력할 수 있게 포커스
   directives: { focus: { mounted: (el) => el.focus() } },
   setup() {
@@ -1894,9 +1892,6 @@ export default {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.dialog-box.version-dialog {
-  width: 520px;
-}
 .version-dialog-name {
   display: flex;
   flex-direction: column;
@@ -1910,10 +1905,28 @@ export default {
   font-size: 0.8rem;
   color: #64748b;
 }
-.version-dialog .dialog-hint {
-  display: block;
-  margin-bottom: 1rem;
+.version-original-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.version-dialog-hint {
+  --dialog-message-lines: 3;
+  margin: 0 0 1rem;
   line-height: 1.5;
+}
+.replacement-message {
+  align-self: center;
+  font-size: 0.8rem;
+}
+.replacement-message p {
+  margin: 0;
+  line-height: inherit;
+}
+@media (max-width: 420px) {
+  .replacement-message {
+    flex-basis: 100%;
+  }
 }
 .replacement-file {
   display: flex;
@@ -1953,10 +1966,6 @@ export default {
   font-size: 0.8rem;
   line-height: 1.5;
 }
-.dialog-box:focus,
-.version-dialog:focus {
-  outline: none;
-}
 .replacement-file-button {
   display: inline-flex;
   align-items: center;
@@ -1969,7 +1978,11 @@ export default {
   font-size: 0.82rem;
 }
 .replacement-file-name {
+  flex: 1 1 5rem;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 0.82rem;
   font-weight: 500;
   color: #475569;
@@ -2229,79 +2242,7 @@ code {
   cursor: not-allowed;
 }
 
-.dialog-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  z-index: 200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.dialog-box {
-  background: white;
-  border-radius: 12px;
-  padding: 1.5rem;
-  width: 400px;
-  max-width: 90vw;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-}
-.dialog-title {
-  font-size: 1rem;
-  font-weight: 600;
-  color: #1e293b;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 1rem;
-}
-.dialog-msg {
-  font-size: 0.9rem;
-  color: #374151;
-  line-height: 1.6;
-  margin-bottom: 1.25rem;
-}
-.dialog-hint {
-  font-size: 0.8rem;
-  color: #94a3b8;
-}
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-.btn-cancel {
-  background: #f1f5f9;
-  color: #475569;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.btn-cancel:hover {
-  background: #e2e8f0;
-}
-.btn-confirm-delete {
-  background: #ef4444;
-  color: white;
-  border: none;
-  border-radius: 8px;
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.btn-confirm-delete:hover {
-  background: #dc2626;
-}
-
 /* 2026.11.02(woojin.jung) 수정 - 반응형(태블릿/모바일) 대응 */
-.dialog-box {
-  max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-}
 /* 2026.11.03(woojin.jung) 수정 - 태블릿 가로는 데스크톱, 세로는 모바일 레이아웃(사이드바 숨김) */
 @media (max-width: 768px), (max-width: 1024px) and (orientation: portrait), (max-width: 1024px) and (max-height: 500px) {
   .btn-hamburger {
@@ -2316,9 +2257,6 @@ code {
   .btn-refresh {
     width: 40px;
     height: 40px;
-  }
-  .dialog-box {
-    padding: 1.25rem;
   }
 }
 

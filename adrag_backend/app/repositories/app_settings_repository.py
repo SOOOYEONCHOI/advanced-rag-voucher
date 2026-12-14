@@ -53,7 +53,7 @@ class AppSettingsRepository:
                 conn.execute(
                     """
                     INSERT INTO tb_app_settings(setting_key, setting_value, value_type, version, updated_by)
-                    VALUES (?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s)
                     ON CONFLICT(setting_key) DO UPDATE SET
                         setting_value=excluded.setting_value,
                         value_type=excluded.value_type,

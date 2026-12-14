@@ -122,7 +122,7 @@ class VectorRepository:
             return True
         except UnexpectedResponse as e:
             if e.status_code == 409:
-                # Qdrant에 이미 존재 — SQLite 재생성 후 재등록 시 정상 케이스
+                # Qdrant에 이미 존재: DB 재생성 후 재등록 시 정상 케이스
                 logger.warning(f"Collection already exists in Qdrant, reusing: {collection_name}")
                 return True
             logger.error(f"Failed to create collection {collection_name}: {e}")
@@ -463,6 +463,10 @@ class VectorRepository:
             return False
 
     # 2026.06.25(sooyeon.choi) 수정 - Qdrant 직접 삭제 여부 확인을 위한 단일 컬렉션 존재 확인 메서드 추가
+    # 2026.12.01(sooyeon.choi) 추가 - 컬렉션 전체 포인트 수(대화 주제 생성 시 남은 데이터 확인). Qdrant 오류는 예외
+    def count_points(self, collection_name: str) -> int:
+        return self.client.count(collection_name=collection_name, exact=True).count
+
     def collection_exists(self, collection_name: str) -> bool:
         """Qdrant 컬렉션 존재 여부를 확인하여 존재하면 True 반환
 

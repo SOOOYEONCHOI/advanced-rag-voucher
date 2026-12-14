@@ -177,9 +177,9 @@ def test_aggregate_counts_each_law_with_all_items_denominator():
     from app.repositories.evaluation_repository import EvalRepository
 
     db = database.get_database_manager()
-    db.execute_update("INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)", ("합본 집계", "merged_agg"))
+    db.execute_update("INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)", ("합본 집계", "merged_agg"))
     collection_id = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("merged_agg",))[0]["collection_id"]
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("merged_agg",))[0]["collection_id"]
     repo = EvalRepository()
     items = []
     for index, law in enumerate(["법A", "법A", "법B", "법B"], start=1):
@@ -275,9 +275,9 @@ def test_single_run_workbook_has_no_law_column():
 # ── API ────────────────────────────────────────────────────────────────────
 
 def _seed_source(repo, db, qdrant_name, display_name, prefix, questions):
-    db.execute_update("INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)", (display_name, qdrant_name))
+    db.execute_update("INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)", (display_name, qdrant_name))
     collection_id = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", (qdrant_name,))[0]["collection_id"]
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", (qdrant_name,))[0]["collection_id"]
     dataset_id = repo.create_dataset(f"{display_name} 시험", collection_id, {"query_id_prefix": prefix})
     for order, question in enumerate(questions, start=1):
         qa_id = repo.insert_qa_item(

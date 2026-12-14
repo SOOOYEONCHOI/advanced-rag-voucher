@@ -104,7 +104,7 @@ async def _store_history_turn(
     images_total: Optional[int],
 ) -> None:
     """기존 대화 이력(같은 사용자일 때만)에 질문·답변 1턴을 붙여 최근 20개를 14일 보관으로 저장한다."""
-    # 2026.07.16(sooyeon.choi) 수정 - 동기 SQLite 조회/기록을 to_thread로 이동
+    # 2026.07.16(sooyeon.choi) 수정 - 동기 DB 조회/기록을 to_thread로 이동
     stored_history: List[Dict[str, Any]] = []
     stored_context = await asyncio.to_thread(meta_repo.get_query_context, session_id)
     if stored_context and stored_context.user_id == user_id:
@@ -187,7 +187,7 @@ class RAGService:
 
         # 2026.05.07(sooyeon.choi) 추가 - (user_id, collection_name)으로 기존 세션 조회/재사용
         # 2026.06.16(sooyeon.choi) 수정 - collection_id(int) 파악 후 QueryContext에 전달
-        # 2026.07.16(sooyeon.choi) 수정 - 동기 SQLite 조회를 to_thread로 이동해 이벤트 루프 블로킹 방지
+        # 2026.07.16(sooyeon.choi) 수정 - 동기 DB 조회를 to_thread로 이동해 이벤트 루프 블로킹 방지
         collection_id: Optional[int] = None
         # 2026.11.18(sooyeon.choi) 추가 - 일괄 질의(batch_eval)는 세션을 쓰지 않는다(대화 이력 미저장, 화면 이력과 분리)
         is_batch_eval = input_mode == "batch_eval"
@@ -246,7 +246,7 @@ class RAGService:
                 exc,
             )
             # 2026.06.19(sooyeon.choi) 추가 - 그래프 미처리 예외도 질의 로그에 1회 기록
-            # 2026.07.16(sooyeon.choi) 수정 - 동기 SQLite 기록을 to_thread로 이동
+            # 2026.07.16(sooyeon.choi) 수정 - 동기 DB 기록을 to_thread로 이동
             try:
                 await recorder.record(
                     record,
@@ -361,7 +361,7 @@ class RAGService:
         try:
             # 2026.06.16(sooyeon.choi) 수정 - SCR-006 통계 컬럼 추가 (usage, cost, keywords, answer_text)
             # 2026.06.19(sooyeon.choi) 추가 - 정상 답변의 결과 코드와 컬렉션 스냅샷 저장
-            # 2026.07.16(sooyeon.choi) 수정 - 동기 SQLite 조회/기록을 to_thread로 이동
+            # 2026.07.16(sooyeon.choi) 수정 - 동기 DB 조회/기록을 to_thread로 이동
             collection_name_snapshot = None
             if collection_id is not None:
                 collection = await asyncio.to_thread(
@@ -522,6 +522,17 @@ class RAGService:
             # 2026.11.11(sooyeon.choi) 추가 - LLM이 토큰을 보내다 끝내 실패하면 잘린 답변 대신
             #   오류 안내를 보여 준다(대화 이력에 저장되는 answer와 화면을 일치)
             if accumulated and final_state.get("outcome_code") == "llm_error":
+                accumulated = ""
+                yield _sse({"type": "reset"})
+            # 2026.12.09(sooyeon.choi) 추가 - CITATION_COMPACT_ENABLED: 정리된 답변([n] 반복 제거)을 화면에도 반영
+            #   스트리밍 토큰은 정리 전 원문이므로 reset 후 저장되는 답변과 같은 내용을 한 번에 다시 보낸다
+            if (
+                getattr(settings, "citation_compact_enabled", False)
+                and accumulated
+                and answer
+                and answer != accumulated
+                and final_state.get("outcome_code") == "success"
+            ):
                 accumulated = ""
                 yield _sse({"type": "reset"})
             if answer and not accumulated:

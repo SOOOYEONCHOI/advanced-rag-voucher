@@ -4,7 +4,7 @@
 #   - is_active 필드 추가
 #   - get_by_display_name() 추가 (기존 get_by_name() 대체)
 #   - get_by_qdrant_name() 유지 (Qdrant 접근 시 사용)
-Collection repository for managing tb_collections in SQLite.
+Collection repository for managing tb_collections in PostgreSQL.
 """
 
 import logging
@@ -77,7 +77,7 @@ class CollectionRepository:
                     (display_name, qdrant_name, description, created_by,
                      topic_name, department_id, department_name,
                      is_active, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE, %s, %s)
                 RETURNING collection_id
                 """,
                 (display_name, resolved_qdrant, description, created_by,
@@ -110,7 +110,7 @@ class CollectionRepository:
 
     def get_by_id(self, collection_id: int) -> Optional[CollectionConfig]:
         rows = self.db.execute_query(
-            f"{_SELECT} WHERE collection_id = ?", (collection_id,)
+            f"{_SELECT} WHERE collection_id = %s", (collection_id,)
         )
         return _row_to_config(rows[0]) if rows else None
 
@@ -118,25 +118,25 @@ class CollectionRepository:
         """display_name (+ 선택적 created_by) 로 조회."""
         if created_by is not None:
             rows = self.db.execute_query(
-                f"{_SELECT} WHERE display_name = ? AND created_by = ?",
+                f"{_SELECT} WHERE display_name = %s AND created_by = %s",
                 (display_name, created_by),
             )
         else:
             rows = self.db.execute_query(
-                f"{_SELECT} WHERE display_name = ?", (display_name,)
+                f"{_SELECT} WHERE display_name = %s", (display_name,)
             )
         return _row_to_config(rows[0]) if rows else None
 
     def get_by_qdrant_name(self, qdrant_name: str) -> Optional[CollectionConfig]:
         """qdrant_name으로 조회 (Qdrant 접근 시 사용)."""
         rows = self.db.execute_query(
-            f"{_SELECT} WHERE qdrant_name = ?", (qdrant_name,)
+            f"{_SELECT} WHERE qdrant_name = %s", (qdrant_name,)
         )
         return _row_to_config(rows[0]) if rows else None
 
     def get_by_owner(self, created_by: str) -> List[CollectionConfig]:
         rows = self.db.execute_query(
-            f"{_SELECT} WHERE created_by = ? AND is_active = TRUE ORDER BY created_at",
+            f"{_SELECT} WHERE created_by = %s AND is_active = TRUE ORDER BY created_at",
             (created_by,),
         )
         return [_row_to_config(r) for r in rows]
@@ -144,7 +144,7 @@ class CollectionRepository:
     # 2026.11.20(woojin.jung) 추가 - 부서 운영관리자 관리 대상(수정 권한은 부서 기준)
     def get_by_department(self, department_id: str) -> List[CollectionConfig]:
         rows = self.db.execute_query(
-            f"{_SELECT} WHERE department_id = ? AND is_active = TRUE ORDER BY created_at",
+            f"{_SELECT} WHERE department_id = %s AND is_active = TRUE ORDER BY created_at",
             (department_id,),
         )
         return [_row_to_config(r) for r in rows]
@@ -159,7 +159,7 @@ class CollectionRepository:
                    c.created_at, c.updated_at
             FROM tb_collections c
             JOIN tb_users u
-              ON u.user_id = ?
+              ON u.user_id = %s
             JOIN tb_departments d
               ON d.department_id = u.department_id
             WHERE c.is_active = TRUE
@@ -188,7 +188,7 @@ class CollectionRepository:
 
     def count_by_owner(self, created_by: str) -> int:
         rows = self.db.execute_query(
-            "SELECT COUNT(*) FROM tb_collections WHERE created_by = ? AND is_active = TRUE",
+            "SELECT COUNT(*) FROM tb_collections WHERE created_by = %s AND is_active = TRUE",
             (created_by,),
         )
         return rows[0][0]
@@ -208,7 +208,7 @@ class CollectionRepository:
         new_desc = description if description is not None else existing.description
         now = now_kst_iso()
         self.db.execute_update(
-            "UPDATE tb_collections SET display_name=?, description=?, updated_at=? WHERE collection_id=?",
+            "UPDATE tb_collections SET display_name=%s, description=%s, updated_at=%s WHERE collection_id=%s",
             (new_name, new_desc, now, collection_id),
         )
         return CollectionConfig(
@@ -231,12 +231,12 @@ class CollectionRepository:
         """Hard Delete. 문서(tb_documents)가 있으면 RESTRICT FK로 실패한다."""
         if conn is not None:
             affected = conn.execute(
-                "DELETE FROM tb_collections WHERE collection_id = ?",
+                "DELETE FROM tb_collections WHERE collection_id = %s",
                 (collection_id,),
             ).rowcount
         else:
             affected = self.db.execute_update(
-                "DELETE FROM tb_collections WHERE collection_id = ?",
+                "DELETE FROM tb_collections WHERE collection_id = %s",
                 (collection_id,),
             )
         return affected > 0

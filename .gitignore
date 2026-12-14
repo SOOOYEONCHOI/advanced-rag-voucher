@@ -13,7 +13,7 @@
 secrets/
 
 # ── 런타임 데이터 (instance) ──────────────────────────────────────────────────
-# SQLite DB, 파싱 결과 md(MD_SAVE_DIR), 스프레드시트 resource(xl_res), 로그 등
+# DB 덤프·로컬 DB 파일, 파싱 결과 md(MD_SAVE_DIR), 스프레드시트 resource(xl_res), 로그 등
 instance/
 **/instance/
 
@@ -30,8 +30,6 @@ _claude_code_프롬프트/
 
 # ── DB 파일 ──────────────────────────────────────────────────────────────────
 *.db
-*.sqlite
-*.sqlite3
 *.db-journal
 *.db-wal
 *.db-shm

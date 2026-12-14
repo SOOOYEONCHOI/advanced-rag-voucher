@@ -97,6 +97,12 @@ class Settings(BaseSettings):
     # ── Qdrant ──────────────────────────────────────────
     qdrant_host: str
     qdrant_port: int
+    # 2026.12.01(sooyeon.choi) 추가 - 대화 주제 생성 시 Qdrant에 같은 이름 컬렉션이 데이터와 함께 남아 있으면 생성 거부
+    #   true(기본): 거부하고 정리 도구(scripts/cleanup_qdrant_unregistered.py) 안내. 비어 있는 컬렉션은 그대로 이어 쓴다
+    #   false: 기존 동작(남은 데이터를 그대로 이어 씀 → DB에 없는 문서가 검색에 섞임)
+    qdrant_reject_leftover_collection: bool = True
+    # 2026.12.01(sooyeon.choi) 추가 - 기동 시 DB와 Qdrant를 비교해 미등록 데이터 건수만 경고 로그(읽기만, 삭제 안 함)
+    qdrant_startup_consistency_check: bool = True
 
     # ── Sparse Vector 인코더 ─────────────────────────────
     # 2026.04.20(sooyeon.choi) 옵션 추가
@@ -148,6 +154,9 @@ class Settings(BaseSettings):
     # 2026.11.10(sooyeon.choi) 추가 - 질의의 "N조/N항/N호"를 "제N조" 법령 표기로 바꾸고 법령 질의로 분류할지.
     #   기본 true(기존 동작). SOP 전용 환경은 false 권장
     query_law_notation_normalize: bool = True
+    # 2026.12.08(sooyeon.choi) 추가 - 추출 키워드에서 어절 끝 조사·어미 제거("브라켓을"→"브라켓", "조이는" 제외).
+    #   soft boost·하이라이트·질의 유형 분류·통계에 쓰이는 키워드 품질 개선. 기본 false(기존 동작)
+    query_keyword_strip_particles: bool = False
     rag_diagnostic_log: bool = False
     # 2026.06.29(sooyeon.choi) 추가 - 기본 검색은 Dense+Kiwi BM25, BM42는 프로필로 선택
     retrieval_profile: str = "dense_kiwi"
@@ -165,7 +174,8 @@ class Settings(BaseSettings):
     kiwi_bm25_vector_name: str = "kiwi_bm25"
     # 2026.11.10(sooyeon.choi) 수정 - 값이 토큰 정책도 고른다. v1=기존, kiwi-bm25-v2=모델 코드·규격·호기 보존
     #   (바꾸면 scripts/rebuild_kiwi_bm25.py로 기존 포인트 BM25 벡터를 다시 계산해야 한다)
-    kiwi_bm25_encoder_version: str = "kiwi-bm25-v2"   # kiwi-bm25-v1 | kiwi-bm25-v2
+    # 2026.12.08(sooyeon.choi) 수정 - kiwi-bm25-v3 추가(1음절 명사·질의 숫자/동사 어간·단위 경계)
+    kiwi_bm25_encoder_version: str = "kiwi-bm25-v3"   # kiwi-bm25-v1 | kiwi-bm25-v2 | kiwi-bm25-v3
     dense_prefetch_k: int = 80
     sparse_prefetch_k: int = 80
     # relevance_threshold: float = 0.3        # rerank 후 컨텍스트 포함 최소 관련성 점수
@@ -176,6 +186,8 @@ class Settings(BaseSettings):
     soft_boost_tag: float = 0.03
     soft_boost_document_type: float = 0.10
     soft_boost_intent: float = 0.05
+    # 2026.12.08(sooyeon.choi) 추가 - 질의의 "N단계·N번째·N번 작업"과 청크 step_no가 같으면 가산(비율). 0이면 끔(기존 동작)
+    soft_boost_step_no: float = 0.0
     menu_hint_terms: list[str] = ["메뉴", "화면", "버튼", "탭", "페이지", "기능", "클릭", "선택"]
     narrative_hint_terms: list[str] = ["사고", "재해", "사례", "발생", "현장", "작업자", "피해", "원인", "경위"]
     embedding_provider: str = "vllm"
@@ -190,6 +202,39 @@ class Settings(BaseSettings):
     enable_guardrail: bool = True
     # False로 설정하면 Rule-based 판별 불가 시 rag_query로 처리 (LLM 호출 생략).
     guardrail_llm_fallback: bool = True
+    # 2026.12.09(sooyeon.choi) 추가 - 가드레일 보완 3단계(질의처리 보완 G-4·G-6, 분석 I-1·I-3·I-4). 기본값은 모두 기존 동작
+    #   금지어 비교 방식. legacy(기본·기존)=부분 일치 / normalized=금지어 글자 사이 띄어쓰기 무시
+    #   ("비밀 번호"·"관리자계정"도 잡음) + 영문·숫자로 시작·끝나는 금지어는 앞뒤에 영문·숫자가 붙으면 제외("Xssd")
+    guardrail_unsafe_match_mode: str = "legacy"
+    #   true: 금지어와 업무 키워드가 함께 있으면 규칙으로 막지 않고 LLM 분류에 맡김("HMI 비밀번호 입력 단계는?")
+    #   GUARDRAIL_LLM_FALLBACK=false면 적용하지 않음(LLM 없이 통과시키지 않도록)
+    guardrail_unsafe_defer_with_business: bool = False
+    #   true: guardrail_config.yaml injection_patterns(프롬프트 주입 의심)를 금지어보다 먼저 검사 → 보안 안내
+    guardrail_injection_check_enabled: bool = False
+    #   true: 인사 판별 전 이모지·ㅎㅎ·^^ 꼬리를 지우고, 인사말끼리만 이어진 문장("감사합니다 안녕하세요")도 인사로 봄
+    guardrail_greeting_normalize: bool = False
+    # 2026.12.09(sooyeon.choi) 추가 - 가드레일 보완 4단계(G-3·D-1). 기본값은 기존 동작
+    #   true: 등록 문서 모델명(tb_documents.product_model)·검색 사전 용어가 질의에 있으면 LLM 분류 없이 통과
+    guardrail_corpus_vocab_enabled: bool = False
+    #   문서 어휘 캐시 유지 시간(초). 새 문서를 등록하면 이 시간 안에 반영된다
+    guardrail_corpus_vocab_ttl_sec: int = 300
+    #   true: guardrail_config.yaml weak_rag_keywords(순서·단계·모델)는 단독으로는 통과 근거가 되지 않음(LLM 분류로)
+    guardrail_weak_keywords_strict: bool = False
+    # 2026.12.07(sooyeon.choi) 수정 - 답변 한자·중국어 혼입 차단(app/utils/cjk_guard.py)
+    #   true(기본): 프롬프트에 한자 금지 규칙 추가 + 원문(컨텍스트·질문)에 없는 한자를 경고 로그로 기록
+    #         + answer_cjk_tokenizer_path가 있으면 로컬 vLLM 요청에 한자 토큰 logit_bias(-100)
+    #   false: 기존 동작(프롬프트·생성 요청·사후 검사 모두 그대로)
+    answer_cjk_guard_enabled: bool = True
+    #   챗봇 LLM(VLLM_MODEL_NAME)과 같은 모델의 tokenizer.json 경로. 비우면 생성 단계 차단 없이 프롬프트·사후 검사만
+    answer_cjk_tokenizer_path: str = ""
+    # 2026.12.09(sooyeon.choi) 추가 - 답변 [n] 인용 번호 과다 완화(D-28)
+    # 2026.12.10(sooyeon.choi) 수정 - 기본값을 paragraph·정리 켬으로 변경(운영 포함, 사용자 결정). 기존 동작은 sentence·false
+    #   sentence: 기존 인용 규칙(근거 문장마다 [N], 관련 문서 모두 인용)
+    #   paragraph(기본): 문단·목록 항목 끝에 한 번, 같은 번호 반복 금지, 한 자리 최대 2개, 표는 행 끝에 한 번
+    citation_style: Literal["sentence", "paragraph"] = "paragraph"
+    #   true: 답변 본문 [n] 정리([1][1]→[1], 같은 문단 안 같은 번호는 마지막 하나만, 묶음 안 번호 정렬)
+    #         인용된 번호 종류는 그대로라 출처 카드·출처 기준 답변 사진은 바뀌지 않는다
+    citation_compact_enabled: bool = True
 
     # ── Answer Correctness 평가 ─────────────────────────
     # 2026.11.17(sooyeon.choi) 수정 - Answer Correctness는 F2(문장 정렬 기반) 한 종류로 고정.
@@ -212,6 +257,28 @@ class Settings(BaseSettings):
     eval_batch_gold_match_threshold: float = Field(default=0.5, ge=0.0, le=1.0)  # F-11
     eval_batch_upload_max_mb: int = Field(default=10, ge=1)
     eval_batch_query_max_chars: int = Field(default=2000, ge=1)
+    # ── 질의셋 업로드 → 평가 데이터셋 ─────
+    # 2026.12.04(sooyeon.choi) 추가 - 업로드된 질의셋 파일로 평가 데이터셋 만들기
+    #   끄면 API 404·화면 버튼 숨김. 기존 자동 생성 경로에는 영향 없음
+    eval_dataset_import_enabled: bool = True
+    eval_import_max_rows: int = Field(default=500, ge=1)               # 한 파일 최대 행
+    eval_import_query_max_chars: int = Field(default=2000, ge=1)       # 질의문 최대 길이
+    eval_import_upload_max_mb: int = Field(default=10, ge=1)
+    # 근거 내용 열이 있을 때 containment 임계값. 일괄 질의(eval_batch_gold_match_threshold)와 별도 키로 둔다
+    eval_import_match_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    # 근거 내용 열이 없어 정답 답변·핵심 요소로 대조할 때(점수가 낮게 나오므로 낮춘 값, 상태 auto_weak)
+    eval_import_match_threshold_fallback: float = Field(default=0.35, ge=0.0, le=1.0)
+    # 행 수 x 청크 수가 이 값을 넘으면 413(동기 처리 한계). 넘으면 백그라운드 방식으로 확장(2단계)
+    eval_import_sync_max_pairs: int = Field(default=2_000_000, ge=1)
+    # 2026.12.04(sooyeon.choi) 추가 - 질의셋 자동 채움(질의문만 있는 파일: 검색으로 근거를 찾고 LLM이 정답 초안을 쓴다).
+    #   업로드 화면의 체크박스로 켠다. 끄면 체크박스를 숨기고 기존 '근거 표기 → 청크 ID' 방식만 쓴다
+    eval_import_auto_fill_enabled: bool = True
+    eval_import_auto_fill_top_k: int = Field(default=10, ge=1, le=50)      # 질의문으로 검색할 상위 건수
+    # 2026.12.04(sooyeon.choi) 수정 - 3 → 1. 상위 3건을 다 넣으면 보통 2건이 진짜 근거가 아니어서
+    #   Recall@k·NDCG·인용 완전성이 구조적으로 깎인다(recall@1 상한 1/3). 후보는 match.hits에 남는다
+    eval_import_auto_fill_gold_count: int = Field(default=1, ge=1, le=10)  # 그중 근거로 넣을 상위 건수
+    eval_import_auto_fill_answer: bool = True                              # 정답 답변이 빈 행을 LLM으로 채운다
+    eval_import_auto_fill_concurrency: int = Field(default=4, ge=1, le=16)
     # 2026.11.20(sooyeon.choi) 수정 - 합본 평가 데이터셋(확정 데이터셋 여러 개 → 한 데이터셋, eval-merged-dataset-design-v1.0.md).
     #   끄면 합본 API 404·화면 버튼 숨김. 단독 데이터셋 기능에는 영향 없음
     eval_dataset_merge_enabled: bool = True
@@ -271,11 +338,18 @@ class Settings(BaseSettings):
     #   true : 장식·양식 머리글을 뺀 모든 사진을 셀 위치 기준(Step → 행 겹침 → 가장 가까운 청크)으로 청크에 연결
     #   false: Phase 2 동작(SOP Step 사진만 연결). 이미 적재한 문서는 다시 등록해야 바뀐다
     excel_image_link_all: bool = True
+    # 2026.12.10(sooyeon.choi) 추가 - 일반 엑셀 자동 분기(설계 엑셀_일반엑셀_분기_설계_v1.0.md)
+    #   off(기본): 기존 동작 그대로
+    #   auto     : sop·flowchart·register 시트가 없는 문서는 병합 셀 채우기·머리글 인식·행 단위 표 청크로 다시 만든다
+    #              (SOP 문서는 결과가 바뀌지 않는다). 이미 적재한 문서는 다시 등록해야 바뀐다
+    excel_general_mode: Literal["off", "auto"] = "off"
+    #   일반 표 청크 하나의 본문 글자 한도(행 단위로 자른다)
+    excel_general_chunk_chars: int = Field(default=800, gt=0)
     # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가
     #   off(기본): 기존 동작 그대로 — .dwg는 거부, .dxf는 지원하지 않는 형식
     #   backend  : .dwg·.dxf를 도면 처리기로 변환·추출·이미지 저장까지 처리한다(임베딩·검색 데이터 저장 없음)
     drawing_parse_mode: Literal["off", "backend"] = "off"
-    dwg_converter: Literal["libredwg"] = "libredwg"
+    # 2026.12.01(sooyeon.choi) 수정 - 읽는 곳 없는 dwg_converter 삭제(변환기는 libredwg_bin 하나)
     libredwg_bin: str = "dwg2dxf"
     dwg_convert_timeout_sec: int = Field(default=120, gt=0)
     dwg_convert_max_mem_mb: int = Field(default=2048, gt=0)  # 변환 프로세스 메모리 상한(Linux에서만 적용)
@@ -301,6 +375,17 @@ class Settings(BaseSettings):
     #   flowchart_geom_enabled일 때 흐름도를 도형 묶음 구역마다 PNG로 렌더링해 흐름 청크의 답변 사진으로 연결(구역당 약 5초, LibreOffice)
     flowchart_image_enabled: bool = False
     flowchart_image_dpi: int = Field(default=150, ge=72, le=300)
+    # 2026.12.01(sooyeon.choi) 추가 - 흐름 청크 질문 의도 필터(A안, 보고서 flowchart-vlm-6.md §4 / R3-4)
+    #   흐름도 보강을 켜면 판단 노드 이름이 검사 시트 이름과 같은 경우("전장 BOX 사전 검수" 등)
+    #   "○○ 항목" 질문의 문맥을 흐름 청크가 차지한다. 질문에 흐름 의도가 없으면 흐름 청크를 문맥 뒤로 보낸다.
+    #   false(기본): 기존 동작 그대로(정렬·문맥 구성 변화 없음)
+    flow_chunk_filter_enabled: bool = False
+    #   demote: 문맥 후보 맨 뒤로 보냄(권장) / drop: 문맥에서 제외
+    flow_chunk_filter_mode: str = "demote"
+    #   대상 청크 종류(payload content_type). flow_stage는 기존 공정단계 청크라 기본 대상이 아니다
+    flow_chunk_filter_types: str = "flow_overview,flow_branch"
+    #   흐름 의도 낱말(쉼표 구분). 비우면 기본 목록(app/graphs/flow_intent.py DEFAULT_FLOW_INTENT_KEYWORDS)
+    flow_chunk_filter_keywords: str = ""
     # 2026.10.19 추가 - 문서 목록 [최신본 변경]
     document_version_replace_enabled: bool = True
     # 2026.11.06(sooyeon.choi) 수정 - 이전 버전 복원(UI-12, R1-5, D-22). 기본값은 기존 동작 그대로(둘 다 false)
@@ -343,8 +428,17 @@ class Settings(BaseSettings):
         "gpt-4.1-mini": {"input": 0.0004,  "output": 0.0016},
         "local":        {"input": 0.0,     "output": 0.0},
     }
-    stats_stale_days: int = 90   # "갱신 필요" 판정: 미참조 N일 이상
+
     stats_dead_days: int = 60    # "미참조 경고" 판정: N일 이상 미인용
+
+    # ── 오류 관리(오류 정제 로그) ─────────────────────────────
+    # 2026.12.03(sooyeon.choi) 추가 - 오류 코드 7종 자동 기록(tb_error_log)
+    #   false(기본): 아무것도 기록하지 않는다(기존 동작 그대로)
+    error_log_enabled: bool = False
+    #   종결·반려된 오류 행 보관 일수(지나면 삭제). 처리 중인 행은 지우지 않는다
+    error_log_retention_days: int = Field(default=365, gt=0)
+    #   detail(실패 단계·대표 log_id 등) 보관 일수(지나면 비움, 요약 message는 유지). ERROR 로그 파일 보관 기간과 맞춤
+    error_log_detail_retention_days: int = Field(default=90, gt=0)
 
     model_config = SettingsConfigDict(
         # 2026.05.04(sooyeon.choi) 추가 - .env를 프로젝트 루트로 이동함에 따라 탐색 경로 추가

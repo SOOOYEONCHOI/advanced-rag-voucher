@@ -154,33 +154,6 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
-.btn-cancel {
-  background: #fff;
-  border: 1px solid #cbd5e1;
-  color: #475569;
-  border-radius: 8px;
-  padding: 0.55rem 1.1rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.btn-danger {
-  background: #dc2626;
-  color: #fff;
-  border: 1px solid #dc2626;
-  border-radius: 8px;
-  padding: 0.55rem 1rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.btn-danger:hover:not(:disabled) {
-  background: #b91c1c;
-  border-color: #b91c1c;
-}
-.btn-danger:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 .btn-mini {
   background: #fff;
   border: 1px solid #cbd5e1;
@@ -347,68 +320,6 @@
   transition: width 0.3s;
 }
 
-/* ── 모달 (폭·머리 모양은 화면마다 다름) ── */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 60;
-  padding: 1rem;
-  box-sizing: border-box;
-}
-.modal {
-  background: #fff;
-  border-radius: 14px;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
-  max-height: 90vh;
-  overflow-y: auto;
-}
-/* 삭제 확인 모달: 사이드바를 피해 콘텐츠 영역 위쪽에 띄운다 */
-.confirm-overlay {
-  left: 260px;
-  align-items: flex-start;
-  padding: clamp(96px, 18vh, 180px) 1rem 1rem;
-}
-.confirm-modal {
-  width: min(420px, 92vw);
-  padding: 1.5rem;
-  text-align: center;
-  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22);
-}
-.confirm-icon {
-  width: 48px;
-  height: 48px;
-  margin: 0 auto 0.9rem;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: #fee2e2;
-  color: #dc2626;
-  font-size: 1.2rem;
-}
-.confirm-modal h3 {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: #0f172a;
-}
-.confirm-modal p {
-  margin: 0.75rem 0 1.25rem;
-  color: #64748b;
-  font-size: 0.88rem;
-  line-height: 1.65;
-}
-.confirm-modal strong {
-  color: #0f172a;
-}
-.confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.6rem;
-}
-
 /* ── 반응형(태블릿/모바일) — 2026.11.02·11.03(woojin.jung) 기준 ── */
 @media (max-width: 1024px) {
   .admin-header {
@@ -416,12 +327,6 @@
   }
   .admin-content {
     padding: 1.25rem 1.5rem;
-  }
-  .modal {
-    max-height: calc(100dvh - 32px);
-  }
-  .confirm-modal {
-    width: min(420px, calc(100vw - 32px));
   }
 }
 /* 태블릿 가로는 데스크톱, 세로는 모바일 레이아웃(사이드바 숨김) */
@@ -432,9 +337,6 @@
     width: 40px;
     height: 40px;
     flex-shrink: 0;
-  }
-  .confirm-overlay {
-    left: 0;
   }
 }
 @media (max-width: 768px) {
@@ -454,15 +356,6 @@
   .card {
     padding: 1rem;
   }
-  .confirm-overlay {
-    padding-top: 12vh;
-  }
-}
-@media (max-height: 500px) {
-  .confirm-overlay {
-    align-items: center;
-    padding: 16px;
-  }
 }
 
 /* 2026.11.26 추가 - 반응형 보완(다른 관리 화면 패턴 적용)
@@ -479,8 +372,6 @@
   }
   .btn-primary,
   .btn-secondary,
-  .btn-cancel,
-  .btn-danger,
   .btn-mini {
     min-height: 40px;
   }

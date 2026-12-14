@@ -208,6 +208,9 @@ class ChunkStep:
             excel_vlm_enabled=getattr(settings, "excel_vlm_enabled", False),
             # 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED, 기본 꺼짐)
             flowchart_image=_flowchart_image_options(settings),
+            # 2026.12.10(sooyeon.choi) 추가 - 일반 엑셀 자동 분기(EXCEL_GENERAL_MODE, 기본 off)
+            general_mode=getattr(settings, "excel_general_mode", "off"),
+            general_chunk_chars=getattr(settings, "excel_general_chunk_chars", 800),
         )
         # 2026.10.16 추가 - Phase 2: 사진 배치(resource_id 발급)·청크↔사진 연결·긴 청크 분할
         # 2026.10.19 수정 - 사진 ID·청크 ID에 실제 버전 사용(최신본 변경)
@@ -541,8 +544,16 @@ class IngestPipeline:
                     compensation_status = "preserved_for_retry"
             if data.get("vector_stored"):
                 config = data.get("collection_config")
-                service.vector_repo.delete_by_document_id(context.document_id, config.qdrant_name)
-                data["vector_stored"] = False
+                # 2026.12.01(sooyeon.choi) 수정 - 삭제 결과를 확인한다. 실패하면 재시도 때 다시 지우도록 표시를 남기고,
+                #   DB에 없는 문서의 포인트로 남으므로 정리 도구(scripts/cleanup_qdrant_unregistered.py) 대상임을 로그로 알린다
+                vectors_deleted = service.vector_repo.delete_by_document_id(context.document_id, config.qdrant_name)
+                data["vector_stored"] = not vectors_deleted
+                if not vectors_deleted:
+                    logger.error(
+                        "event=ingest_step step=compensation vector_delete=failed document_id=%s collection=%s "
+                        "(Qdrant에 남음 — scripts/cleanup_qdrant_unregistered.py로 정리)",
+                        context.document_id, config.qdrant_name,
+                    )
             self._save(checkpoint_path, context)
             logger.exception(
                 "event=ingest_step step=compensation status=%s document_id=%s "

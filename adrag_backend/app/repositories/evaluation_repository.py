@@ -1,7 +1,7 @@
 """평가 시스템 CRUD.
 
 테이블 정의(tb_eval_*)는 Alembic 리비전(migrations/versions/0001_baseline.py)에 있다
-(2026.10.16 Phase 1.5 - SQLite schema.sql·_sync_schema 대체). 이 모듈은 별도 스키마 부트스트랩을 하지 않고
+(2026.10.16 Phase 1.5 - Alembic 스키마 사용). 이 모듈은 별도 스키마 부트스트랩을 하지 않고
 기존 DatabaseManager 커넥션/헬퍼(execute_query/execute_update/execute_many)를 재사용한다.
 """
 
@@ -37,7 +37,7 @@ class EvalRepository:
             cur = conn.cursor()
             cur.execute(
                 """INSERT INTO tb_eval_datasets (name, collection_id, gen_config_json, created_by)
-                   VALUES (?, ?, ?, ?) RETURNING dataset_id""",
+                   VALUES (%s, %s, %s, %s) RETURNING dataset_id""",
                 (name, collection_id, json.dumps(gen_config, ensure_ascii=False), created_by),
             )
             return cur.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
@@ -61,7 +61,7 @@ class EvalRepository:
         if not admin_id:
             return None
         rows = self._db.execute_query(
-            "SELECT openai_api_key_enc FROM tb_eval_settings WHERE admin_id = ?",
+            "SELECT openai_api_key_enc FROM tb_eval_settings WHERE admin_id = %s",
             (admin_id,),
         )
         return rows[0]["openai_api_key_enc"] if rows else None
@@ -71,7 +71,7 @@ class EvalRepository:
         with self._db.get_connection() as conn:
             conn.execute(
                 """INSERT INTO tb_eval_settings (admin_id, openai_api_key_enc, updated_at)
-                   VALUES (?, ?, now())
+                   VALUES (%s, %s, now())
                    ON CONFLICT(admin_id) DO UPDATE SET
                        openai_api_key_enc = excluded.openai_api_key_enc,
                        updated_at = excluded.updated_at""",
@@ -80,14 +80,14 @@ class EvalRepository:
 
     def delete_dataset_generation_openai_key(self, admin_id: str) -> None:
         with self._db.get_connection() as conn:
-            conn.execute("DELETE FROM tb_eval_settings WHERE admin_id = ?", (admin_id,))
+            conn.execute("DELETE FROM tb_eval_settings WHERE admin_id = %s", (admin_id,))
 
     def get_dataset(self, dataset_id: int) -> Optional[Dict[str, Any]]:
         rows = self._db.execute_query(
             """SELECT d.*, c.display_name AS collection_name, c.qdrant_name
                FROM tb_eval_datasets d
                LEFT JOIN tb_collections c ON c.collection_id = d.collection_id
-               WHERE d.dataset_id = ?""",
+               WHERE d.dataset_id = %s""",
             (dataset_id,),
         )
         return _row_to_dict(rows[0]) if rows else None
@@ -101,7 +101,7 @@ class EvalRepository:
             """SELECT ch.point_id::text AS point_id, ch.version_no
                FROM tb_chunks ch
                JOIN tb_documents d ON d.document_id = ch.document_id AND d.version_no = ch.version_no
-               WHERE d.collection_id = ? AND d.deleted_at IS NULL AND ch.point_type = 'text'""",
+               WHERE d.collection_id = %s AND d.deleted_at IS NULL AND ch.point_type = 'text'""",
             (collection_id,),
         )
         return {row["point_id"]: int(row["version_no"]) for row in rows}
@@ -110,7 +110,7 @@ class EvalRepository:
         """2026.11.19(sooyeon.choi) 추가 - 문서별 현재 버전(삭제 문서는 None). 시험 데이터셋 버전 확인용."""
         if not document_ids:
             return {}
-        placeholders = ", ".join("?" for _ in document_ids)
+        placeholders = ", ".join("%s" for _ in document_ids)
         rows = self._db.execute_query(
             f"""SELECT document_id, version_no, deleted_at FROM tb_documents
                 WHERE document_id IN ({placeholders})""",
@@ -130,9 +130,9 @@ class EvalRepository:
     ) -> None:
         self._db.execute_update(
             """UPDATE tb_eval_datasets
-               SET status = ?, error_message = ?,
+               SET status = %s, error_message = %s,
                    updated_at = now()
-               WHERE dataset_id = ?""",
+               WHERE dataset_id = %s""",
             (status, error_message, dataset_id),
         )
 
@@ -141,7 +141,7 @@ class EvalRepository:
         with self._db.get_connection() as conn:
             cur = conn.cursor()
             cur.execute(
-                "SELECT gen_config_json FROM tb_eval_datasets WHERE dataset_id = ? FOR UPDATE",
+                "SELECT gen_config_json FROM tb_eval_datasets WHERE dataset_id = %s FOR UPDATE",
                 (dataset_id,),
             )
             row = cur.fetchone()
@@ -158,16 +158,43 @@ class EvalRepository:
             else:
                 config.pop("query_id_prefix", None)
             cur.execute(
-                "UPDATE tb_eval_datasets SET gen_config_json = ?, updated_at = now() WHERE dataset_id = ?",
+                "UPDATE tb_eval_datasets SET gen_config_json = %s, updated_at = now() WHERE dataset_id = %s",
+                (json.dumps(config, ensure_ascii=False), dataset_id),
+            )
+        return config
+
+    # 2026.12.04(sooyeon.choi) 추가 - 자동 채움이 끝난 뒤 등록 결과 요약을 gen_config에 남긴다
+    #   (화면이 폴링으로 상태를 다시 읽을 때 요약 패널에 그대로 쓴다)
+    def update_dataset_import_summary(self, dataset_id: int, summary: Dict[str, Any]) -> Dict[str, Any]:
+        with self._db.get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT gen_config_json FROM tb_eval_datasets WHERE dataset_id = %s FOR UPDATE",
+                (dataset_id,),
+            )
+            row = cur.fetchone()
+            raw = row[0] if row else None
+            config: Any = raw
+            if isinstance(raw, str):
+                try:
+                    config = json.loads(raw) if raw else {}
+                except json.JSONDecodeError:
+                    config = {}
+            config = dict(config) if isinstance(config, dict) else {}
+            import_info = dict(config.get("import") or {})
+            import_info["summary"] = summary
+            config["import"] = import_info
+            cur.execute(
+                "UPDATE tb_eval_datasets SET gen_config_json = %s, updated_at = now() WHERE dataset_id = %s",
                 (json.dumps(config, ensure_ascii=False), dataset_id),
             )
         return config
 
     def update_dataset_progress(self, dataset_id: int, done: int, total: int) -> None:
         self._db.execute_update(
-            """UPDATE tb_eval_datasets SET progress_done = ?, progress_total = ?,
+            """UPDATE tb_eval_datasets SET progress_done = %s, progress_total = %s,
                    updated_at = now()
-               WHERE dataset_id = ?""",
+               WHERE dataset_id = %s""",
             (done, total, dataset_id),
         )
 
@@ -178,17 +205,17 @@ class EvalRepository:
         """
         with self._db.get_connection() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT goldset_id FROM tb_eval_goldsets WHERE dataset_id = ?", (dataset_id,))
+            cur.execute("SELECT goldset_id FROM tb_eval_goldsets WHERE dataset_id = %s", (dataset_id,))
             goldset_ids = [row[0] for row in cur.fetchall()]
             for goldset_id in goldset_ids:
-                cur.execute("DELETE FROM tb_eval_runs WHERE goldset_id = ?", (goldset_id,))
+                cur.execute("DELETE FROM tb_eval_runs WHERE goldset_id = %s", (goldset_id,))
             if goldset_ids:
                 cur.execute(
-                    # 보간되는 건 '?' 개수뿐, 실값은 tuple(goldset_ids)로 파라미터 바인딩됨
-                    f"DELETE FROM tb_eval_goldsets WHERE goldset_id IN ({','.join('?' * len(goldset_ids))})",
+                    # 보간되는 건 '%s' 개수뿐, 실값은 tuple(goldset_ids)로 파라미터 바인딩됨
+                    f"DELETE FROM tb_eval_goldsets WHERE goldset_id IN ({','.join(['%s'] * len(goldset_ids))})",
                     tuple(goldset_ids),
                 )
-            cur.execute("DELETE FROM tb_eval_datasets WHERE dataset_id = ?", (dataset_id,))
+            cur.execute("DELETE FROM tb_eval_datasets WHERE dataset_id = %s", (dataset_id,))
 
     # ── QA 항목 ─────────────────────────────────────────────────────────
 
@@ -213,7 +240,7 @@ class EvalRepository:
                    (dataset_id, question, gold_answer, gold_chunk_ids, gold_document_ids,
                     gold_chunk_texts, question_type, self_valid_rank, source_meta_json,
                     expected_behavior, tags)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING qa_id""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING qa_id""",
                 (
                     dataset_id, question, gold_answer,
                     json.dumps(gold_chunk_ids, ensure_ascii=False),
@@ -227,6 +254,63 @@ class EvalRepository:
             )
             return cur.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
 
+    # 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드로 데이터셋+QA 항목을 한 트랜잭션에 만든다
+    #   중간에 실패하면 데이터셋째로 되돌려, 항목이 일부만 들어간 데이터셋이 남지 않게 한다.
+    def create_imported_dataset(
+        self,
+        *,
+        name: str,
+        collection_id: int,
+        gen_config: Dict[str, Any],
+        created_by: Optional[str],
+        items: List[Dict[str, Any]],
+        status: str = "review",
+        progress_total: Optional[int] = None,
+    ) -> int:
+        """items: insert_qa_item과 같은 키를 쓰는 dict 목록(파일 행 순서). 상태는 기본 'review'.
+
+        2026.12.04(sooyeon.choi) 추가 - 자동 채움은 items 없이 status='generating'으로 만들고
+        (progress_total=행 수) 백그라운드에서 insert_qa_item으로 한 건씩 채운다.
+        """
+        total = len(items) if progress_total is None else progress_total
+        with self._db.get_connection() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """INSERT INTO tb_eval_datasets
+                       (name, collection_id, status, gen_config_json,
+                        progress_done, progress_total, created_by)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING dataset_id""",
+                (
+                    name, collection_id, status,
+                    json.dumps(gen_config, ensure_ascii=False),
+                    len(items), total, created_by,
+                ),
+            )
+            dataset_id = cur.fetchone()[0]
+            if items:
+                conn.executemany(
+                    """INSERT INTO tb_eval_qa_items
+                       (dataset_id, question, gold_answer, gold_chunk_ids, gold_document_ids,
+                        gold_chunk_texts, question_type, self_valid_rank, source_meta_json,
+                        expected_behavior, tags)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    [
+                        (
+                            dataset_id, item["question"], item.get("gold_answer") or "",
+                            json.dumps(item.get("gold_chunk_ids") or [], ensure_ascii=False),
+                            json.dumps(item.get("gold_document_ids") or [], ensure_ascii=False),
+                            json.dumps(item.get("gold_chunk_texts") or [], ensure_ascii=False),
+                            item.get("question_type") or "factual",
+                            item.get("self_valid_rank"),
+                            json.dumps(item.get("source_meta") or {}, ensure_ascii=False),
+                            item.get("expected_behavior") or "answer",
+                            json.dumps(item.get("tags") or [], ensure_ascii=False),
+                        )
+                        for item in items
+                    ],
+                )
+        return int(dataset_id)
+
     def list_qa_items(
         self,
         dataset_id: int,
@@ -235,13 +319,13 @@ class EvalRepository:
         page: int = 1,
         page_size: int = 50,
     ) -> Dict[str, Any]:
-        where = ["dataset_id = ?"]
+        where = ["dataset_id = %s"]
         params: List[Any] = [dataset_id]
         if review_status:
-            where.append("review_status = ?")
+            where.append("review_status = %s")
             params.append(review_status)
         if question_type:
-            where.append("question_type = ?")
+            where.append("question_type = %s")
             params.append(question_type)
         where_sql = " AND ".join(where)
 
@@ -250,7 +334,7 @@ class EvalRepository:
         )[0]["cnt"]
         rows = self._db.execute_query(
             f"""SELECT * FROM tb_eval_qa_items WHERE {where_sql}
-                ORDER BY qa_id LIMIT ? OFFSET ?""",
+                ORDER BY qa_id LIMIT %s OFFSET %s""",
             tuple(params + [page_size, (page - 1) * page_size]),
         )
         return {"total": total, "items": [dict(r) for r in rows]}
@@ -263,7 +347,7 @@ class EvalRepository:
                       gold_document_ids, gold_chunk_ids, gold_chunk_texts,
                       self_valid_rank, source_meta_json, created_at
                FROM tb_eval_qa_items
-               WHERE dataset_id = ?
+               WHERE dataset_id = %s
                  AND review_status IN ('approved', 'edited')
                ORDER BY qa_id""",
             (dataset_id,),
@@ -272,7 +356,7 @@ class EvalRepository:
 
     def get_qa_item(self, qa_id: int) -> Optional[Dict[str, Any]]:
         rows = self._db.execute_query(
-            "SELECT * FROM tb_eval_qa_items WHERE qa_id = ?", (qa_id,)
+            "SELECT * FROM tb_eval_qa_items WHERE qa_id = %s", (qa_id,)
         )
         return _row_to_dict(rows[0]) if rows else None
 
@@ -289,10 +373,10 @@ class EvalRepository:
         """2026.11.19(sooyeon.choi) 추가 - 같은 근거로 다시 생성한 질문·답변으로 교체하고 검수 대기로 되돌린다."""
         self._db.execute_update(
             """UPDATE tb_eval_qa_items
-               SET question = ?, gold_answer = ?, self_valid_rank = ?, tags = ?::jsonb,
-                   source_meta_json = ?::jsonb, review_status = 'pending',
+               SET question = %s, gold_answer = %s, self_valid_rank = %s, tags = %s::jsonb,
+                   source_meta_json = %s::jsonb, review_status = 'pending',
                    reviewed_by = NULL, reviewed_at = NULL
-               WHERE qa_id = ?""",
+               WHERE qa_id = %s""",
             (
                 question, gold_answer, self_valid_rank,
                 json.dumps(tags or [], ensure_ascii=False),
@@ -309,6 +393,7 @@ class EvalRepository:
         gold_answer: Optional[str] = None,
         gold_chunk_ids: Optional[List[str]] = None,
         gold_document_ids: Optional[List[str]] = None,
+        gold_chunk_texts: Optional[List[str]] = None,  # 2026.12.04(sooyeon.choi) 추가
         expected_behavior: Optional[str] = None,
         tags: Optional[List[str]] = None,
         review_status: Optional[str] = None,
@@ -317,35 +402,40 @@ class EvalRepository:
         sets: List[str] = []
         params: List[Any] = []
         if question is not None:
-            sets.append("question = ?")
+            sets.append("question = %s")
             params.append(question)
         if gold_answer is not None:
-            sets.append("gold_answer = ?")
+            sets.append("gold_answer = %s")
             params.append(gold_answer)
         if gold_chunk_ids is not None:
-            sets.append("gold_chunk_ids = ?")
+            sets.append("gold_chunk_ids = %s")
             params.append(json.dumps(gold_chunk_ids, ensure_ascii=False))
         if gold_document_ids is not None:
-            sets.append("gold_document_ids = ?")
+            sets.append("gold_document_ids = %s")
             params.append(json.dumps(gold_document_ids, ensure_ascii=False))
+        # 2026.12.04(sooyeon.choi) 추가 - 근거 청크를 바꾸면 본문도 함께 갱신한다.
+        #   이전에는 gold_chunk_ids만 바뀌어 검수 화면의 '근거 원문'이 옛 값으로 남았다
+        if gold_chunk_texts is not None:
+            sets.append("gold_chunk_texts = %s")
+            params.append(json.dumps(gold_chunk_texts, ensure_ascii=False))
         if expected_behavior is not None:
-            sets.append("expected_behavior = ?")
+            sets.append("expected_behavior = %s")
             params.append(expected_behavior)
         if tags is not None:
-            sets.append("tags = ?")
+            sets.append("tags = %s")
             params.append(json.dumps(tags, ensure_ascii=False))
         if review_status is not None:
-            sets.append("review_status = ?")
+            sets.append("review_status = %s")
             params.append(review_status)
             sets.append("reviewed_at = now()")
         if reviewed_by is not None:
-            sets.append("reviewed_by = ?")
+            sets.append("reviewed_by = %s")
             params.append(reviewed_by)
         if not sets:
             return
         params.append(qa_id)
         self._db.execute_update(
-            f"UPDATE tb_eval_qa_items SET {', '.join(sets)} WHERE qa_id = ?", tuple(params)
+            f"UPDATE tb_eval_qa_items SET {', '.join(sets)} WHERE qa_id = %s", tuple(params)
         )
         # 2026.07.23(sychoi) 추가 - 검수(승인/반려/수정)도 데이터셋의 '최종 수정일'에 반영한다.
         # 이전에는 생성 상태/진행률 변경 시에만 updated_at이 갱신되어, 검수를 아무리 해도
@@ -353,7 +443,7 @@ class EvalRepository:
         self._db.execute_update(
             """UPDATE tb_eval_datasets
                SET updated_at = now()
-               WHERE dataset_id = (SELECT dataset_id FROM tb_eval_qa_items WHERE qa_id = ?)""",
+               WHERE dataset_id = (SELECT dataset_id FROM tb_eval_qa_items WHERE qa_id = %s)""",
             (qa_id,),
         )
 
@@ -368,7 +458,7 @@ class EvalRepository:
         """승인(approved/edited) 항목 스냅샷으로 골드셋 버전을 생성한다."""
         rows = self._db.execute_query(
             """SELECT * FROM tb_eval_qa_items
-               WHERE dataset_id = ? AND review_status IN ('approved', 'edited')
+               WHERE dataset_id = %s AND review_status IN ('approved', 'edited')
                ORDER BY qa_id""",
             (dataset_id,),
         )
@@ -377,7 +467,7 @@ class EvalRepository:
             return None
 
         version_row = self._db.execute_query(
-            "SELECT COALESCE(MAX(version), 0) + 1 AS v FROM tb_eval_goldsets WHERE dataset_id = ?",
+            "SELECT COALESCE(MAX(version), 0) + 1 AS v FROM tb_eval_goldsets WHERE dataset_id = %s",
             (dataset_id,),
         )
         version = version_row[0]["v"]
@@ -387,7 +477,7 @@ class EvalRepository:
             cur.execute(
                 """INSERT INTO tb_eval_goldsets
                    (dataset_id, version, item_count, items_snapshot_json, note, created_by)
-                   VALUES (?, ?, ?, ?, ?, ?) RETURNING goldset_id""",
+                   VALUES (%s, %s, %s, %s, %s, %s) RETURNING goldset_id""",
                 (dataset_id, version, len(items),
                  json.dumps(items, ensure_ascii=False), note, created_by),
             )
@@ -404,7 +494,7 @@ class EvalRepository:
     ) -> int:
         """수동 JSON 골드셋 직접 등록."""
         version_row = self._db.execute_query(
-            "SELECT COALESCE(MAX(version), 0) + 1 AS v FROM tb_eval_goldsets WHERE dataset_id = ?",
+            "SELECT COALESCE(MAX(version), 0) + 1 AS v FROM tb_eval_goldsets WHERE dataset_id = %s",
             (dataset_id,),
         )
         version = version_row[0]["v"]
@@ -413,7 +503,7 @@ class EvalRepository:
             cur.execute(
                 """INSERT INTO tb_eval_goldsets
                    (dataset_id, version, item_count, items_snapshot_json, note, created_by)
-                   VALUES (?, ?, ?, ?, ?, ?) RETURNING goldset_id""",
+                   VALUES (%s, %s, %s, %s, %s, %s) RETURNING goldset_id""",
                 (dataset_id, version, len(items),
                  json.dumps(items, ensure_ascii=False), note, created_by),
             )
@@ -430,7 +520,7 @@ class EvalRepository:
                  LEFT JOIN tb_collections c ON c.collection_id = d.collection_id"""
         params: tuple = ()
         if dataset_id is not None:
-            sql += " WHERE g.dataset_id = ?"
+            sql += " WHERE g.dataset_id = %s"
             params = (dataset_id,)
         sql += " ORDER BY g.goldset_id DESC"
         return [dict(r) for r in self._db.execute_query(sql, params)]
@@ -438,7 +528,7 @@ class EvalRepository:
     def latest_goldset(self, dataset_id: int) -> Optional[Dict[str, Any]]:
         """2026.11.20(sooyeon.choi) 수정 - 데이터셋의 최신 확정본(합본 원본으로 사용)."""
         rows = self._db.execute_query(
-            """SELECT goldset_id FROM tb_eval_goldsets WHERE dataset_id = ?
+            """SELECT goldset_id FROM tb_eval_goldsets WHERE dataset_id = %s
                ORDER BY version DESC LIMIT 1""",
             (dataset_id,),
         )
@@ -463,7 +553,7 @@ class EvalRepository:
             cur.execute(
                 """INSERT INTO tb_eval_datasets
                    (name, collection_id, status, gen_config_json, progress_done, progress_total, created_by)
-                   VALUES (?, ?, 'review', ?, ?, ?, ?) RETURNING dataset_id""",
+                   VALUES (%s, %s, 'review', %s, %s, %s, %s) RETURNING dataset_id""",
                 (name, collection_id, json.dumps(gen_config, ensure_ascii=False), len(items), len(items), created_by),
             )
             dataset_id = cur.fetchone()[0]
@@ -472,7 +562,7 @@ class EvalRepository:
                    (dataset_id, question, gold_answer, gold_chunk_ids, gold_document_ids, gold_chunk_texts,
                     question_type, difficulty, self_valid_rank, expected_behavior, tags, review_status,
                     reviewed_by, reviewed_at, source_meta_json)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?)""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s)""",
                 [
                     (
                         dataset_id, item["question"], item["gold_answer"],
@@ -505,7 +595,7 @@ class EvalRepository:
                FROM tb_eval_goldsets g
                LEFT JOIN tb_eval_datasets d ON d.dataset_id = g.dataset_id
                LEFT JOIN tb_collections c ON c.collection_id = d.collection_id
-               WHERE g.goldset_id = ?""",
+               WHERE g.goldset_id = %s""",
             (goldset_id,),
         )
         return _row_to_dict(rows[0]) if rows else None
@@ -525,7 +615,7 @@ class EvalRepository:
             cur.execute(
                 """INSERT INTO tb_eval_runs
                    (goldset_id, run_type, config_json, progress_total, created_by)
-                   VALUES (?, ?, ?, ?, ?) RETURNING run_id""",
+                   VALUES (%s, %s, %s, %s, %s) RETURNING run_id""",
                 (goldset_id, run_type, json.dumps(config, ensure_ascii=False), total, created_by),
             )
             return cur.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
@@ -541,9 +631,9 @@ class EvalRepository:
                  LEFT JOIN tb_collections c ON c.collection_id = d.collection_id"""
         params: List[Any] = []
         if goldset_id is not None:
-            sql += " WHERE r.goldset_id = ?"
+            sql += " WHERE r.goldset_id = %s"
             params.append(goldset_id)
-        sql += " ORDER BY r.run_id DESC LIMIT ?"
+        sql += " ORDER BY r.run_id DESC LIMIT %s"
         params.append(limit)
         return [dict(r) for r in self._db.execute_query(sql, tuple(params))]
 
@@ -556,14 +646,14 @@ class EvalRepository:
                LEFT JOIN tb_eval_goldsets g ON g.goldset_id = r.goldset_id
                LEFT JOIN tb_eval_datasets d ON d.dataset_id = g.dataset_id
                LEFT JOIN tb_collections c ON c.collection_id = d.collection_id
-               WHERE r.run_id = ?""",
+               WHERE r.run_id = %s""",
             (run_id,),
         )
         return _row_to_dict(rows[0]) if rows else None
 
     def delete_run(self, run_id: int) -> None:
         """run 삭제. tb_eval_item_results/tb_eval_run_metrics는 CASCADE로 자동 삭제된다."""
-        self._db.execute_update("DELETE FROM tb_eval_runs WHERE run_id = ?", (run_id,))
+        self._db.execute_update("DELETE FROM tb_eval_runs WHERE run_id = %s", (run_id,))
 
     def update_run_status(
         self,
@@ -577,13 +667,13 @@ class EvalRepository:
         elif status in ("completed", "failed", "cancelled"):
             extra = ", finished_at = now()"
         self._db.execute_update(
-            f"UPDATE tb_eval_runs SET status = ?, error_message = ?{extra} WHERE run_id = ?",
+            f"UPDATE tb_eval_runs SET status = %s, error_message = %s{extra} WHERE run_id = %s",
             (status, error_message, run_id),
         )
 
     def increment_run_progress(self, run_id: int) -> None:
         self._db.execute_update(
-            "UPDATE tb_eval_runs SET progress_done = progress_done + 1 WHERE run_id = ?",
+            "UPDATE tb_eval_runs SET progress_done = progress_done + 1 WHERE run_id = %s",
             (run_id,),
         )
 
@@ -621,7 +711,7 @@ class EvalRepository:
                 vals.append(json.dumps(value, ensure_ascii=False))
             else:
                 vals.append(value)
-        placeholders = ", ".join("?" for _ in cols)
+        placeholders = ", ".join("%s" for _ in cols)
         with self._db.get_connection() as conn:
             cur = conn.cursor()
             cur.execute(
@@ -641,10 +731,10 @@ class EvalRepository:
     ) -> Dict[str, Any]:
         # question_type은 tb_eval_item_results 컬럼이 아니라 골드셋 스냅샷에서만
         # 확인 가능하므로, 스냅샷을 먼저 조인한 뒤 파이썬 레벨에서 페이징한다.
-        where = ["run_id = ?"]
+        where = ["run_id = %s"]
         params: List[Any] = [run_id]
         if status:
-            where.append("status = ?")
+            where.append("status = %s")
             params.append(status)
         where_sql = " AND ".join(where)
 
@@ -690,7 +780,7 @@ class EvalRepository:
     def list_item_results_for_export(self, run_id: int) -> List[Dict[str, Any]]:
         """Excel 내보내기용 항목별 결과 전체를 데이터셋 번호순으로 반환한다."""
         rows = self._db.execute_query(
-            "SELECT * FROM tb_eval_item_results WHERE run_id = ? ORDER BY result_id",
+            "SELECT * FROM tb_eval_item_results WHERE run_id = %s ORDER BY result_id",
             (run_id,),
         )
         items = [dict(row) for row in rows]
@@ -757,7 +847,7 @@ class EvalRepository:
                 """INSERT INTO tb_eval_run_metrics
                    (run_id, metric_key, metric_value, metric_std, evaluated_count,
                     excluded_count, error_count, total_count, metric_version, segment)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (run_id, metric_key, segment) DO UPDATE SET
                        metric_value = excluded.metric_value, metric_std = excluded.metric_std,
                        evaluated_count = excluded.evaluated_count, excluded_count = excluded.excluded_count,
@@ -771,7 +861,7 @@ class EvalRepository:
             dict(r) for r in self._db.execute_query(
                 """SELECT metric_key, metric_value, metric_std, evaluated_count,
                           excluded_count, error_count, total_count, metric_version, segment
-                   FROM tb_eval_run_metrics WHERE run_id = ?""",
+                   FROM tb_eval_run_metrics WHERE run_id = %s""",
                 (run_id,),
             )
         ]
@@ -783,7 +873,7 @@ class EvalRepository:
         limit: int = 20,
     ) -> List[Dict[str, Any]]:
         """완료된 run들의 지표 시계열 (오래된 것부터)."""
-        placeholders = ", ".join("?" for _ in metric_keys)
+        placeholders = ", ".join("%s" for _ in metric_keys)
         sql = f"""SELECT r.run_id, r.created_at, r.run_type, m.metric_key, m.metric_value,
                          g.version AS goldset_version, d.name AS dataset_name
                   FROM tb_eval_runs r
@@ -793,11 +883,11 @@ class EvalRepository:
                   WHERE r.status = 'completed' AND m.metric_key IN ({placeholders})"""
         params: List[Any] = list(metric_keys)
         if collection_id is not None:
-            sql += " AND d.collection_id = ?"
+            sql += " AND d.collection_id = %s"
             params.append(collection_id)
         sql += """ AND r.run_id IN (
                       SELECT run_id FROM tb_eval_runs WHERE status = 'completed'
-                      ORDER BY run_id DESC LIMIT ?)
+                      ORDER BY run_id DESC LIMIT %s)
                   ORDER BY r.run_id"""
         params.append(limit)
         return [dict(r) for r in self._db.execute_query(sql, tuple(params))]

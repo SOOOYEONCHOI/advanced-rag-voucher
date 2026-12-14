@@ -1,0 +1,402 @@
+[
+  {
+    "query_key": "DS02-001",
+    "question": "NEOCON C2 원류 관리 공정의 주요 작업과 사용 Tool은?"
+  },
+  {
+    "query_key": "DS02-002",
+    "question": "중간 검수 공정의 작업 내용과 허용 기준은?"
+  },
+  {
+    "query_key": "DS02-003",
+    "question": "3CLN ROOM 반입구 포장 제거 작업 후 제조 담당자 확인 항목은?"
+  },
+  {
+    "query_key": "DS02-004",
+    "question": "판금·가공·구매품 부적합 발생 시 기록 항목과 조치 절차는?"
+  },
+  {
+    "query_key": "DS02-005",
+    "question": "FAN Module 조립 Step 4 COVER-2 측 FAN MESH 조립 방법과 확인 기준은?"
+  },
+  {
+    "query_key": "DS02-006",
+    "question": "FAN Module 조립 Step 9 배선 작업의 확인 사항과 작업 공수는?"
+  },
+  {
+    "query_key": "DS02-007",
+    "question": "FAN Module 조립 Step 11 고정 볼트류 마킹 대상과 확인 기준은?"
+  },
+  {
+    "query_key": "DS02-008",
+    "question": "FAN Module COVER-1 측 조립 시 중요 Point는?"
+  },
+  {
+    "query_key": "DS02-009",
+    "question": "재생 Heater Module HEATER_PIN(220V 단상) 조립 시 확인 항목과 중요 Point는?"
+  },
+  {
+    "query_key": "DS02-010",
+    "question": "재생 Heater Module Step 5(CASE_HEATER_C2_1 완료) 작업 내용과 확인 항목은?"
+  },
+  {
+    "query_key": "DS02-011",
+    "question": "재생 Heater Module Step 6 BOX_NEOCON_C2_COOLER 작업 방법과 확인 기준은?"
+  },
+  {
+    "query_key": "DS02-012",
+    "question": "재생 Heater Module Step 9(조립 완료) 확인 항목과 중요 Point는?"
+  },
+  {
+    "query_key": "DS02-013",
+    "question": "재생 Heater Module Step 3(HEATER_PIN 완료) 단계 중요 Point는?"
+  },
+  {
+    "query_key": "DS02-014",
+    "question": "중간 검수 성적서의 검수 항목 구성 순서는?"
+  },
+  {
+    "query_key": "DS02-015",
+    "question": "중간 검수 입고 단계 육안 검수 항목은?"
+  },
+  {
+    "query_key": "DS02-016",
+    "question": "Handy Pendant Emergency S/W Interlock 체크 방법과 결과는?"
+  },
+  {
+    "query_key": "DS02-017",
+    "question": "Bypass Door Open Interlock 체크 방법과 알람명은?"
+  },
+  {
+    "query_key": "DS02-018",
+    "question": "Heater SSR Alarm Interlock 체크 방법과 차단 범위는?"
+  },
+  {
+    "query_key": "DS02-019",
+    "question": "Supply·Return OverTemp Alarm 체크 방법은?"
+  },
+  {
+    "query_key": "DS02-020",
+    "question": "Power Box Smoke Interlock 체크 방법은?"
+  },
+  {
+    "query_key": "DS02-021",
+    "question": "출하검수 전장 Bolt Torque 측정 절차는?"
+  },
+  {
+    "query_key": "DS02-022",
+    "question": "Process Fan ELCB Alarm Interlock 체크 방법과 결과는?"
+  },
+  {
+    "query_key": "DS02-023",
+    "question": "Heater MC Alarm Interlock 체크 방법은?"
+  },
+  {
+    "query_key": "DS02-024",
+    "question": "지진방지 브라켓 설치(체결) 표준은?"
+  },
+  {
+    "query_key": "DS02-025",
+    "question": "설비 오염 관리(Cleaning) 기준은?"
+  },
+  {
+    "query_key": "DS02-026",
+    "question": "Rotor Timing Belt 검사 기준은?"
+  },
+  {
+    "query_key": "DS02-027",
+    "question": "가공품 수입검사 외관검사 항목과 Spec은?"
+  },
+  {
+    "query_key": "DS02-028",
+    "question": "전장 ASSY Connector 작업 상태 검사 기준은?"
+  },
+  {
+    "query_key": "DS02-029",
+    "question": "전장 ASSY 납땜 작업 상태 검사 기준은?"
+  },
+  {
+    "query_key": "DS02-030",
+    "question": "전장 ASSY 접지부 Bolt 사용 기준은?"
+  },
+  {
+    "query_key": "DS02-031",
+    "question": "접지 스티커 및 접지 저항값 표기 기준은?"
+  },
+  {
+    "query_key": "DS02-032",
+    "question": "전장 ASSY 넘버링 작업 상태 기준은?"
+  },
+  {
+    "query_key": "DS02-033",
+    "question": "판금·제관 가공품 외관 상태 기준은?"
+  },
+  {
+    "query_key": "DS02-034",
+    "question": "가공품 용접 상태 검사 기준은?"
+  },
+  {
+    "query_key": "DS02-035",
+    "question": "후처리 외관 상태 기준은?"
+  },
+  {
+    "query_key": "DS02-036",
+    "question": "단자대 및 Short Bar(Jumper) 검사 기준은?"
+  },
+  {
+    "query_key": "DS02-037",
+    "question": "미사용부(Spare) 막음 처리 기준은?"
+  },
+  {
+    "query_key": "DS02-038",
+    "question": "전장 Cable Tie 정리 상태 기준은?"
+  },
+  {
+    "query_key": "DS02-039",
+    "question": "Address·Dip S/W 상태 기준은?"
+  },
+  {
+    "query_key": "DS02-040",
+    "question": "전장 Part 규격 및 Layout 준수 기준은?"
+  },
+  {
+    "query_key": "DS02-041",
+    "question": "Part 규격별 전용 압착 공구 사용(CTQ) 기준은?"
+  },
+  {
+    "query_key": "DS02-042",
+    "question": "Cable 고정 기준(전장 ASSY 기본 품질 사양)은?"
+  },
+  {
+    "query_key": "DS02-043",
+    "question": "강전·약전 Cable 분리 기준은?"
+  },
+  {
+    "query_key": "DS02-044",
+    "question": "Cableveyor 용적율 및 Cable 배치 기준은?"
+  },
+  {
+    "query_key": "DS02-045",
+    "question": "Cable 정보 표기 기준은?"
+  },
+  {
+    "query_key": "DS02-046",
+    "question": "Cable 단자대 Cover 기준은?"
+  },
+  {
+    "query_key": "DS02-047",
+    "question": "Fan 동작 Alarm 눈 관리 기준은?"
+  },
+  {
+    "query_key": "DS02-048",
+    "question": "실린더 센서 I-Mark 기준은?"
+  },
+  {
+    "query_key": "DS02-049",
+    "question": "계장 눈으로 보는 관리(Visual management) 기준은?"
+  },
+  {
+    "query_key": "DS02-050",
+    "question": "더블 너트 사용 기준은?"
+  },
+  {
+    "query_key": "DS02-051",
+    "question": "Flat(Plate) Washer와 Spring Washer 사용 기준은?"
+  },
+  {
+    "query_key": "DS02-052",
+    "question": "장공(長孔) 사용 기준은?"
+  },
+  {
+    "query_key": "DS02-053",
+    "question": "공압 Fitting Hose 체결 및 I-Mark 기준은?"
+  },
+  {
+    "query_key": "DS02-054",
+    "question": "솔레노이드 밸브 배기 소음기 기준은?"
+  },
+  {
+    "query_key": "DS02-055",
+    "question": "압축공기 사용 구성품 선정 기준은?"
+  },
+  {
+    "query_key": "DS02-056",
+    "question": "설비 내부 배관 Tag 부착 간격 기준은?"
+  },
+  {
+    "query_key": "DS02-057",
+    "question": "체인형 Cableveyor 내 여유 공간 기준은?"
+  },
+  {
+    "query_key": "DS02-058",
+    "question": "케이블 굵기 선정 기준은?"
+  },
+  {
+    "query_key": "DS02-059",
+    "question": "중간 검수 Heater A'ssy 검수 기준은?"
+  },
+  {
+    "query_key": "DS02-060",
+    "question": "Power Box Over Temp 알람 기준 온도는?"
+  },
+  {
+    "query_key": "DS02-061",
+    "question": "수입 검사 LIST상 BOX_NEOCON_FAN_C2_1 도번은?"
+  },
+  {
+    "query_key": "DS02-062",
+    "question": "수입 검사 LIST상 BOX_NEOCON_C2_COOLER 도번은?"
+  },
+  {
+    "query_key": "DS02-063",
+    "question": "수입 검사 LIST상 COVER_COOLING FAN(C2_172) 도번은?"
+  },
+  {
+    "query_key": "DS02-064",
+    "question": "수입 검사 LIST상 ASSY_FRAME_PROFILE 품목별 도번은?"
+  },
+  {
+    "query_key": "DS02-065",
+    "question": "Main Frame 조립 FRAME_CVD_LAM, BRACKET_FRAME_CVD_LAM의 Part No.와 수량은?"
+  },
+  {
+    "query_key": "DS02-066",
+    "question": "Main Frame 조립 BRACKET_COOLING DUCT, BRACKET_POWER BOX의 Part No.와 수량은?"
+  },
+  {
+    "query_key": "DS02-067",
+    "question": "Main Frame 조립 BRACKET_FRAME, BRACKET_SENSOR, BRACKET_FRAME_SUPPORT의 Part No.와 수량은?"
+  },
+  {
+    "query_key": "DS02-068",
+    "question": "FAN Module 조립 Step 4 COVER-2 측 볼트 규격과 수량은?"
+  },
+  {
+    "query_key": "DS02-069",
+    "question": "FAN Module 조립 Step 6 REACT FAN 볼트 규격과 수량은?"
+  },
+  {
+    "query_key": "DS02-070",
+    "question": "FAN Module 조립 Step 7 COVER-1/PROCESS FAN 볼트 규격과 수량은?"
+  },
+  {
+    "query_key": "DS02-071",
+    "question": "FAN Module 조립 Step 8 SENSOR/CONTROLLER 자재 규격과 수량은?"
+  },
+  {
+    "query_key": "DS02-072",
+    "question": "RY01 릴레이 모델명과 입출력단 볼트 규격은?"
+  },
+  {
+    "query_key": "DS02-073",
+    "question": "MC1U 접촉기 모델명과 입출력단 볼트 규격은?"
+  },
+  {
+    "query_key": "DS02-074",
+    "question": "ELCB01U~ELCB04U 모델 및 정격과 볼트 규격은?"
+  },
+  {
+    "query_key": "DS02-075",
+    "question": "Loctite 강도별 종류와 용도는?"
+  },
+  {
+    "query_key": "DS02-076",
+    "question": "YEST 8계통 I-Marking 기준 버전은?"
+  },
+  {
+    "query_key": "DS02-077",
+    "question": "출하검수 Main Software version은?"
+  },
+  {
+    "query_key": "DS02-078",
+    "question": "가공품 검사성적서 DOC No.와 Rev No.는?"
+  },
+  {
+    "query_key": "DS02-079",
+    "question": "공통 전장 ASSY품 검사성적서 문서 번호는?"
+  },
+  {
+    "query_key": "DS02-080",
+    "question": "8 Category Check sheet 문서 번호와 계통별 항목 수는?"
+  },
+  {
+    "query_key": "DS02-081",
+    "question": "현열 교환기 품번과 부품 사진?"
+  },
+  {
+    "query_key": "DS02-082",
+    "question": "TC Sensor 품번·수량과 부품 사진?"
+  },
+  {
+    "query_key": "DS02-083",
+    "question": "Rotor 수입검사 도면 검토 사항과 제품 도해?"
+  },
+  {
+    "query_key": "DS02-084",
+    "question": "Rotor 수입검사 일반공차표와 샘플링 검사표?"
+  },
+  {
+    "query_key": "DS02-085",
+    "question": "공통 전장 Assy품 Torque Check sheet 기록 항목과 SEC Torque 기준 참조 자료?"
+  },
+  {
+    "query_key": "DS02-086",
+    "question": "공통 전장 Assy품 접지저항 Check sheet 기록 항목과 접지저항 기준 참조 자료?"
+  },
+  {
+    "query_key": "DS02-087",
+    "question": "BOM과 반입품 대조 작업 사진과 확인 항목?"
+  },
+  {
+    "query_key": "DS02-088",
+    "question": "PROCESS FAN 조립 작업 사진과 중요 Point?"
+  },
+  {
+    "query_key": "DS02-089",
+    "question": "REACT PAD 조립 작업 사진과 확인 기준?"
+  },
+  {
+    "query_key": "DS02-090",
+    "question": "볼트 체결 후 아이 마킹 검사법 그림?"
+  },
+  {
+    "query_key": "DS02-091",
+    "question": "제습 Rotor 조립 전 Part List 확인 작업 사진과 확인 항목?"
+  },
+  {
+    "query_key": "DS02-092",
+    "question": "HANDLE_AL 체결 작업 사진과 주의사항?"
+  },
+  {
+    "query_key": "DS02-093",
+    "question": "ROTOR CASE 외관 고정 작업 사진과 확인 기준?"
+  },
+  {
+    "query_key": "DS02-094",
+    "question": "Recheck Sheet 접지 Cable 고체결 불량 사례 사진?"
+  },
+  {
+    "query_key": "DS02-095",
+    "question": "Recheck Sheet TB COM 단자 내 이물·오염 사례 사진?"
+  },
+  {
+    "query_key": "DS02-096",
+    "question": "Recheck Sheet 전장 Box 내부 Cable Tie Cutting 누락 사례 사진?"
+  },
+  {
+    "query_key": "DS02-097",
+    "question": "Recheck Sheet Sensor류 고정 Bolt I-Marking 누락 사례 사진?"
+  },
+  {
+    "query_key": "DS02-098",
+    "question": "Recheck Sheet PLC I/O TB [F24A] 단자 I-Marking 불량 사례 사진?"
+  },
+  {
+    "query_key": "DS02-099",
+    "question": "출하검수 Cleaning 검사 대상과 참고 사진?"
+  },
+  {
+    "query_key": "DS02-100",
+    "question": "출하검수 전장 Box 내부 발열·Torque 측정 Point와 위치 사진?"
+  }
+]

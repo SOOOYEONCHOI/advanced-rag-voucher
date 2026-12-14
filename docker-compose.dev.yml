@@ -64,7 +64,10 @@ services:
       - DEV_BOOTSTRAP_ADMIN=${DEV_BOOTSTRAP_ADMIN}
       - DEV_BOOTSTRAP_ADMIN_ID=${DEV_BOOTSTRAP_ADMIN_ID}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
-    user: root                            # 볼륨 마운트 권한 문제 방지
+      # 2026.12.01(sooyeon.choi) 추가 - 빈 DB(postgres 볼륨 새로 만듦)로 기동하면 DB에 등록되지 않은 Qdrant 데이터(컬렉션·문서 포인트)를
+      #   지운다. Qdrant 볼륨은 남아 예전 포인트가 검색에 섞이기 때문. 끄려면 .env에 DEV_RESET_QDRANT_ON_FRESH_DB=false
+      - DEV_RESET_QDRANT_ON_FRESH_DB=${DEV_RESET_QDRANT_ON_FRESH_DB:-true}
+    user: root                           # 볼륨 마운트 권한 문제 방지
     volumes:
       - ./adrag_backend:/app               # 소스 코드 실시간 반영 (--reload 연동)
       # - /opt/venv                         # 가상환경을 소스 마운트로 덮어쓰지 않도록 격리

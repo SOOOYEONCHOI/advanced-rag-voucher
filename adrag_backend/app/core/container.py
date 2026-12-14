@@ -118,8 +118,10 @@ class PipelineContainer:
     def query_preprocessor(self) -> QueryPreprocessorProtocol:
         """규칙 기반 질의 전처리기 (기본: Kiwi 기반 QueryPreprocessor)."""
         # 2026.11.10(sooyeon.choi) 수정 - 법령 표기 정규화 여부를 설정값으로 전달
+        # 2026.12.08(sooyeon.choi) 수정 - 추출 키워드 조사 제거 여부 전달
         return QueryPreprocessor(
-            law_notation_normalize=getattr(self.settings, "query_law_notation_normalize", True)
+            law_notation_normalize=getattr(self.settings, "query_law_notation_normalize", True),
+            keyword_strip_particles=getattr(self.settings, "query_keyword_strip_particles", False),
         )
 
     @cached_property

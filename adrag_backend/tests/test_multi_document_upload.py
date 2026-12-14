@@ -39,7 +39,7 @@ def seed_upload_db(*users):
     )
     for user_id in users:
         db.execute_update(
-            "INSERT INTO tb_users (user_id, user_pwd, role) VALUES (?, 'x', 'user') ON CONFLICT DO NOTHING", (user_id,)
+            "INSERT INTO tb_users (user_id, user_pwd, role) VALUES (%s, 'x', 'user') ON CONFLICT DO NOTHING", (user_id,)
         )
 
 

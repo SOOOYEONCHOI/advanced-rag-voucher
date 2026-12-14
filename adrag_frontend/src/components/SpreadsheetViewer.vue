@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <div v-if="isOpen" class="sheet-viewer-overlay" role="dialog" aria-modal="true" aria-label="원본 Excel 시트 보기" @click.self="close">
-      <section class="sheet-viewer">
+      <section v-dialog-focus="'.sheet-close-btn'" class="sheet-viewer" tabindex="-1">
         <header class="sheet-viewer-header">
           <div class="excel-app-icon"><i class="fa-solid fa-file-excel"></i></div>
           <div class="sheet-viewer-title">
@@ -12,7 +12,7 @@
             <i :class="downloading ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-download'"></i>
             <span>Excel 다운로드</span>
           </button>
-          <button ref="closeButton" type="button" class="sheet-close-btn" aria-label="닫기" @click="close"><span>닫기</span><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="sheet-close-btn" aria-label="닫기" @click="close"><span>닫기</span><i class="fa-solid fa-xmark"></i></button>
         </header>
 
         <div v-if="loading" class="sheet-viewer-status" role="status">
@@ -45,8 +45,9 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { chatApi } from '../api/chatApi';
+import { vDialogFocus } from '../utils/dialogKeydown';
 import { createSafeExcelCopy } from '../utils/sanitizeExcelWorkbook';
 
 const emit = defineEmits(['toast']);
@@ -58,7 +59,6 @@ const previewUrl = ref('');
 const citation = ref(null);
 const documentId = ref('');
 const filename = ref('');
-const closeButton = ref(null);
 let loadVersion = 0;
 
 const locationLabel = computed(() => [citation.value?.sheet_name, citation.value?.source_range].filter(Boolean).join(' · ') || '원본 Excel');
@@ -105,7 +105,6 @@ const open = async (targetCitation, targetDocumentId) => {
   isOpen.value = true;
   document.body.classList.add('sheet-viewer-open');
   await nextTick();
-  closeButton.value?.focus();
   await loadCurrent();
 };
 
@@ -164,16 +163,11 @@ const downloadWorkbook = async (targetCitation, targetDocumentId) => {
 };
 
 const downloadCurrent = () => downloadWorkbook(citation.value, documentId.value);
-const onKeydown = (event) => {
-  if (isOpen.value && event.key === 'Escape') close();
-};
 
 defineExpose({ open, download: downloadWorkbook });
-onMounted(() => document.addEventListener('keydown', onKeydown));
 onBeforeUnmount(() => {
   loadVersion += 1;
   revokePreviewUrl();
-  document.removeEventListener('keydown', onKeydown);
   document.body.classList.remove('sheet-viewer-open');
 });
 </script>
@@ -189,6 +183,9 @@ onBeforeUnmount(() => {
   padding: 24px;
   background: rgba(15, 23, 42, 0.68);
   backdrop-filter: blur(2px);
+}
+.sheet-viewer:focus {
+  outline: none;
 }
 .sheet-viewer {
   display: flex;
@@ -338,7 +335,10 @@ onBeforeUnmount(() => {
   .sheet-viewer-overlay {
     padding: 8px;
   }
-  .sheet-viewer {
+  .sheet-viewer:focus {
+  outline: none;
+}
+.sheet-viewer {
     width: 100%;
     height: 96vh;
     height: 96dvh;

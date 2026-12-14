@@ -32,7 +32,7 @@
 3. `.env`·비밀번호·내부 IP·원본 문서·추출 이미지를 코드·문서·로그·보고서에 쓰지 않는다. 변수 **이름**만 언급한다. 챗봇 목업 HTML에는 샘플 엑셀에서 뽑은 이미지가 들어 있으므로 **읽기만 하고 수정·복사·커밋하지 않는다**(목업 이미지·데이터를 화면 코드나 테스트 데이터로 옮기지 않는다).
 4. RDB는 PostgreSQL 16, 벡터는 Qdrant, 작업 큐는 PostgreSQL 작업 테이블(`tb_ingest_job`). **Redis·Celery·RQ 도입 금지.** 스키마 변경은 Alembic revision(upgrade·downgrade)으로만.
 5. `excel_ingest`의 추출 규칙과 docling-parser 서버 코드는 수정하지 않는다. 바꿔야 하면 이유·영향을 보고하고 승인 후 진행.
-6. 새 기능은 설정값으로 켜고 끌 수 있게 하고, 기본값은 기존 동작을 깨지 않게 한다.
+6. (삭제 2026-12-11 — 새 기능을 설정값으로 켜고 끄는 의무 없음. 다른 문서의 규칙 7~9 번호 참조 유지를 위해 번호만 남김)
 7. 문서·사진 등 데이터는 사내망 밖으로 보내지 않는다. 외부 AI API를 호출하지 않는다(모델은 모두 GPU 서버 자체 서빙).
 8. 권한 없는 문서의 내용·이미지는 검색·답변·출처·이미지 API 어디에도 나오면 안 된다(권한 판단 함수는 한 곳).
 9. `docs/requirements/`의 엑셀과 `docs/design/mockups/`의 HTML은 읽기 전용이다. 바꿔야 할 내용은 Phase 보고서의 "요구사항 정의서·기능 목록에 반영할 것" 절에 적는다.
@@ -54,7 +54,7 @@ docker-compose -f docker-compose.dev.yml up -d --no-deps backend          # dev 
 # adrag_backend 폴더에서 (로컬 Python, .env의 POSTGRES_HOST=localhost)
 python init_database.py                                   # alembic upgrade head + 스키마 버전 확인
 python scripts/create_admin.py                            # 관리자 계정 생성(고정 시드 없음). dev 컨테이너는 .env ADMIN_PASSWORD로 자동 생성(D-19)
-python scripts/migrate_sqlite_to_postgres.py --dry-run    # SQLite → PostgreSQL 이관 검증
+python scripts/cleanup_qdrant_unregistered.py [--apply]        # DB에 없는 Qdrant 컬렉션·문서 포인트 정리(dev 전용, 로컬은 QDRANT_HOST=localhost). 빈 DB로 dev 기동 시 자동(DEV_RESET_QDRANT_ON_FRESH_DB)
 pytest -q -m "not e2e and not voice" --basetemp=<짧은 경로>   # 테스트 DB는 하나의 pytest만 동시에
 # 적재 워커: Phase 3에서 확정 (현재는 앱 프로세스 안 asyncio 큐)
 ```

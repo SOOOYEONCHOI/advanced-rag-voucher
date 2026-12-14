@@ -8,6 +8,7 @@ from app.repositories.ingest_job_repository import IngestJobRepository
 from app.services.ingest_service import IngestService
 from app.parsers.document_types import DocumentTypeMismatchError
 from app.ingest.drawing.common import DrawingError  # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가
+from app.services.error_log_service import get_error_log_service  # 2026.12.03(sooyeon.choi) 추가 - 오류 관리
 from app.utils.log.log import LoggingLogger
 
 logger = LoggingLogger().getLogger(__name__)
@@ -135,6 +136,11 @@ class IngestJobManager:
                 error=str(exc),
                 # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - 도면 처리 오류 코드(E_…)도 남긴다
                 error_code=(exc.error_code if isinstance(exc, (DocumentTypeMismatchError, DrawingError)) else None),
+            )
+            # 2026.12.03(sooyeon.choi) 추가 - 오류 관리: 적재 실패를 코드로 분류해 기록(E01·E02·E03 04·E05·E99, 실패해도 무시)
+            await asyncio.to_thread(
+                get_error_log_service().record_ingest_failure,
+                job_id=job_id, step=step, exc=exc, request=request,
             )
 
 

@@ -1,0 +1,14 @@
+.hint { margin-top: 0.5rem; }
+.mini-badge { font-size: 0.72rem; padding: 2px 7px; border-radius: 8px; background: #e2e8f0; color: #475569; }
+.mini-badge.good { background: #dcfce7; color: #15803d; }
+.mini-badge.warn { background: #fef9c3; color: #a16207; }
+.mini-badge.bad { background: #fee2e2; color: #b91c1c; }
+.mini-badge.na { background: #f1f5f9; color: #94a3b8; }
+.modal-head { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid #e2e8f0; position: sticky; top: 0; background: #fff; z-index: 1; }
+.modal-head h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 1rem; font-weight: 700; }
+.modal-actions { padding: 0.8rem 1.25rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; position: sticky; bottom: 0; background: #fff; }
+
+@media (max-width: 768px) {
+  .modal-head { padding: 0.85rem 1rem; }
+  .modal-actions { padding: 0.7rem 1rem; }
+}

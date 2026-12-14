@@ -103,12 +103,12 @@ async def main() -> int:
     db = get_database_manager()
     collection = f"phase4_eval_{datetime.now().strftime('%Y%m%d%H%M%S')}"
     collection_id = db.execute_query(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?) RETURNING collection_id",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s) RETURNING collection_id",
         (collection, collection),
     )[0][0]
     db.execute_update(
         """INSERT INTO tb_users (user_id, user_pwd, user_name, role, is_active)
-           VALUES (?, '!', 'Phase4 평가', 'admin', true) ON CONFLICT (user_id) DO NOTHING""",
+           VALUES (%s, '!', 'Phase4 평가', 'admin', true) ON CONFLICT (user_id) DO NOTHING""",
         (EVAL_USER,),
     )
     service = IngestService()
@@ -183,10 +183,10 @@ async def main() -> int:
                     print(f"[cleanup] 문서 삭제 실패 {document_id}: {exc}", file=sys.stderr)
             service.vector_repo.delete_collection(collection)
             with db.get_connection() as conn:
-                conn.execute("DELETE FROM tb_document_events WHERE collection_id=?", (collection_id,))
-                conn.execute("DELETE FROM tb_documents WHERE collection_id=?", (collection_id,))
-                conn.execute("DELETE FROM tb_collections WHERE collection_id=?", (collection_id,))
-                conn.execute("DELETE FROM tb_users WHERE user_id=?", (EVAL_USER,))
+                conn.execute("DELETE FROM tb_document_events WHERE collection_id=%s", (collection_id,))
+                conn.execute("DELETE FROM tb_documents WHERE collection_id=%s", (collection_id,))
+                conn.execute("DELETE FROM tb_collections WHERE collection_id=%s", (collection_id,))
+                conn.execute("DELETE FROM tb_users WHERE user_id=%s", (EVAL_USER,))
                 conn.execute(
                     """DELETE FROM tb_image_assets a WHERE NOT EXISTS
                        (SELECT 1 FROM tb_image_placements p WHERE p.image_id = a.image_id)"""

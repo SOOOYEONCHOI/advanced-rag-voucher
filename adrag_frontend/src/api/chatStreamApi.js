@@ -1,4 +1,4 @@
-import { getAuthHeaders } from './http';
+import { sessionHeaders } from './http';
 import { TEMPORARY_ERROR_MESSAGE } from '../constants/userMessages';
 
 export const parseSSEStream = async function* (reader) {
@@ -64,7 +64,7 @@ export const chatStreamApi = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...getAuthHeaders(),
+        ...sessionHeaders,
       },
       body: JSON.stringify(payload),
       signal,

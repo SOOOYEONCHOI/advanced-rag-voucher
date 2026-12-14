@@ -25,8 +25,10 @@ from excel_ingest.export_md import export_markdown, safe_name
 from excel_ingest.parser import ParseResult, parse_workbook
 
 from app.ingest.file_router import LEGACY_XLS_EXTENSION, file_extension
-# 2026.11.26(sooyeon.choi) 추가 - 흐름도 좌표 보강 + 이름 매칭(FLOWCHART_GEOM_ENABLED, A안)
+# 2026.11.26(sooyeon.choi) 추가 - 흐름도 좌표 보강 + 이름 매칭(FLOWCHART_GEOM_ENABLED)
 from app.ingest.excel_vlm.pipeline import FlowchartImageOptions, enrich_flowcharts, write_flow_markdown
+# 2026.12.10(sooyeon.choi) 추가 - 일반 엑셀 자동 분기(EXCEL_GENERAL_MODE)
+from app.ingest.excel_general import PROFILE_GENERAL, detect_profile, rebuild_table_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +51,8 @@ class ExcelIngestOutput:
     flowchart: Optional[dict[str, Any]] = None
     # 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED): 구역별 PNG(사진 자원 행은 파이프라인에서)
     flow_images: list[dict[str, Any]] = field(default_factory=list)
+    # 2026.12.10(sooyeon.choi) 추가 - 일반 엑셀 판정 결과(EXCEL_GENERAL_MODE=off면 None → 요약 기존과 같음)
+    excel_profile: Optional[dict[str, Any]] = None
 
     def summary(self) -> dict[str, Any]:
         doc = self.result.ir.get("doc", {})
@@ -75,6 +79,8 @@ class ExcelIngestOutput:
             "md_dir": self.md_dir,
             # 2026.11.26(sooyeon.choi) 추가 - 흐름도 보강 결과(켜져 있을 때만)
             **({"flowchart": self.flowchart} if self.flowchart is not None else {}),
+            # 2026.12.10(sooyeon.choi) 추가 - 일반 엑셀 판정 결과(켜져 있을 때만)
+            **({"excel_profile": self.excel_profile} if self.excel_profile is not None else {}),
         }
 
 
@@ -134,9 +140,12 @@ def run_excel_ingest(
     flowchart_append_stage_flow: bool = True,
     excel_vlm_enabled: bool = False,
     flowchart_image: Optional[FlowchartImageOptions] = None,
+    general_mode: str = "off",
+    general_chunk_chars: int = 800,
 ) -> ExcelIngestOutput:
     doc_key = doc_key_for(filename)
     enrichment = None
+    excel_profile = None
     with tempfile.TemporaryDirectory(prefix="excel_ingest_") as work_dir:
         source = path
         if file_extension(filename) == LEGACY_XLS_EXTENSION:
@@ -151,6 +160,20 @@ def run_excel_ingest(
         except Exception as exc:
             logger.error("[EXCEL][step=parse] 실패 filename=%s: %s", filename, exc, exc_info=True)
             raise ExcelIngestError(f"엑셀 파일을 읽지 못했습니다: {exc}") from exc
+        # 2026.12.10(sooyeon.choi) 추가 - 일반 엑셀 자동 분기: SOP 시트가 없는 문서는 표 청크(table_section)만 다시 만든다.
+        #   변환본(.xls)이 남아 있는 이 안에서, md 출력 전에(chunks.md에 반영). 실패하면 excel_ingest 청크 유지
+        if general_mode == "auto":
+            profile, reason = detect_profile(result.ir)
+            excel_profile = {"profile": profile, "reason": reason}
+            if profile == PROFILE_GENERAL:
+                try:
+                    excel_profile.update(rebuild_table_chunks(
+                        source, result, model=model or None, chunk_chars=general_chunk_chars,
+                    ))
+                    logger.info("[EXCEL][step=general] 완료 filename=%s %s", filename, excel_profile)
+                except Exception as exc:  # 일반 처리 실패는 적재를 막지 않는다(기존 청크 유지)
+                    logger.warning("[EXCEL][step=general] 실패(기존 청크 유지) filename=%s: %s", filename, exc, exc_info=True)
+                    excel_profile["error"] = str(exc)
         # 2026.11.26(sooyeon.choi) 추가 - 흐름도 보강은 변환본(.xls)이 남아 있는 이 안에서, md 출력 전에(chunks.md에 반영)
         if flowchart_geom:
             try:
@@ -175,7 +198,7 @@ def run_excel_ingest(
             md_dir = _export(result, doc_key, job_id, filename, md_save_dir, keep_last)
         except Exception as exc:  # 확인용 출력 실패는 적재를 막지 않는다
             logger.warning("[EXCEL][step=md_export] 실패(무시) filename=%s job_id=%s: %s", filename, job_id, exc)
-    output = ExcelIngestOutput(result=result, doc_key=doc_key, md_dir=md_dir)
+    output = ExcelIngestOutput(result=result, doc_key=doc_key, md_dir=md_dir, excel_profile=excel_profile)
     if enrichment is not None:
         output.flow_graphs, output.flowchart = enrichment.graphs, enrichment.summary
         output.flow_images = enrichment.images

@@ -9,6 +9,11 @@ export const evalApi = {
   listDatasets() {
     return http.get('/eval/datasets', adminAuthConfig());
   },
+  // 2026.12.04(sooyeon.choi) 추가 - 질의셋 파일(xlsx/CSV) 업로드로 평가 데이터셋 만들기.
+  //   formData: file, collection_id, name, match_threshold(선택). Content-Type은 axios가 정한다
+  importDataset(formData) {
+    return http.post('/eval/datasets/import', formData, adminAuthConfig());
+  },
   getDataset(datasetId) {
     return http.get(`/eval/datasets/${datasetId}`, adminAuthConfig());
   },

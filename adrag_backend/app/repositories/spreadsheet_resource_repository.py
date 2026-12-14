@@ -22,7 +22,7 @@ class SpreadsheetResourceRepository:
 
     def get(self, resource_id: str) -> dict[str, Any] | None:
         rows = self.db.execute_query(
-            "SELECT * FROM tb_spreadsheet_resources WHERE resource_id=?",
+            "SELECT * FROM tb_spreadsheet_resources WHERE resource_id=%s",
             (resource_id,),
         )
         if not rows:
@@ -30,7 +30,7 @@ class SpreadsheetResourceRepository:
         return self._decode(dict(rows[0]))
 
     def list_by_document(self, document_id: str, include_deleted: bool = False) -> list[dict[str, Any]]:
-        query = "SELECT * FROM tb_spreadsheet_resources WHERE document_id=?"
+        query = "SELECT * FROM tb_spreadsheet_resources WHERE document_id=%s"
         if not include_deleted:
             query += " AND status!='deleted'"
         return [self._decode(dict(row)) for row in self.db.execute_query(query, (document_id,))]
@@ -38,7 +38,7 @@ class SpreadsheetResourceRepository:
     # 2026.10.16 추가 - Phase 2: staging은 tb_spreadsheet_staging_resources에 따로 둔다
     def get_staging(self, resource_id: str) -> dict[str, Any] | None:
         rows = self.db.execute_query(
-            "SELECT *, 'staging' AS status FROM tb_spreadsheet_staging_resources WHERE resource_id=?",
+            "SELECT *, 'staging' AS status FROM tb_spreadsheet_staging_resources WHERE resource_id=%s",
             (resource_id,),
         )
         return self._decode(dict(rows[0])) if rows else None
@@ -46,11 +46,11 @@ class SpreadsheetResourceRepository:
     # 2026.10.16 수정 - Phase 2: staging 행(status='staging')과 이미 확정된 행을 함께 돌려준다
     def list_by_parse_job(self, parse_job_id: str) -> list[dict[str, Any]]:
         staging = self.db.execute_query(
-            "SELECT *, 'staging' AS status FROM tb_spreadsheet_staging_resources WHERE parse_job_id=?",
+            "SELECT *, 'staging' AS status FROM tb_spreadsheet_staging_resources WHERE parse_job_id=%s",
             (parse_job_id,),
         )
         committed = self.db.execute_query(
-            "SELECT * FROM tb_spreadsheet_resources WHERE parse_job_id=?",
+            "SELECT * FROM tb_spreadsheet_resources WHERE parse_job_id=%s",
             (parse_job_id,),
         )
         return [self._decode(dict(row)) for row in [*staging, *committed]]
@@ -73,7 +73,7 @@ class SpreadsheetResourceRepository:
                 resource_id,document_id,parse_job_id,resource_type,resource_path,
                 content_hash,mime_type,file_size,sheet_id,sheet_name,from_cell,to_cell,
                 linked_block_id,linked_record_ids,surrounding_range,surrounding_text
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 metadata["resource_id"], metadata["document_id"], metadata["parse_job_id"],
                 metadata["resource_type"], metadata["resource_path"], metadata["content_hash"],
@@ -91,32 +91,32 @@ class SpreadsheetResourceRepository:
         with self.db.get_connection() as conn:
             conn.execute(
                 f"""INSERT INTO tb_spreadsheet_resources({_COMMIT_COLUMNS}, resource_path, status)
-                    SELECT {_COMMIT_COLUMNS}, ?, ? FROM tb_spreadsheet_staging_resources WHERE resource_id=?
+                    SELECT {_COMMIT_COLUMNS}, %s, %s FROM tb_spreadsheet_staging_resources WHERE resource_id=%s
                     ON CONFLICT (resource_id) DO UPDATE SET resource_path=excluded.resource_path,
                                                             status=excluded.status""",
                 (resource_path, status, resource_id),
             )
-            conn.execute("DELETE FROM tb_spreadsheet_staging_resources WHERE resource_id=?", (resource_id,))
+            conn.execute("DELETE FROM tb_spreadsheet_staging_resources WHERE resource_id=%s", (resource_id,))
 
     # 2026.08.27(sooyeon.choi) 추가 - 분석 상태 전이
     def set_status(self, resource_id: str, status: str) -> None:
         self.db.execute_update(
             """UPDATE tb_spreadsheet_resources
-               SET status=?, updated_at=CURRENT_TIMESTAMP WHERE resource_id=?""",
+               SET status=%s, updated_at=CURRENT_TIMESTAMP WHERE resource_id=%s""",
             (status, resource_id),
         )
 
     def mark_deleted_by_document(self, document_id: str) -> None:
         self.db.execute_update(
             """UPDATE tb_spreadsheet_resources
-               SET status='deleted', updated_at=CURRENT_TIMESTAMP WHERE document_id=?""",
+               SET status='deleted', updated_at=CURRENT_TIMESTAMP WHERE document_id=%s""",
             (document_id,),
         )
 
     def delete_staging_by_parse_job(self, parse_job_id: str) -> None:
         # 2026.10.16 수정 - Phase 2: staging 전용 테이블에서 삭제
         self.db.execute_update(
-            "DELETE FROM tb_spreadsheet_staging_resources WHERE parse_job_id=?",
+            "DELETE FROM tb_spreadsheet_staging_resources WHERE parse_job_id=%s",
             (parse_job_id,),
         )
 
@@ -126,7 +126,7 @@ class SpreadsheetResourceRepository:
             """INSERT INTO tb_spreadsheet_resource_analyses(
                 analysis_id,resource_id,document_id,analysis_version,method,model,model_version,
                 prompt_version,pipeline_version,status,result_path,text,confidence
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 analysis["analysis_id"], analysis["resource_id"], analysis["document_id"],
                 analysis["analysis_version"], analysis["method"], analysis.get("model"),
@@ -141,7 +141,7 @@ class SpreadsheetResourceRepository:
             dict(row)
             for row in self.db.execute_query(
                 """SELECT * FROM tb_spreadsheet_resource_analyses
-                   WHERE resource_id=? ORDER BY analysis_version""",
+                   WHERE resource_id=%s ORDER BY analysis_version""",
                 (resource_id,),
             )
         ]
@@ -149,14 +149,14 @@ class SpreadsheetResourceRepository:
     def latest_analysis_version(self, resource_id: str) -> int:
         rows = self.db.execute_query(
             """SELECT MAX(analysis_version) AS version
-               FROM tb_spreadsheet_resource_analyses WHERE resource_id=?""",
+               FROM tb_spreadsheet_resource_analyses WHERE resource_id=%s""",
             (resource_id,),
         )
         return int(dict(rows[0])["version"] or 0) if rows else 0
 
     def delete_analyses_by_document(self, document_id: str) -> None:
         self.db.execute_update(
-            "DELETE FROM tb_spreadsheet_resource_analyses WHERE document_id=?",
+            "DELETE FROM tb_spreadsheet_resource_analyses WHERE document_id=%s",
             (document_id,),
         )
 

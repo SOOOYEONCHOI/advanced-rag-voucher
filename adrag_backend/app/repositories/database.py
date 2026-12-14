@@ -1,17 +1,17 @@
-"""PostgreSQL 연결·트랜잭션과 기존 저장소 코드와의 호환 계층 (2026.10.16 Phase 1.5).
+"""PostgreSQL 연결·트랜잭션 관리와 저장소용 결과 변환
 
 설계: docs/design/phase-1_5_PostgreSQL_전환_설계.md 3장 (DB-01, N-9, N-10)
 
 - SQLAlchemy 엔진(``postgresql+psycopg``)의 커넥션 풀을 쓴다. 스키마는 Alembic(``migrations/``)으로만 바꾼다.
-- 기존 저장소가 쓰던 ``DatabaseManager`` 인터페이스(get_connection / execute_query / execute_update /
-  execute_many)를 그대로 제공한다.
-- 호환 변환
-  * SQL의 ``?`` 자리표시자 → ``%s`` (``to_driver_sql``)
-  * 결과 값: timestamptz → KST ISO 문자열(``YYYY-MM-DDTHH:MM:SS+09:00``), json/jsonb → JSON 문자열, boolean → 1/0
-  * 결과 행: ``Row`` (이름·순번 접근, ``dict(row)``)
+- 저장소에 ``DatabaseManager`` 인터페이스(get_connection / execute_query / execute_update /
+  execute_many)를 제공한다.
+- SQL은 psycopg 문법을 그대로 쓴다: 자리표시자 ``%s``, SQL 안의 리터럴 ``%``는 ``%%``.
+  파라미터가 없어도 빈 튜플을 넘기므로 ``%%`` 규칙은 모든 SQL에 똑같이 적용된다.
+- 결과 값: timestamptz → KST ISO 문자열(``YYYY-MM-DDTHH:MM:SS+09:00``), json/jsonb → JSON 문자열, boolean → 1/0
+- 결과 행: ``Row`` (이름·순번 접근, ``dict(row)``)
 - 같은 실행 흐름에서 ``get_connection()``을 중첩 호출하면 같은 트랜잭션을 공유하고, 가장 바깥 블록이 끝날 때 커밋한다.
 """
-# 2026.10.16 Phase 1.5 - SQLite DatabaseManager(스레드별 연결 + 기동 시 런타임 마이그레이션)를 대체
+# 2026.12.14(sooyeon.choi) 수정 - 옛 DB 호환 계층 제거: 자리표시자 변환 함수 삭제, SQL은 %s 직접 사용
 
 from __future__ import annotations
 
@@ -63,67 +63,10 @@ def build_database_url(settings=None) -> URL:
     )
 
 
-# ── 자리표시자 변환 ─────────────────────────────────────────────────────────────
-
-def to_driver_sql(sql: str) -> str:
-    """SQLite식 ``?``를 psycopg ``%s``로 바꾸고 ``%``를 ``%%``로 이스케이프한다.
-
-    작은따옴표 문자열·큰따옴표 식별자·주석 안의 ``?``는 그대로 둔다(``%``는 모든 곳에서 이스케이프 —
-    psycopg는 파라미터가 있으면 질의 전체에서 ``%``를 해석한다). PostgreSQL JSON 연산자 ``?``·``?|``·``?&``는
-    이 계층을 거치면 자리표시자로 바뀌므로 쓰지 않는다(필요하면 ``jsonb_exists`` 함수 사용).
-    """
-    out: list[str] = []
-    i, n = 0, len(sql)
-    state = None  # None | "'" | '"' | "--" | "/*"
-    while i < n:
-        ch = sql[i]
-        nxt = sql[i + 1] if i + 1 < n else ""
-        if ch == "%":
-            out.append("%%")
-            i += 1
-            continue
-        if state is None:
-            if ch == "?":
-                out.append("%s")
-            elif ch in ("'", '"'):
-                state = ch
-                out.append(ch)
-            elif ch == "-" and nxt == "-":
-                state = "--"
-                out.append("--")
-                i += 1
-            elif ch == "/" and nxt == "*":
-                state = "/*"
-                out.append("/*")
-                i += 1
-            else:
-                out.append(ch)
-        elif state in ("'", '"'):
-            out.append(ch)
-            if ch == state:
-                if nxt == state:  # '' 또는 "" 이스케이프
-                    out.append(nxt)
-                    i += 1
-                else:
-                    state = None
-        elif state == "--":
-            out.append(ch)
-            if ch == "\n":
-                state = None
-        else:  # "/*"
-            out.append(ch)
-            if ch == "*" and nxt == "/":
-                out.append("/")
-                i += 1
-                state = None
-        i += 1
-    return "".join(out)
-
-
 # ── 값 변환 (연결마다 등록) ─────────────────────────────────────────────────────
 
 class _KstIsoTimestamptzLoader(TimestamptzLoader):
-    """timestamptz → ``YYYY-MM-DDTHH:MM:SS+09:00`` (기존 SQLite 저장 형식)."""
+    """timestamptz → ``YYYY-MM-DDTHH:MM:SS+09:00`` (저장소·API가 쓰는 KST 문자열 형식)."""
 
     def load(self, data):
         value: datetime = super().load(data)
@@ -138,7 +81,7 @@ class _JsonTextLoader(Loader):
 
 
 class _BoolIntLoader(Loader):
-    """boolean → 1/0 (기존 0/1 정수 컬럼과 같은 값)."""
+    """boolean → 1/0 (저장소 코드가 비교하는 정수 값)."""
 
     def load(self, data):
         return 1 if bytes(data) == b"t" else 0
@@ -155,7 +98,7 @@ def _register_loaders(dbapi_connection) -> None:
 # ── 결과 행 ─────────────────────────────────────────────────────────────────────
 
 class Row(Sequence):
-    """``sqlite3.Row``와 같은 사용 방식(``row["col"]``, ``row[0]``, ``dict(row)``, ``row.keys()``)."""
+    """결과 행: 이름·순번 접근(``row["col"]``, ``row[0]``), ``dict(row)``, ``row.keys()``를 지원한다."""
 
     __slots__ = ("_keys", "_values", "_index")
 
@@ -189,14 +132,14 @@ def _wrap_error(statement: str, params: Any, exc: psycopg.Error) -> DBAPIError:
 
 
 class _Cursor:
-    """psycopg 커서 래퍼: ``?`` 변환, ``Row`` 반환, ``lastrowid`` 거부."""
+    """psycopg 커서 래퍼: ``Row`` 반환, 예외 감싸기, ``lastrowid`` 거부."""
 
     def __init__(self, cursor) -> None:
         self._cursor = cursor
 
     def execute(self, sql: str, params: Optional[Iterable[Any]] = None) -> "_Cursor":
         # 파라미터가 없어도 빈 튜플을 넘겨 '%%' 이스케이프가 항상 같은 규칙으로 처리되게 한다
-        statement = to_driver_sql(sql)
+        statement = sql
         values = tuple(params) if params is not None else ()
         try:
             self._cursor.execute(statement, values)
@@ -205,7 +148,7 @@ class _Cursor:
         return self
 
     def executemany(self, sql: str, params_list: Iterable[Iterable[Any]]) -> "_Cursor":
-        statement = to_driver_sql(sql)
+        statement = sql
         values = [tuple(p) for p in params_list]
         try:
             self._cursor.executemany(statement, values)

@@ -118,7 +118,7 @@ async def create_user(
     - role=user: 부서에 운영관리자가 있어야 한다(운영관리자 먼저 등록).
     """
     db = get_database_manager()
-    if db.execute_query("SELECT 1 FROM tb_users WHERE user_id = ?", (body.login_id,)):
+    if db.execute_query("SELECT 1 FROM tb_users WHERE user_id = %s", (body.login_id,)):
         raise _error(409, "DUPLICATE_LOGIN_ID", "이미 사용 중인 아이디입니다.")
 
     # 2026.11.13(woojin.jung) 추가 - 비밀번호 규칙 공통 적용
@@ -140,7 +140,7 @@ async def create_user(
             INSERT INTO tb_users
                 (user_id, user_pwd, user_name, department_id, department_name, blocked_topics,
                  role, ui_type, is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, '[]', ?, ?, TRUE, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, '[]', %s, %s, TRUE, %s, %s)
             """,
             (body.login_id, hash_password(body.password), body.name,
              body.department_id, dept["department_name"], body.role, body.ui_type, now, now),
@@ -220,9 +220,9 @@ async def update_user(
     get_database_manager().execute_update(
         """
         UPDATE tb_users
-        SET user_name = ?, department_id = ?, department_name = ?,
-            blocked_topics = ?, is_active = ?, updated_at = ?
-        WHERE user_id = ?
+        SET user_name = %s, department_id = %s, department_name = %s,
+            blocked_topics = %s, is_active = %s, updated_at = %s
+        WHERE user_id = %s
         """,
         (new_name, new_dept_id, new_dept_name,
          json.dumps(blocked, ensure_ascii=False),

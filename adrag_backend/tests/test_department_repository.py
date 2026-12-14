@@ -28,7 +28,7 @@ def test_department_name_update_syncs_users_and_collections(tmp_path):
         """
         INSERT INTO tb_users (
             user_id, user_pwd, user_name, department_id, department_name
-        ) VALUES (?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s)
         """,
         ("AIE", "hash", "AIE", department_id, "R&D팀"),
     )
@@ -37,7 +37,7 @@ def test_department_name_update_syncs_users_and_collections(tmp_path):
         INSERT INTO tb_collections (
             display_name, qdrant_name, created_by,
             department_id, department_name
-        ) VALUES (?, ?, ?, ?, ?)
+        ) VALUES (%s, %s, %s, %s, %s)
         """,
         ("기타", "AIE_기타", "AIE", department_id, "R&D팀"),
     )

@@ -1,30 +1,31 @@
 <template>
   <div class="app-layout">
     <!-- 접근 거부 모달 -->
-    <div v-if="showAccessDeniedModal" class="modal-overlay" @click.self="showAccessDeniedModal = false">
-      <div class="modal-card">
-        <div class="modal-icon"><i class="fa-solid fa-lock"></i></div>
-        <h3>접근 권한 없음</h3>
-        <!-- 2026.11.20(woojin.jung) 수정 - 부서 운영관리자 전용 화면 안내 -->
-        <p v-if="accessDeniedReason === 'manager'">관리 화면은 부서 운영관리자만 사용할 수 있습니다.<br />문서·대화 주제 관련 요청은 부서 운영관리자에게 문의하세요.</p>
-        <p v-else>관리자 페이지는 관리자 계정으로만 접근할 수 있습니다.</p>
-        <button class="modal-confirm-btn" @click="showAccessDeniedModal = false">확인</button>
-      </div>
-    </div>
-    <div v-if="showNewChatConfirm" class="modal-overlay" @click.self="showNewChatConfirm = false">
-      <div class="modal-card">
-        <div class="modal-icon warning"><i class="fa-solid fa-triangle-exclamation"></i></div>
-        <h3>새 대화를 시작할까요?</h3>
-        <p>
-          이전 채팅 내역은 모두 삭제됩니다.<br />
-          계속하려면 확인을 눌러주세요.
-        </p>
-        <div class="modal-actions">
-          <button class="modal-cancel-btn" @click="showNewChatConfirm = false">취소</button>
-          <button class="modal-confirm-btn danger" @click="confirmNewChat">확인</button>
-        </div>
-      </div>
-    </div>
+    <AppDialog
+      v-if="showAccessDeniedModal"
+      class="access-dialog"
+      title="접근 권한 없음"
+      icon="fa-lock"
+      confirm-only
+      @close="showAccessDeniedModal = false"
+      @confirm="showAccessDeniedModal = false"
+    >
+      <template v-if="accessDeniedReason === 'manager'">관리 화면은 부서 운영관리자만 사용할 수 있습니다.<br />문서·대화 주제 관련 요청은 부서 운영관리자에게 문의하세요.</template>
+      <template v-else>관리자 페이지는 관리자 계정으로만 접근할 수 있습니다.</template>
+    </AppDialog>
+    <AppDialog
+      v-if="showNewChatConfirm"
+      title="새 대화를 시작할까요?"
+      icon="fa-triangle-exclamation"
+      warning
+      danger
+      @close="showNewChatConfirm = false"
+      @confirm="confirmNewChat"
+    >
+      이전 채팅 내역은 모두 삭제됩니다.<br />
+      계속하려면 확인을 눌러주세요.
+    </AppDialog>
+
     <ImageViewer
       :open="imageViewerOpen"
       :images="imageViewerImages"
@@ -35,7 +36,7 @@
       @locate="locateCurrentImage"
       @toast="showToast"
     />
-    <AppToast :message="toastMessage" :type="toastType" @close="toastMessage = ''" />
+    <AppToast :message="toast.message" :type="toast.type" @close="closeToast" />
     <ChatSidebar
       :isOpen="sidebarOpen"
       :collapsed="sidebarCollapsed"
@@ -146,12 +147,11 @@
               <div v-else class="message-body">
                 <div class="bubble">
                   <div
-                    v-html="
-                      msg.role === 'assistant'
-                        ? renderInlineCitations(msg.content, msg.citations || [], msg.isStreaming, msg.citations === activeCitations ? selectedCitationId : null, idx, msg.images || [])
-                        : msg.content
-                    "
+                    v-if="msg.role === 'assistant' && !msg.isError"
+                    v-html="renderInlineCitations(msg.content, msg.citations, msg.isStreaming, msg.citations === activeCitations ? selectedCitationId : null, msg.images)"
+                    @click="onAnswerMarkerClick($event, msg)"
                   ></div>
+                  <div v-else :class="{ 'answer-error': msg.isError }">{{ msg.content }}</div>
                   <!-- 2026.11.06(sooyeon.choi) 수정 - 출처 사진 전체 장수(total)·"전체 N장 보기" → 출처 패널 -->
                   <ChatImageGallery
                     v-if="msg.role === 'assistant' && msg.images?.length"
@@ -426,7 +426,7 @@
             >
               <i :class="isVoiceRequesting ? 'fa-solid fa-circle-notch fa-spin' : isVoiceRecording ? 'fa-solid fa-stop' : 'fa-solid fa-microphone'"></i>
             </button>
-            <input v-model="userInput" @keyup.enter="sendMessageStream" placeholder="질문을 입력하세요.." :disabled="isLoading || isVoiceRecording" />
+            <input v-model="userInput" @keyup.enter="sendMessageStream" placeholder="질문을 입력하세요.." :disabled="isVoiceRecording" />
             <!-- <button v-if="isStreaming" class="icon-btn stop" @click="stopStreaming" title="Stop">
               <i class="fa-solid fa-stop"></i>
             </button> -->
@@ -473,9 +473,11 @@
 
 <script>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useToast } from '../composables/useToast';
 import { useRouter, useRoute } from 'vue-router';
 import CitationPanel from '../components/CitationPanel.vue';
 import ChatSidebar from '../components/ChatSidebar.vue';
+import AppDialog from '../components/AppDialog.vue';
 import AppToast from '../components/AppToast.vue';
 import PageHeader from '../components/PageHeader.vue';
 import ChatImageGallery from '../components/ChatImageGallery.vue';
@@ -483,10 +485,10 @@ import ImageViewer from '../components/ImageViewer.vue';
 import ChatFeedbackPanel from '../components/ChatFeedbackPanel.vue';
 import { useChatView } from '../composables/useChatView';
 import { useVoiceRecorder } from '../composables/useVoiceRecorder';
-import { citationDisplayPage, groupCitationsByDocument } from '../utils/textFormat';
+import { markdownPlainText, renderInlineCitations, citationDisplayPage, groupCitationsByDocument } from '../utils/textFormat';
 
 export default {
-  components: { CitationPanel, ChatSidebar, AppToast, PageHeader, ChatImageGallery, ImageViewer, ChatFeedbackPanel },
+  components: { AppDialog, CitationPanel, ChatSidebar, AppToast, PageHeader, ChatImageGallery, ImageViewer, ChatFeedbackPanel },
   setup() {
     const router = useRouter();
     const route = useRoute();
@@ -502,8 +504,7 @@ export default {
     const modelSelectorPopupRef = ref(null);
     const modelSelectorPopupStyle = ref({});
     const showNewChatConfirm = ref(false);
-    const toastMessage = ref('');
-    const toastType = ref('success');
+    const { toast, showToast, closeToast } = useToast(1800);
     const citationPanelWidth = ref(380);
     const citationResizing = ref(false);
     const imageViewerOpen = ref(false);
@@ -511,13 +512,6 @@ export default {
     const imageViewerIndex = ref(0);
     const imageViewerCitations = ref([]);
     const preferredImageCitation = ref(null);
-    let toastTimer = null;
-
-    const messageText = (html) => {
-      const element = document.createElement('div');
-      element.innerHTML = String(html || '');
-      return element.textContent?.trim() || '';
-    };
 
     const formatSourceTime = (value) => {
       if (!value) return '';
@@ -534,7 +528,7 @@ export default {
       let question = '';
       for (let index = messageIndex - 1; index >= 0; index -= 1) {
         if (chatView.messages.value[index]?.role !== 'user') continue;
-        question = messageText(chatView.messages.value[index].content);
+        question = chatView.messages.value[index].content.trim();
         break;
       }
 
@@ -609,10 +603,16 @@ export default {
       chatView.openSourcesPanel(citation, imageViewerCitations.value.length ? imageViewerCitations.value : [citation]);
     };
 
-    const openAnswerImage = (messageIndex, imageIndex) => {
-      const message = chatView.messages.value[messageIndex];
-      if (!message?.images?.length) return;
-      openImageViewer(message.images, imageIndex, message.citations || []);
+    const onAnswerMarkerClick = (event, message) => {
+      const button = event.target.closest?.('button[data-citation-id], button[data-image-index]');
+      if (!button) return;
+      const { citationId, imageIndex } = button.dataset;
+      if (citationId !== undefined) {
+        const citation = message.citations?.find((item) => String(item.citation_id) === citationId);
+        if (citation) chatView.openSourcesPanel(citation, message.citations);
+      } else {
+        openImageViewer(message.images, Number(imageIndex), message.citations || []);
+      }
     };
 
     const clampCitationWidth = (width) => {
@@ -678,12 +678,8 @@ export default {
       await chatView.newChat();
     };
 
-    const messageToPlainText = (message) => {
-      if (!message?.content) return '';
-      const el = document.createElement('div');
-      el.innerHTML = message.content;
-      return el.innerText || el.textContent || '';
-    };
+    const messageToPlainText = (message) =>
+      message?.role === 'assistant' && !message.isError ? markdownPlainText(message.content) : message?.content || '';
 
     const copyText = async (text) => {
       if (!text) return;
@@ -700,15 +696,6 @@ export default {
       textarea.select();
       document.execCommand('copy');
       document.body.removeChild(textarea);
-    };
-
-    const showToast = (message, type = 'success') => {
-      toastMessage.value = message;
-      toastType.value = type;
-      if (toastTimer) window.clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => {
-        toastMessage.value = '';
-      }, 1800);
     };
 
     const formatVoiceDuration = (milliseconds = 0) => {
@@ -971,8 +958,6 @@ export default {
     });
 
     onMounted(() => {
-      // 2026.10.22(woojin.jung) 수정 - v-html로 렌더링된 [IMG:ref] 배지 클릭을 Vue 이미지 뷰어와 연결
-      window.__openAnswerImage = openAnswerImage;
       window.addEventListener('resize', updateModelSelectorPosition);
       document.addEventListener('click', handleModelSelectorOutsideClick);
       document.addEventListener('mousemove', handleCitationResizeMove);
@@ -982,19 +967,19 @@ export default {
     });
 
     onBeforeUnmount(() => {
-      delete window.__openAnswerImage;
       window.removeEventListener('resize', updateModelSelectorPosition);
       document.removeEventListener('click', handleModelSelectorOutsideClick);
       document.removeEventListener('mousemove', handleCitationResizeMove);
       document.removeEventListener('mouseup', stopCitationResize);
       document.removeEventListener('keydown', handleVoiceEscape);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (toastTimer) window.clearTimeout(toastTimer);
       stopCitationResize();
     });
 
     return {
       ...chatView,
+      renderInlineCitations,
+      onAnswerMarkerClick,
       voiceState: voiceRecorder.state,
       // 2026.10.16(sooyeon.choi) 추가
       voiceTranscript: voiceRecorder.transcript,
@@ -1044,8 +1029,8 @@ export default {
       modelSelectorPopupRef,
       modelSelectorPopupStyle,
       showNewChatConfirm,
-      toastMessage,
-      toastType,
+      toast,
+      closeToast,
       showToast,
       copyMessage,
       retryMessage,
@@ -2267,7 +2252,12 @@ export default {
   color: #fff;
   background: #2563eb;
 }
+.answer-error {
+  color: #ef4444;
+}
 :deep(.inline-citation) {
+  border: 0;
+  font-family: inherit;
   color: #2563eb;
   font-weight: 600;
   font-size: 0.75rem;
@@ -2314,84 +2304,6 @@ export default {
   background-color: #bfdbfe;
   box-shadow: 0 0 0 1px #60a5fa inset;
 } */
-
-/* 모달 */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
-}
-.modal-card {
-  background: white;
-  border-radius: 16px;
-  padding: 2rem 2.5rem;
-  max-width: 360px;
-  width: 90%;
-  text-align: center;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
-}
-.modal-icon {
-  font-size: 2rem;
-  color: #ef4444;
-  margin-bottom: 1rem;
-}
-.modal-icon.warning {
-  color: #f59e0b;
-}
-.modal-card h3 {
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: #1e293b;
-  margin-bottom: 0.5rem;
-}
-.modal-card p {
-  font-size: 0.9rem;
-  color: #64748b;
-  margin-bottom: 1.5rem;
-  line-height: 1.6;
-  word-break: keep-all; /* 2026.11.23(woojin.jung) 추가 - "있습/니다"처럼 단어 중간에서 줄이 바뀌지 않게 */
-}
-.modal-confirm-btn {
-  background: #2563eb;
-  color: white;
-  border: none;
-  border-radius: 8px;
-  padding: 0.65rem 1.6rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.modal-confirm-btn:hover {
-  background: #1d4ed8;
-}
-.modal-actions {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-}
-.modal-cancel-btn {
-  background: #f8fafc;
-  color: #475569;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  padding: 0.65rem 1.4rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.modal-cancel-btn:hover {
-  background: #f1f5f9;
-}
-.modal-confirm-btn.danger {
-  background: #dc2626;
-}
-.modal-confirm-btn.danger:hover {
-  background: #b91c1c;
-}
 
 /* 반응형 */
 @media (max-width: 768px) {

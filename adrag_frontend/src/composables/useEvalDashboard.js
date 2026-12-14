@@ -4,7 +4,7 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { evalApi } from '../api/evalApi';
 import { useAuthStore } from '../stores/authStore';
-import { KPI_TARGETS, metricLabel, metricNo } from '../constants/evalMetrics';
+import { KPI_TARGETS, metricLabel, metricNo, scopeLabel } from '../constants/evalMetrics';
 
 // 2026.11.19(sooyeon.choi) 수정 - 주요 지표를 AI+ 인증 시험 합의서(시험 1~3) 기준으로 변경.
 //   반환 시간(시험 4, ms)은 비율 차트와 단위가 달라 실행 결과 화면에서만 보여 준다.
@@ -279,10 +279,8 @@ export const useEvalDashboard = () => {
     return pass ? 'pass' : 'fail';
   };
   const kpiTarget = (key) => KPI_TARGETS[key] ?? null;
-  const formatRunScope = (runType) => ({
-    full: '전체 RAG 평가',
-    retrieval: '검색·재정렬 평가',
-  })[runType] || runType || '-';
+  // 2026.11.26 수정 - 평가 범위 이름은 공통 이름표 사용
+  const formatRunScope = scopeLabel;
 
   return {
     isAdmin, displayName, sidebarOpen, isLoading, loadError,

@@ -5,10 +5,6 @@ export const chatApi = {
     return http.get('/health', config);
   },
 
-  loadedModel(config = {}) {
-    return http.get('/chat/models', config);
-  },
-
   queryCollections() {
     return http.get('/query/collections', authConfig());
   },

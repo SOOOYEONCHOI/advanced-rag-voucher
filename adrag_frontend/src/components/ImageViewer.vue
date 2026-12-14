@@ -1,12 +1,12 @@
 <template>
   <Teleport to="body">
     <div v-if="open && currentImage" class="image-viewer-overlay" role="dialog" aria-modal="true" aria-label="이미지 원본 보기" @click.self="$emit('close')">
-      <div class="image-viewer">
+      <div v-dialog-focus="'.icon-button'" class="image-viewer" tabindex="-1" @keydown="onKeydown">
         <header>
           <span class="viewer-number">{{ currentIndex + 1 }}</span>
           <b>{{ currentImage.title || '관련 이미지' }}</b>
           <span class="viewer-count">{{ currentIndex + 1 }} / {{ images.length }}</span>
-          <button ref="closeButton" type="button" class="icon-button" aria-label="닫기" @click="$emit('close')"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="icon-button" aria-label="닫기" @click="$emit('close')"><i class="fa-solid fa-xmark"></i></button>
         </header>
         <div class="viewer-stage">
           <AuthenticatedImage :key="currentImage.resource_id" :resource-id="currentImage.resource_id" :alt="currentImage.title || '관련 이미지'" />
@@ -14,7 +14,7 @@
           <button v-if="images.length > 1" type="button" class="nav next" aria-label="다음 이미지" @click="move(1)"><i class="fa-solid fa-chevron-right"></i></button>
         </div>
         <footer>
-          <div class="viewer-meta">
+          <div class="viewer-meta dialog-data-region" tabindex="0" aria-label="이미지 설명">
             <b>{{ currentImage.title || '관련 이미지' }}</b>
             <span>{{ sourceLabel }}</span>
             <p v-if="currentImage.surrounding_text">{{ currentImage.surrounding_text }}</p>
@@ -32,8 +32,9 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { chatApi } from '../api/chatApi';
+import { vDialogFocus } from '../utils/dialogKeydown';
 import AuthenticatedImage from './AuthenticatedImage.vue';
 
 const props = defineProps({
@@ -43,7 +44,6 @@ const props = defineProps({
   canLocate: { type: Boolean, default: false },
 });
 const emit = defineEmits(['close', 'change', 'locate', 'toast']);
-const closeButton = ref(null);
 const openingOriginal = ref(false);
 const currentIndex = computed(() => Math.min(Math.max(props.index, 0), Math.max(props.images.length - 1, 0)));
 const currentImage = computed(() => props.images[currentIndex.value] || null);
@@ -75,25 +75,15 @@ const openOriginal = async () => {
 };
 
 const onKeydown = (event) => {
-  if (!props.open) return;
-  if (event.key === 'Escape') emit('close');
   if (event.key === 'ArrowLeft') move(-1);
   if (event.key === 'ArrowRight') move(1);
 };
 
 watch(
   () => props.open,
-  async (open) => {
-    document.body.classList.toggle('image-viewer-open', open);
-    if (open) {
-      await nextTick();
-      closeButton.value?.focus();
-    }
-  }
+  (open) => document.body.classList.toggle('image-viewer-open', open),
 );
-onMounted(() => document.addEventListener('keydown', onKeydown));
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onKeydown);
   document.body.classList.remove('image-viewer-open');
 });
 </script>
@@ -110,11 +100,12 @@ onBeforeUnmount(() => {
   background: rgba(15, 23, 42, 0.72);
   backdrop-filter: blur(2px);
 }
+.image-viewer:focus {
+  outline: none;
+}
 .image-viewer {
   display: flex;
   width: min(900px, 96vw);
-  height: min(630px, 94vh);
-  height: min(630px, 94dvh);
   max-height: 94vh;
   max-height: 94dvh;
   flex-direction: column;
@@ -171,8 +162,8 @@ header b {
 .viewer-stage {
   position: relative;
   display: flex;
-  min-height: 260px;
-  height: min(62vh, 620px);
+  min-height: 0;
+  block-size: clamp(11rem, 55dvh, 31rem);
   align-items: center;
   justify-content: center;
   padding: 16px 64px;
@@ -225,8 +216,10 @@ footer {
 }
 .viewer-meta {
   min-width: 0;
+  block-size: 3.5lh;
   color: #334155;
   font-size: 0.85rem;
+  line-height: 1.4;
 }
 .viewer-meta b,
 .viewer-meta span {
@@ -269,12 +262,12 @@ footer {
     padding: 8px;
   }
   .viewer-stage {
-    height: 55vh;
     padding: 10px 46px;
   }
   footer {
     flex-direction: column;
   }
+  .viewer-meta,
   .viewer-actions {
     width: 100%;
   }
@@ -291,16 +284,12 @@ footer {
     min-height: 44px;
   }
   .viewer-stage {
-    flex: 1;
-    min-height: 0;
-    height: auto;
+    block-size: min(52dvh, 18rem);
     padding: 8px 56px;
   }
   footer {
     flex-shrink: 0;
-    max-height: 40%;
     padding: 8px 16px 10px;
-    overflow-y: auto;
   }
 }
 </style>

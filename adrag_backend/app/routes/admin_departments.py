@@ -19,7 +19,6 @@ from pydantic import BaseModel, Field
 
 from app.repositories.department_repository import DepartmentRepository
 from app.repositories.database import get_database_manager
-from app.core.config import get_settings
 from app.utils.datetime import now_kst_iso
 from app.utils.security import get_current_admin
 
@@ -221,7 +220,7 @@ async def change_department_manager(
         # 같은 부서 계정 행을 잠가 동시 변경을 막는다
         rows = conn.execute(
             "SELECT user_id, role, is_active FROM tb_users "
-            "WHERE department_id = ? AND role IN ('manager', 'user') FOR UPDATE",
+            "WHERE department_id = %s AND role IN ('manager', 'user') FOR UPDATE",
             (department_id,),
         ).fetchall()
         current = next((r for r in rows if r["role"] == "manager"), None)
@@ -238,12 +237,12 @@ async def change_department_manager(
             )
         now = now_kst_iso()
         conn.execute(
-            "UPDATE tb_users SET role = 'user', is_active = ?, updated_at = ? WHERE user_id = ?",
+            "UPDATE tb_users SET role = 'user', is_active = %s, updated_at = %s WHERE user_id = %s",
             (body.previous_action != "deactivate", now, current["user_id"]),
         )
         conn.execute(
             # 2026.11.23(woojin.jung) 수정 - 운영관리자는 개인 차단 대상이 아니므로 승격 시 차단 목록을 비운다
-            "UPDATE tb_users SET role = 'manager', blocked_topics = '[]', updated_at = ? WHERE user_id = ?",
+            "UPDATE tb_users SET role = 'manager', blocked_topics = '[]', updated_at = %s WHERE user_id = %s",
             (now, body.new_manager_id),
         )
     logger.info(

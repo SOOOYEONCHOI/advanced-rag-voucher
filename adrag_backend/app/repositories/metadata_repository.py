@@ -61,7 +61,7 @@ class MetadataRepository:
         if collection_id is None:
             rows = self._db.execute_query(
                 "SELECT * FROM tb_documents WHERE deleted_at IS NULL "
-                "ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                "ORDER BY created_at DESC LIMIT %s OFFSET %s",
                 (limit, offset),
             )
             return [dict(r) for r in rows]
@@ -90,7 +90,7 @@ class MetadataRepository:
         # 2. qdrant_name → collection_id 변환 후 권한 부여
         for qdrant_name in permission.accessible_collections:
             rows = self._db.execute_query(
-                "SELECT collection_id FROM tb_collections WHERE qdrant_name=? AND is_active=TRUE",
+                "SELECT collection_id FROM tb_collections WHERE qdrant_name=%s AND is_active=TRUE",
                 (qdrant_name,),
             )
             if rows:
@@ -139,6 +139,11 @@ class MetadataRepository:
         department_snapshot: Optional[str] = None,
         collection_name_snapshot: Optional[str] = None,
         input_mode: str = "text",  # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로
+        # 2026.12.09(sooyeon.choi) 추가 - 가드레일 판별 기록(0017)
+        guardrail_intent: Optional[str] = None,
+        guardrail_route: Optional[str] = None,
+        guardrail_reason: Optional[str] = None,
+        guardrail_ms: Optional[float] = None,
     ) -> Optional[int]:
         """질의 로그를 INSERT하고 log_id를 반환한다."""
         # 2026.06.19(sooyeon.choi) 추가 - 결과 코드·응답 본문·통계 스냅샷 위임
@@ -164,6 +169,10 @@ class MetadataRepository:
             department_snapshot=department_snapshot,
             collection_name_snapshot=collection_name_snapshot,
             input_mode=input_mode,
+            guardrail_intent=guardrail_intent,
+            guardrail_route=guardrail_route,
+            guardrail_reason=guardrail_reason,
+            guardrail_ms=guardrail_ms,
         )
 
     def set_query_feedback(
@@ -209,7 +218,7 @@ class MetadataRepository:
     ) -> Optional[QueryContext]:
         """qdrant_name으로 세션 조회 (qdrant_name → collection_id 변환 포함)."""
         rows = self._db.execute_query(
-            "SELECT collection_id FROM tb_collections WHERE qdrant_name=? AND is_active=TRUE",
+            "SELECT collection_id FROM tb_collections WHERE qdrant_name=%s AND is_active=TRUE",
             (qdrant_name,),
         )
         if not rows:
@@ -222,7 +231,7 @@ class MetadataRepository:
     ) -> bool:
         """qdrant_name으로 세션 초기화 (qdrant_name → collection_id 변환 포함)."""
         rows = self._db.execute_query(
-            "SELECT collection_id FROM tb_collections WHERE qdrant_name=? AND is_active=TRUE",
+            "SELECT collection_id FROM tb_collections WHERE qdrant_name=%s AND is_active=TRUE",
             (qdrant_name,),
         )
         if not rows:

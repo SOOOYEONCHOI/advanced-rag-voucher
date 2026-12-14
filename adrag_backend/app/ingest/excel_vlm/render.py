@@ -18,7 +18,6 @@ import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 from app.services.sheet_preview_service import _render_sheet_preview
 

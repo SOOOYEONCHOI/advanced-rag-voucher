@@ -187,12 +187,11 @@ def _service(tmp_path, *, embedding_fail=False, upsert_fail=False):
     DatabaseManager._instance = None
     database_module._db_manager = None
     instance_dir = tmp_path / "instance"
-    db_path = instance_dir / "db" / "metadata.db"
-    db_path.parent.mkdir(parents=True, exist_ok=True)
+    instance_dir.mkdir(parents=True, exist_ok=True)
     database = DatabaseManager()
     database.execute_update(
         """INSERT INTO tb_collections(collection_id, display_name, description, qdrant_name, is_active)
-           VALUES(1, '부품', '', ?, TRUE)""",
+           VALUES(1, '부품', '', %s, TRUE)""",
         (COLLECTION,),
     )
     database.execute_update(
@@ -202,7 +201,7 @@ def _service(tmp_path, *, embedding_fail=False, upsert_fail=False):
 
     service = IngestService.__new__(IngestService)
     service.settings = SimpleNamespace(
-        instance_dir=str(db_path),
+        instance_dir=str(instance_dir),
         kiwi_bm25_vector_name="kiwi_bm25",
         enable_semantic_enrichment=False,
         resource_storage_root=str(tmp_path / "xl_res"),

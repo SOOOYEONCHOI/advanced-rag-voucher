@@ -72,6 +72,11 @@ class LLMService:
             self.client = LLMClient(self.settings)
             self._is_openai = False
 
+    # 2026.12.07(sooyeon.choi) 수정 - 로컬 vLLM(토크나이저를 아는 모델)인지 여부. 한자 차단 logit_bias 적용 판단용
+    @property
+    def supports_token_bias(self) -> bool:
+        return not getattr(self, "_is_openai", False)
+
     @classmethod
     def strip_thinking(cls, text: str) -> Tuple[str, Optional[str]]:
         """
@@ -179,11 +184,15 @@ class LLMService:
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
         usage_sink: Optional[Dict[str, int]] = None,
+        # 2026.12.07(sooyeon.choi) 수정 - 로컬 vLLM 요청에만 덧붙일 생성 파라미터(예: 한자 차단 logit_bias)
+        extra_body: Optional[Dict[str, Any]] = None,
     ) -> AsyncGenerator[str, None]:
         """
         스트리밍 채팅 — SSE 라인을 파싱하여 delta content token을 하나씩 yield합니다.
         <think>...</think> 블록은 토큰 단위 상태 기반 필터로 실시간 제거합니다.
+        extra_body는 토큰 ID가 모델마다 달라 OpenAI 클라이언트에는 보내지 않습니다.
         """
+        extra = {} if getattr(self, "_is_openai", False) else dict(extra_body or {})
         if not messages or messages[0].get("role") != "system":
             messages = [
                 {"role": "system", "content": DEFAULT_SYSTEM_PROMPT},
@@ -193,7 +202,7 @@ class LLMService:
         async def _parse_tokens() -> AsyncGenerator[str, None]:
             """SSE data 라인 → delta content 토큰 추출."""
             async for line in self.client.chat_stream(
-                messages, temperature=temperature, max_tokens=max_tokens
+                messages, temperature=temperature, max_tokens=max_tokens, **extra
             ):
                 if not line.startswith("data: "):
                     continue

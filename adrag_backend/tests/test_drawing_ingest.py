@@ -39,7 +39,7 @@ def env(tmp_path, monkeypatch):
 
     db = get_database_manager()
     for user_id in ("owner", "other"):
-        db.execute_update("INSERT INTO tb_users (user_id, user_pwd, role) VALUES (?, 'x', 'user')", (user_id,))
+        db.execute_update("INSERT INTO tb_users (user_id, user_pwd, role) VALUES (%s, 'x', 'user')", (user_id,))
     dxf = make_drawing(tmp_path / "conveyor_module.dxf")
     settings = SimpleNamespace(
         uploaded_files_base_dir=str(tmp_path / "instance" / "data"), drawing_template_dir="",
@@ -113,12 +113,12 @@ def test_dxf_ingest_stores_metadata_images_without_search_data(env):
     assert result["drawing"]["part_no"] == "DW-100200" and result["drawing"]["needs_review"] is False
 
     doc = _one(env, "SELECT doc_type, doc_key, parser_type, chunk_count, total_pages, status, product_model, title "
-                    "FROM tb_documents WHERE document_id = ?", (document_id,))
+                    "FROM tb_documents WHERE document_id = %s", (document_id,))
     assert doc["doc_type"] == "drawing" and doc["doc_key"] == "DW-100200" and doc["parser_type"] == "drawing_ingest"
     assert (doc["chunk_count"], doc["total_pages"], doc["status"]) == (0, 1, "ready")
     assert doc["product_model"] == "conveyor_module"  # 모델명은 파일명 기본값 유지
     version = _one(env, "SELECT status, processing_engine, revision_label, summary_json, vector_storage_state, "
-                        "embedding_profile_id FROM tb_document_versions WHERE document_id = ?", (document_id,))
+                        "embedding_profile_id FROM tb_document_versions WHERE document_id = %s", (document_id,))
     assert version["status"] == "active" and version["processing_engine"] == "drawing_ingest"
     assert version["revision_label"] == "B.2"
     assert version["embedding_profile_id"] is None  # 봉인하지 않음(복원 대상 아님)
@@ -126,17 +126,17 @@ def test_dxf_ingest_stores_metadata_images_without_search_data(env):
     drawing = (json.loads(summary) if isinstance(summary, str) else summary)["drawing"]
     assert drawing["review"] == {"status": "pending"} and drawing["search_status"] == "not_indexed"
     assert set(drawing["images"]["crops"]) == {"title_block", "bom", "revision"}
-    assert _one(env, "SELECT count(*) AS n FROM tb_chunks WHERE document_id = ?", (document_id,))["n"] == 0
+    assert _one(env, "SELECT count(*) AS n FROM tb_chunks WHERE document_id = %s", (document_id,))["n"] == 0
 
     roles = sorted(r[0] for r in env.db.execute_query(
-        "SELECT role_cd FROM tb_spreadsheet_resources WHERE document_id = ?", (document_id,)))
+        "SELECT role_cd FROM tb_spreadsheet_resources WHERE document_id = %s", (document_id,)))
     assert roles == ["drawing", "drawing_crop", "drawing_crop", "drawing_crop", "drawing_preview"]
     for (path,) in env.db.execute_query(
-            "SELECT resource_path FROM tb_spreadsheet_resources WHERE document_id = ?", (document_id,)):
+            "SELECT resource_path FROM tb_spreadsheet_resources WHERE document_id = %s", (document_id,)):
         assert env.service.resource_service.resolve_relative_path(path).exists()
     assert list((env.tmp / "md" / "drawing" / "DW-100200").glob("*/summary.md"))
     events = [r[0] for r in env.db.execute_query(
-        "SELECT operation_type FROM tb_document_version_activations WHERE document_id = ?", (document_id,))]
+        "SELECT operation_type FROM tb_document_version_activations WHERE document_id = %s", (document_id,))]
     assert events == ["upload"]
 
 
@@ -252,7 +252,7 @@ def test_document_list_result_and_review(env):
     assert docs[document_id]["drawing"]["review_status"] == "reviewed"
     assert env.client.delete(f"/api/ingest/documents/{document_id}/versions/1/drawing-review").json()["review"]["status"] == "pending"
     messages = [r[0] for r in env.db.execute_query(
-        "SELECT event_message FROM tb_document_events WHERE document_id = ? AND event_type = 'update' ORDER BY event_id",
+        "SELECT event_message FROM tb_document_events WHERE document_id = %s AND event_type = 'update' ORDER BY event_id",
         (document_id,))]
     assert messages == ["도면 검수 완료", "도면 검수 취소"]
 
@@ -286,9 +286,9 @@ def test_new_version_and_restore_blocked(env):
     assert job["request"]["document_type"] == "drawing"
     asyncio.run(DrawingIngestPipeline().run(env.service, {**job["request"], "job_id": res.json()["job_id"]}))
     versions = [(r[0], r[1]) for r in env.db.execute_query(
-        "SELECT version_no, status FROM tb_document_versions WHERE document_id = ? ORDER BY version_no", (document_id,))]
+        "SELECT version_no, status FROM tb_document_versions WHERE document_id = %s ORDER BY version_no", (document_id,))]
     assert versions == [(1, "retired"), (2, "active")]
-    assert _one(env, "SELECT pending_job_id FROM tb_documents WHERE document_id = ?", (document_id,))["pending_job_id"] is None
+    assert _one(env, "SELECT pending_job_id FROM tb_documents WHERE document_id = %s", (document_id,))["pending_job_id"] is None
 
     history = env.client.get(f"/api/ingest/documents/{document_id}/versions").json()
     assert history["restore_supported"] is False

@@ -6,7 +6,7 @@ JSON Schema 기반 3개 문서군 공통 스키마:
 - chunk: 청크 수준
 - semantic: 시맨틱 수준
 
-Qdrant payload와 SQLite 양쪽에서 사용한다.
+Qdrant payload와 PostgreSQL 양쪽에서 사용한다.
 """
 
 from dataclasses import dataclass, field

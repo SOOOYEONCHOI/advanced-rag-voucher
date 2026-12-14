@@ -54,14 +54,14 @@ class EvalBatchRepository:
                 """INSERT INTO tb_eval_batch_jobs
                        (name, collection_name, total_count, warmup_count,
                         config_json, doc_versions_json, created_by)
-                   VALUES (?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)
+                   VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)
                    RETURNING job_id""",
                 (name, collection_name, len(items), warmup_count,
                  _dumps(config), _dumps(doc_versions), created_by),
             ).fetchone()[0]
             conn.executemany(
                 """INSERT INTO tb_eval_batch_items (job_id, seq, query_key, query_text)
-                   VALUES (?, ?, ?, ?)""",
+                   VALUES (%s, %s, %s, %s)""",
                 [
                     (job_id, seq, item["query_key"], item["query_text"])
                     for seq, item in enumerate(items, start=1)
@@ -70,14 +70,14 @@ class EvalBatchRepository:
         return int(job_id)
 
     def get_job(self, job_id: int) -> Optional[Dict[str, Any]]:
-        rows = self._db.execute_query("SELECT * FROM tb_eval_batch_jobs WHERE job_id = ?", (job_id,))
+        rows = self._db.execute_query("SELECT * FROM tb_eval_batch_jobs WHERE job_id = %s", (job_id,))
         return _loads(dict(rows[0]), _JOB_JSON_FIELDS) if rows else None
 
     def list_jobs(self, limit: int = 20) -> List[Dict[str, Any]]:
         rows = self._db.execute_query(
             """SELECT job_id, name, collection_name, status, total_count, done_count, error_count,
                       gold_status, created_by, created_at, started_at, finished_at
-               FROM tb_eval_batch_jobs ORDER BY job_id DESC LIMIT ?""",
+               FROM tb_eval_batch_jobs ORDER BY job_id DESC LIMIT %s""",
             (limit,),
         )
         return [dict(row) for row in rows]
@@ -86,7 +86,7 @@ class EvalBatchRepository:
         """이 작업 앞에 대기·실행 중인 작업 수(0이면 바로 실행)."""
         rows = self._db.execute_query(
             """SELECT COUNT(*) AS cnt FROM tb_eval_batch_jobs
-               WHERE status IN ('pending', 'running') AND job_id < ?""",
+               WHERE status IN ('pending', 'running') AND job_id < %s""",
             (job_id,),
         )
         return int(rows[0]["cnt"]) if rows else 0
@@ -95,7 +95,7 @@ class EvalBatchRepository:
         """대기 작업 1개를 running으로 바꾸고 job_id를 반환한다(동시에 도는 작업은 1개, F-03)."""
         with self._db.get_connection() as conn:
             # 워커 프로세스가 여럿이어도 꺼내기를 직렬화해 running 작업이 2개가 되지 않게 한다(트랜잭션 종료 시 해제)
-            conn.execute("SELECT pg_advisory_xact_lock(?)", (_CLAIM_LOCK_KEY,))
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (_CLAIM_LOCK_KEY,))
             running = conn.execute(
                 "SELECT 1 FROM tb_eval_batch_jobs WHERE status = 'running' LIMIT 1"
             ).fetchone()
@@ -112,7 +112,7 @@ class EvalBatchRepository:
             conn.execute(
                 """UPDATE tb_eval_batch_jobs
                    SET status = 'running', started_at = now(), error_message = NULL
-                   WHERE job_id = ?""",
+                   WHERE job_id = %s""",
                 (row[0],),
             )
             return int(row[0])
@@ -127,16 +127,10 @@ class EvalBatchRepository:
     ) -> None:
         self._db.execute_update(
             """UPDATE tb_eval_batch_jobs
-               SET status = ?, summary_json = COALESCE(?::jsonb, summary_json),
-                   error_message = ?, finished_at = now()
-               WHERE job_id = ?""",
+               SET status = %s, summary_json = COALESCE(%s::jsonb, summary_json),
+                   error_message = %s, finished_at = now()
+               WHERE job_id = %s""",
             (status, _dumps(summary), error_message, job_id),
-        )
-
-    def update_summary(self, job_id: int, summary: Dict[str, Any]) -> None:
-        self._db.execute_update(
-            "UPDATE tb_eval_batch_jobs SET summary_json = ?::jsonb WHERE job_id = ?",
-            (_dumps(summary), job_id),
         )
 
     def mark_interrupted_jobs_failed(self) -> int:
@@ -150,27 +144,27 @@ class EvalBatchRepository:
         )
 
     def delete_job(self, job_id: int) -> int:
-        return self._db.execute_update("DELETE FROM tb_eval_batch_jobs WHERE job_id = ?", (job_id,))
+        return self._db.execute_update("DELETE FROM tb_eval_batch_jobs WHERE job_id = %s", (job_id,))
 
     # ── 질의별 결과 ───────────────────────────────────────────────────────
 
     def list_pending_items(self, job_id: int) -> List[Dict[str, Any]]:
         rows = self._db.execute_query(
             """SELECT item_id, seq, query_key, query_text FROM tb_eval_batch_items
-               WHERE job_id = ? AND status = 'pending' ORDER BY seq""",
+               WHERE job_id = %s AND status = 'pending' ORDER BY seq""",
             (job_id,),
         )
         return [dict(row) for row in rows]
 
     def list_items(self, job_id: int) -> List[Dict[str, Any]]:
         rows = self._db.execute_query(
-            "SELECT * FROM tb_eval_batch_items WHERE job_id = ? ORDER BY seq", (job_id,)
+            "SELECT * FROM tb_eval_batch_items WHERE job_id = %s ORDER BY seq", (job_id,)
         )
         return [_loads(dict(row), _ITEM_JSON_FIELDS) for row in rows]
 
     def mark_item_started(self, item_id: int) -> None:
         self._db.execute_update(
-            "UPDATE tb_eval_batch_items SET started_at = now() WHERE item_id = ?", (item_id,)
+            "UPDATE tb_eval_batch_items SET started_at = now() WHERE item_id = %s", (item_id,)
         )
 
     def save_item_result(self, job_id: int, item_id: int, fields: Dict[str, Any]) -> None:
@@ -179,11 +173,11 @@ class EvalBatchRepository:
         with self._db.get_connection() as conn:
             conn.execute(
                 """UPDATE tb_eval_batch_items
-                   SET status = ?, outcome_code = ?, answer_text = ?, answer_plain = ?,
-                       citations_json = ?::jsonb, retrieved_top_json = ?::jsonb,
-                       reranked_top_json = ?::jsonb, response_ms = ?, timing_json = ?::jsonb,
-                       log_id = ?, error_message = ?, finished_at = now()
-                   WHERE item_id = ?""",
+                   SET status = %s, outcome_code = %s, answer_text = %s, answer_plain = %s,
+                       citations_json = %s::jsonb, retrieved_top_json = %s::jsonb,
+                       reranked_top_json = %s::jsonb, response_ms = %s, timing_json = %s::jsonb,
+                       log_id = %s, error_message = %s, finished_at = now()
+                   WHERE item_id = %s""",
                 (
                     fields.get("status"),
                     fields.get("outcome_code"),
@@ -201,15 +195,15 @@ class EvalBatchRepository:
             )
             conn.execute(
                 """UPDATE tb_eval_batch_jobs
-                   SET done_count = done_count + 1, error_count = error_count + ?
-                   WHERE job_id = ?""",
+                   SET done_count = done_count + 1, error_count = error_count + %s
+                   WHERE job_id = %s""",
                 (1 if is_error else 0, job_id),
             )
 
     def average_response_ms(self, job_id: int) -> Optional[float]:
         rows = self._db.execute_query(
             """SELECT AVG(response_ms) AS avg_ms FROM tb_eval_batch_items
-               WHERE job_id = ? AND status = 'ok'""",
+               WHERE job_id = %s AND status = 'ok'""",
             (job_id,),
         )
         value = rows[0]["avg_ms"] if rows else None
@@ -223,7 +217,7 @@ class EvalBatchRepository:
             """SELECT d.document_id, d.version_no
                FROM tb_documents d
                JOIN tb_collections c ON c.collection_id = d.collection_id
-               WHERE c.qdrant_name = ? AND d.deleted_at IS NULL
+               WHERE c.qdrant_name = %s AND d.deleted_at IS NULL
                ORDER BY d.document_id""",
             (collection_name,),
         )
@@ -234,7 +228,7 @@ class EvalBatchRepository:
 
     def list_query_keys(self, job_id: int) -> List[str]:
         rows = self._db.execute_query(
-            "SELECT query_key FROM tb_eval_batch_items WHERE job_id = ? ORDER BY seq", (job_id,)
+            "SELECT query_key FROM tb_eval_batch_items WHERE job_id = %s ORDER BY seq", (job_id,)
         )
         return [row["query_key"] for row in rows]
 
@@ -244,7 +238,7 @@ class EvalBatchRepository:
             """SELECT d.document_id, d.original_filename, d.title, d.version_no
                FROM tb_documents d
                JOIN tb_collections c ON c.collection_id = d.collection_id
-               WHERE c.qdrant_name = ? AND d.deleted_at IS NULL
+               WHERE c.qdrant_name = %s AND d.deleted_at IS NULL
                ORDER BY d.document_id""",
             (collection_name,),
         )
@@ -256,7 +250,7 @@ class EvalBatchRepository:
         """문서별 활성 버전 청크(검색 대상과 같은 chunk_id = 포인트 ID)."""
         if not documents:
             return []
-        conditions = " OR ".join("(ch.document_id = ? AND ch.version_no = ?)" for _ in documents)
+        conditions = " OR ".join("(ch.document_id = %s AND ch.version_no = %s)" for _ in documents)
         params: List[Any] = []
         for doc in documents:
             params.extend([doc["document_id"], int(doc["version_no"] or 0)])
@@ -273,11 +267,11 @@ class EvalBatchRepository:
     def existing_chunk_ids(self, collection_name: str, chunk_ids: Sequence[str]) -> set:
         if not chunk_ids:
             return set()
-        placeholders = ", ".join("?" for _ in chunk_ids)
+        placeholders = ", ".join("%s" for _ in chunk_ids)
         rows = self._db.execute_query(
             f"""SELECT ch.point_id::text AS chunk_id FROM tb_chunks ch
                 JOIN tb_collections c ON c.collection_id = ch.collection_id
-                WHERE c.qdrant_name = ? AND ch.point_id::text IN ({placeholders})""",
+                WHERE c.qdrant_name = %s AND ch.point_id::text IN ({placeholders})""",
             (collection_name, *chunk_ids),
         )
         return {row["chunk_id"] for row in rows}
@@ -285,7 +279,7 @@ class EvalBatchRepository:
     def chunks_by_ids(self, chunk_ids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
         if not chunk_ids:
             return {}
-        placeholders = ", ".join("?" for _ in chunk_ids)
+        placeholders = ", ".join("%s" for _ in chunk_ids)
         rows = self._db.execute_query(
             f"""SELECT ch.point_id::text AS chunk_id, ch.document_id, ch.version_no, ch.sheet_name,
                        ch.step_no, ch.chunk_text, d.original_filename
@@ -305,12 +299,12 @@ class EvalBatchRepository:
         2026.11.19(sooyeon.choi) 수정 - 정답 파일에 청크ID가 모두 있으면 바로 'confirmed'.
         """
         with self._db.get_connection() as conn:
-            conn.execute("DELETE FROM tb_eval_batch_gold WHERE job_id = ?", (job_id,))
+            conn.execute("DELETE FROM tb_eval_batch_gold WHERE job_id = %s", (job_id,))
             conn.executemany(
                 """INSERT INTO tb_eval_batch_gold
                        (job_id, query_key, evidence_seq, source_doc, source_loc, evidence_text,
                         matched_json, confirmed_ids, match_status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)""",
                 [
                     (job_id, r["query_key"], r["evidence_seq"], r.get("source_doc"), r.get("source_loc"),
                      r["evidence_text"], _dumps(r.get("matched_json")), _dumps(r.get("confirmed_ids")),
@@ -319,12 +313,12 @@ class EvalBatchRepository:
                 ],
             )
             conn.execute(
-                "UPDATE tb_eval_batch_jobs SET gold_status = ? WHERE job_id = ?", (gold_status, job_id)
+                "UPDATE tb_eval_batch_jobs SET gold_status = %s WHERE job_id = %s", (gold_status, job_id)
             )
 
     def list_gold(self, job_id: int) -> List[Dict[str, Any]]:
         rows = self._db.execute_query(
-            """SELECT * FROM tb_eval_batch_gold WHERE job_id = ?
+            """SELECT * FROM tb_eval_batch_gold WHERE job_id = %s
                ORDER BY query_key, evidence_seq""",
             (job_id,),
         )
@@ -334,10 +328,10 @@ class EvalBatchRepository:
         """검토 결과 반영: [{gold_id, confirmed_ids, match_status}] → gold_status='confirmed'."""
         with self._db.get_connection() as conn:
             conn.executemany(
-                """UPDATE tb_eval_batch_gold SET confirmed_ids = ?::jsonb, match_status = ?
-                   WHERE gold_id = ? AND job_id = ?""",
+                """UPDATE tb_eval_batch_gold SET confirmed_ids = %s::jsonb, match_status = %s
+                   WHERE gold_id = %s AND job_id = %s""",
                 [(_dumps(u["confirmed_ids"]), u["match_status"], u["gold_id"], job_id) for u in updates],
             )
             conn.execute(
-                "UPDATE tb_eval_batch_jobs SET gold_status = 'confirmed' WHERE job_id = ?", (job_id,)
+                "UPDATE tb_eval_batch_jobs SET gold_status = 'confirmed' WHERE job_id = %s", (job_id,)
             )

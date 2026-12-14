@@ -271,7 +271,7 @@ def test_summarize_ranked_chunks_dedupes_and_limits():
 def _seed_collection():
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)", ("시험 컬렉션", "batch_coll"),
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)", ("시험 컬렉션", "batch_coll"),
     )
 
 
@@ -497,7 +497,7 @@ def test_batch_eval_input_mode_is_allowed_and_excluded_from_stats():
     try:
         for mode in ("text", "batch_eval"):
             db.execute_update(
-                "INSERT INTO tb_query_logs (user_id, query_text, input_mode) VALUES (?, ?, ?)",
+                "INSERT INTO tb_query_logs (user_id, query_text, input_mode) VALUES (%s, %s, %s)",
                 ("admin", f"{mode} 질의", mode),
             )
         assert StatsRepository().count_queries("2000-01-01T00:00:00+09:00", "2100-01-01T00:00:00+09:00") == 1
@@ -681,15 +681,15 @@ POINT_2 = "22222222-2222-4222-8222-222222222222"
 def _seed_gold_documents():
     db = database.get_database_manager()
     cid = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("batch_coll",)
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("batch_coll",)
     )[0]["collection_id"]
     db.execute_update(
         """INSERT INTO tb_documents (document_id, collection_id, original_filename, source_path, status, version_no)
-           VALUES (?, ?, ?, ?, ?, ?)""",
+           VALUES (%s, %s, %s, %s, %s, %s)""",
         ("doc1", cid, "조립 절차서.xlsx", "/tmp/s.xlsx", "ready", 1),
     )
     db.execute_update(
-        "INSERT INTO tb_document_versions (document_id, version_no, source_path) VALUES (?, ?, ?)",
+        "INSERT INTO tb_document_versions (document_id, version_no, source_path) VALUES (%s, %s, %s)",
         ("doc1", 1, "/tmp/s.xlsx"),
     )
     for chunk_id, point_id, step, text in (("doc1:1:09:step:1#0", POINT_1, 1, "볼트를 25N·m로 체결한다."),
@@ -697,7 +697,7 @@ def _seed_gold_documents():
         db.execute_update(
             """INSERT INTO tb_chunks (chunk_id, document_id, version_no, collection_id, point_id, source_key,
                                       part_no, point_type, sheet_name, step_no, chunk_text)
-               VALUES (?, ?, 1, ?, ?::uuid, ?, 0, 'text', '09', ?, ?)""",
+               VALUES (%s, %s, 1, %s, %s::uuid, %s, 0, 'text', '09', %s, %s)""",
             (chunk_id, "doc1", cid, point_id, f"09:step:{step}", step, text),
         )
 

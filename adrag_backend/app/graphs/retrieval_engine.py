@@ -1,6 +1,7 @@
 """검색 채널 구성, 실행 및 RRF 병합 로직."""
 
 import asyncio
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
@@ -489,6 +490,34 @@ def _merge_rrf(
 
 # ── Task 8: 메타데이터 soft boost ─────────────────────────────────────────────
 
+# 2026.12.08(sooyeon.choi) 추가 - 질의의 단계 번호("3단계", "3번째", "3번 작업", "step 3")
+#   "3번"만 있으면 볼트 번호 등과 구별되지 않아 뒤에 작업·단계·공정순서가 올 때만 단계 번호로 본다.
+_STEP_NO_PATTERNS = (
+    re.compile(r"(?<![0-9])([0-9]{1,3})\s*(?:단계|스텝|번째)"),
+    re.compile(r"(?<![0-9])([0-9]{1,3})\s*번\s*(?:작업|단계)"),
+    re.compile(r"(?i)\bstep\s*([0-9]{1,3})\b"),
+)
+
+
+def extract_step_numbers(text: str) -> List[int]:
+    """질의에서 작업 단계 번호를 뽑는다(등장 순서, 중복 제거)."""
+    found: List[int] = []
+    for pattern in _STEP_NO_PATTERNS:
+        for match in pattern.finditer(text or ""):
+            number = int(match.group(1))
+            if number not in found:
+                found.append(number)
+    return found
+
+
+def _step_no_text(value: Any) -> str | None:
+    """payload step_no(int·"3"·"03")를 비교용 문자열로 바꾼다."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return str(int(text)) if text.isdigit() else text
+
+
 def apply_soft_boost(
     results: List[SearchResult],
     query_metadata: Dict[str, Any],
@@ -501,10 +530,15 @@ def apply_soft_boost(
     """
     query_keywords = set(query_metadata.get("keywords") or [])
     query_type = query_metadata.get("inferred_type")
+    # 2026.12.08(sooyeon.choi) 추가 - 단계 번호 일치 가산(SOFT_BOOST_STEP_NO, 기본 0 = 끔)
+    step_numbers = {str(n) for n in query_metadata.get("step_numbers") or []}
+    step_boost = getattr(settings, "soft_boost_step_no", 0.0) if settings else 0.0
     boosted: List[SearchResult] = []
     for chunk_id, score, payload in results:
         # 2026.07.07(sooyeon.choi) 수정 - 작은 RRF 점수를 고정 가산값이 덮지 않도록 비율 boost 적용
         multiplier = 1.0
+        if step_numbers and step_boost and _step_no_text(payload.get("step_no")) in step_numbers:
+            multiplier += step_boost
         if query_keywords:
             if set(payload.get("keywords") or []) & query_keywords:
                 multiplier += settings.soft_boost_keyword if settings else 0.05

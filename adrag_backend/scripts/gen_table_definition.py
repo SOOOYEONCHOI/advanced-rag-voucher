@@ -188,7 +188,7 @@ C["tb_query_logs"]["model_id"] = "RAG 질의에 기록된 답변용 모델 ID(AS
 lines = [
     "# 03. 테이블 정의서 — 현행(As-Is) v1.0",
     "",
-    f"> 작성 2026-10-16 · 기준: **현재 코드(10-15 SQLite판 → Phase 1.5 PostgreSQL 전환)**, DB `rag_chatbot_dev` @ Alembic `{revision}`, PostgreSQL {server // 10000}.{server % 100}",
+    f"> 작성 2026-10-16 · 기준: **현재 코드(Phase 1.5 PostgreSQL)**, DB `rag_chatbot_dev` @ Alembic `{revision}`, PostgreSQL {server // 10000}.{server % 100}",
     "> 컬럼·타입·제약·인덱스는 DB 카탈로그에서 자동 생성했고, 설명·사용 코드는 현재 소스를 읽고 작성했다. 스키마 원본: `adrag_backend/migrations/versions/0001_baseline.py`.",
     "> 스키마가 바뀌면 `python adrag_backend/scripts/gen_table_definition.py .env docs/design/03_테이블_정의서_현행_v1.0.md`로 다시 생성한다. 이 문서보다 Alembic 리비전과 실제 DB가 우선한다(CLAUDE.md 2장 1순위).",
     "",

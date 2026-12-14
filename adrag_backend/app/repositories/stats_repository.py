@@ -45,12 +45,12 @@ class StatsRepository:
         table_alias: str = "l",
     ) -> Tuple[str, list]:
         """created_at 범위 + 선택적 user_id 조건 문자열과 파라미터를 반환한다."""
-        cond = [f"{table_alias}.created_at >= ?", f"{table_alias}.created_at < ?"]
+        cond = [f"{table_alias}.created_at >= %s", f"{table_alias}.created_at < %s"]
         # 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
         cond.append(f"{table_alias}.{BATCH_EVAL_EXCLUDE}")
         params: list = [start, end]
         if user_id:
-            cond.append(f"{table_alias}.user_id = ?")
+            cond.append(f"{table_alias}.user_id = %s")
             params.append(user_id)
         return "WHERE " + " AND ".join(cond), params
 
@@ -73,7 +73,7 @@ class StatsRepository:
             -- 2026.10.16 Phase 1.5 - timestamptz의 KST 날짜로 집계(기존: ISO KST 문자열 앞 10자)
             SELECT COUNT(DISTINCT (created_at AT TIME ZONE 'Asia/Seoul')::date) AS cnt
             FROM tb_query_logs
-            WHERE created_at >= ? AND created_at < ? AND user_id = ?
+            WHERE created_at >= %s AND created_at < %s AND user_id = %s
               AND input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
             """,
             (start, end, user_id),
@@ -228,7 +228,7 @@ class StatsRepository:
                 ) AS kw
                 GROUP BY keyword
                 ORDER BY cnt DESC, keyword ASC
-                LIMIT ?
+                LIMIT %s
                 """,
                 tuple(params) + (limit,),
             )
@@ -266,7 +266,7 @@ class StatsRepository:
     ) -> List[Dict[str, Any]]:
         """최다 참조 문서 Top N."""
         # 2026.06.19(sooyeon.choi) 추가 - 질의 단위 참조 수와 컬렉션 스냅샷 반환
-        user_cond = "AND l.user_id = ?" if user_id else ""
+        user_cond = "AND l.user_id = %s" if user_id else ""
         params: list = [start, end]
         if user_id:
             params.append(user_id)
@@ -282,12 +282,12 @@ class StatsRepository:
               MAX(c.cited_at) AS last_cited_at
             FROM tb_query_citations c
             JOIN tb_query_logs l ON c.log_id = l.log_id
-            WHERE l.created_at >= ? AND l.created_at < ?
+            WHERE l.created_at >= %s AND l.created_at < %s
               AND l.input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
               {user_cond}
             GROUP BY c.document_id, c.original_filename, c.collection_id
             ORDER BY citation_count DESC
-            LIMIT ?
+            LIMIT %s
             """,
             tuple(params),
         )
@@ -328,7 +328,7 @@ class StatsRepository:
                 )
                 OR l.feedback = 0
               )
-            ORDER BY l.created_at DESC LIMIT ?
+            ORDER BY l.created_at DESC LIMIT %s
             """,
             tuple(params),
         )
@@ -355,7 +355,7 @@ class StatsRepository:
             """
             SELECT COUNT(*) AS cnt
             FROM tb_query_logs l
-            WHERE l.created_at >= ? AND l.created_at < ?
+            WHERE l.created_at >= %s AND l.created_at < %s
               AND l.input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
               AND (
                 l.outcome_code IN (
@@ -392,7 +392,7 @@ class StatsRepository:
               l.created_at
             FROM tb_query_logs l
             LEFT JOIN tb_users u ON l.user_id = u.user_id
-            WHERE l.created_at >= ? AND l.created_at < ?
+            WHERE l.created_at >= %s AND l.created_at < %s
               AND l.input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
               AND (
                 l.outcome_code IN (
@@ -401,7 +401,7 @@ class StatsRepository:
                 OR l.feedback = 0
               )
             ORDER BY l.created_at DESC, l.log_id DESC
-            LIMIT ? OFFSET ?
+            LIMIT %s OFFSET %s
             """,
             (start, end, limit, offset),
         )
@@ -442,7 +442,7 @@ class StatsRepository:
               SUM(CASE WHEN l.feedback = 1 THEN 1 ELSE 0 END) AS likes,
               SUM(CASE WHEN l.feedback IS NOT NULL THEN 1 ELSE 0 END) AS responded
             FROM tb_query_logs l
-            WHERE l.created_at >= ? AND l.created_at < ?
+            WHERE l.created_at >= %s AND l.created_at < %s
               AND l.input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
             GROUP BY COALESCE(NULLIF(TRIM(l.department_snapshot), ''), '미지정')
             ORDER BY query_count DESC, department ASC
@@ -493,7 +493,7 @@ class StatsRepository:
             SELECT DISTINCT
               COALESCE(NULLIF(TRIM(department_snapshot), ''), '미지정') AS department
             FROM tb_query_logs
-            WHERE created_at >= ?
+            WHERE created_at >= %s
               AND input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
             ORDER BY department ASC
             """,
@@ -509,12 +509,12 @@ class StatsRepository:
                     """
                     SELECT COUNT(*) AS cnt
                     FROM tb_query_logs
-                    WHERE created_at >= ? AND created_at < ?
+                    WHERE created_at >= %s AND created_at < %s
                       AND input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
                       AND COALESCE(
                         NULLIF(TRIM(department_snapshot), ''),
                         '미지정'
-                      ) = ?
+                      ) = %s
                     """,
                     (start, end, dept),
                 )
@@ -540,8 +540,8 @@ class StatsRepository:
                   SELECT latest.department_snapshot
                   FROM tb_query_logs latest
                   WHERE latest.user_id = l.user_id
-                    AND latest.created_at >= ?
-                    AND latest.created_at < ?
+                    AND latest.created_at >= %s
+                    AND latest.created_at < %s
                     AND latest.input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
                   ORDER BY latest.created_at DESC, latest.log_id DESC
                   LIMIT 1
@@ -553,7 +553,7 @@ class StatsRepository:
               SUM(CASE WHEN l.feedback IS NOT NULL THEN 1 ELSE 0 END) AS responded
             FROM tb_query_logs l
             LEFT JOIN tb_users u ON l.user_id = u.user_id
-            WHERE l.created_at >= ? AND l.created_at < ?
+            WHERE l.created_at >= %s AND l.created_at < %s
               AND l.input_mode <> 'batch_eval'  -- 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
             GROUP BY l.user_id, u.user_name  -- 2026.10.16 Phase 1.5: PostgreSQL은 비집계 컬럼을 GROUP BY에 명시
             ORDER BY
@@ -565,7 +565,7 @@ class StatsRepository:
                   / SUM(CASE WHEN l.feedback IS NOT NULL THEN 1 ELSE 0 END)
               END DESC,
               l.user_id ASC
-            LIMIT ?
+            LIMIT %s
             """,
             (start, end, start, end, limit),
         )
@@ -617,10 +617,10 @@ class StatsRepository:
             SELECT
               COUNT(*) AS total_document_count,
               SUM(
-                CASE WHEN COALESCE(last_cited_at, created_at) < ?
+                CASE WHEN COALESCE(last_cited_at, created_at) < %s
                   THEN 1 ELSE 0 END
               ) AS uncited_count,
-              SUM(CASE WHEN review_due_at IS NOT NULL AND review_due_at < ? THEN 1 ELSE 0 END)
+              SUM(CASE WHEN review_due_at IS NOT NULL AND review_due_at < %s THEN 1 ELSE 0 END)
                 AS review_overdue_count
             FROM document_health
             """,
@@ -660,8 +660,8 @@ class StatsRepository:
             )
             SELECT COUNT(*) AS cnt
             FROM document_health
-            WHERE COALESCE(last_cited_at, created_at) < ?
-               OR (review_due_at IS NOT NULL AND review_due_at < ?)
+            WHERE COALESCE(last_cited_at, created_at) < %s
+               OR (review_due_at IS NOT NULL AND review_due_at < %s)
             """,
             (uncited_before, review_reference_at),
         )
@@ -702,19 +702,19 @@ class StatsRepository:
               GROUP BY d.document_id, c.display_name  -- 2026.10.16 Phase 1.5: 조인 테이블 컬럼은 GROUP BY에 명시
             )
             SELECT *, CASE
-              WHEN review_due_at IS NOT NULL AND review_due_at < ?
-                   AND COALESCE(last_cited_at, created_at) < ?
+              WHEN review_due_at IS NOT NULL AND review_due_at < %s
+                   AND COALESCE(last_cited_at, created_at) < %s
                 THEN 'review_overdue_and_uncited'
-              WHEN review_due_at IS NOT NULL AND review_due_at < ? THEN 'review_overdue'
+              WHEN review_due_at IS NOT NULL AND review_due_at < %s THEN 'review_overdue'
               ELSE 'uncited'
             END AS health_status
             FROM document_health
-            WHERE COALESCE(last_cited_at, created_at) < ?
-               OR (review_due_at IS NOT NULL AND review_due_at < ?)
+            WHERE COALESCE(last_cited_at, created_at) < %s
+               OR (review_due_at IS NOT NULL AND review_due_at < %s)
             ORDER BY
               COALESCE(last_cited_at, created_at) ASC,
               document_id ASC
-            LIMIT ? OFFSET ?
+            LIMIT %s OFFSET %s
             """,
             (
                 review_reference_at,

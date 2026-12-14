@@ -8,12 +8,24 @@ marked.setOptions({
 
 export const escapeHtml = (value = '') => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export const formatResponse = (text = '') => {
-  const html = marked.parse(String(text || ''));
-  return DOMPurify.sanitize(html, {
-    ADD_ATTR: ['target', 'rel'],
+const markdownTags = [
+  'a', 'blockquote', 'br', 'code', 'del', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'li',
+  'ol', 'p', 'pre', 's', 'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul',
+];
+
+const markdownAttributes = ['align', 'alt', 'colspan', 'href', 'rowspan', 'src', 'start', 'title'];
+
+export const sanitizeMarkdown = (html, { tags = [], attributes = [], fragment = false } = {}) =>
+  DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: [...markdownTags, ...tags],
+    ALLOWED_ATTR: [...markdownAttributes, ...attributes],
+    ALLOW_DATA_ATTR: false,
+    RETURN_DOM_FRAGMENT: fragment,
   });
-};
+
+const parseAnswer = (text) => sanitizeMarkdown(marked.parse(String(text ?? '')), { fragment: true });
+
+export const markdownPlainText = (text) => parseAnswer(text).textContent.trim();
 
 export const sortCitations = (citations = []) => [...citations].sort((a, b) => (parseInt(a.citation_id) || 0) - (parseInt(b.citation_id) || 0));
 
@@ -57,33 +69,75 @@ export const groupCitationsByDocument = (citations = []) => {
   }));
 };
 
-// 2026.07.10(sooyeon.choi) 수정 - 답변별로 반복되는 citation_id를 구분하도록 메시지 인덱스 전달
-export const renderInlineCitations = (html, citations = [], renderPending = false, selectedCitationId = null, messageIndex = null, images = []) => {
-  let rendered = html;
+const answerMarker = /\[(\d+)\]|\[IMG:([A-Za-z0-9_-]{1,160})\]|(?<![[\w])img:([A-Za-z0-9_-]{1,160})/gi;
 
-  if (citations?.length || renderPending)
-    rendered = rendered.replace(/\[(\d+)\]/g, (match, num) => {
-      const id = parseInt(num);
-      const exists = citations.some((c) => c.citation_id === id || c.citation_id === String(id));
-      const isActive = selectedCitationId != null && (selectedCitationId === id || selectedCitationId === String(id));
-      if (!exists) {
-        if (!renderPending) return match;
-        return `<span class="inline-citation pending${isActive ? ' active' : ''}" data-citation-id="${id}">[${num}]</span>`;
+export const renderInlineCitations = (text, citations = [], renderPending = false, selectedCitationId = null, images = []) => {
+  const answer = parseAnswer(text);
+  if (text) {
+    const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.parentElement?.closest('a, code, pre')) textNodes.push(node);
+    }
+
+    for (const node of textNodes) {
+      const replacement = document.createDocumentFragment();
+      let offset = 0;
+      for (const match of node.data.matchAll(answerMarker)) {
+        const [marker, citationNumber, tagRef, bareRef] = match;
+        const index = match.index;
+        replacement.append(node.data.slice(offset, index));
+        offset = index + marker.length;
+
+        if (citationNumber !== undefined) {
+          const id = Number(citationNumber);
+          const available = citations.some((citation) => String(citation.citation_id) === String(id));
+          if (!available && !renderPending) {
+            replacement.append(marker);
+            continue;
+          }
+          const citation = document.createElement(available ? 'button' : 'span');
+          citation.className = 'inline-citation';
+          citation.textContent = marker;
+          citation.classList.toggle('active', selectedCitationId != null && String(selectedCitationId) === String(id));
+          if (available) {
+            citation.type = 'button';
+            citation.dataset.citationId = String(id);
+          } else {
+            citation.classList.add('pending');
+          }
+          replacement.append(citation);
+          continue;
+        }
+
+        const imageIndex = images.findIndex((image) => image?.ref === (tagRef || bareRef));
+        if (imageIndex < 0 && !renderPending) continue;
+        const image = document.createElement(imageIndex >= 0 ? 'button' : 'span');
+        const icon = document.createElement('i');
+        icon.className = 'fa-regular fa-image';
+        image.className = 'image-ref';
+        image.append(icon);
+        if (imageIndex >= 0) {
+          const number = imageIndex + 1;
+          image.type = 'button';
+          image.dataset.imageIndex = String(imageIndex);
+          image.title = '사진 ' + number + ' 원본 보기';
+          image.append(' ' + number);
+        } else {
+          image.classList.add('pending');
+        }
+        replacement.append(image);
       }
-      const messageArg = Number.isInteger(messageIndex) ? `, ${messageIndex}` : '';
-      return `<span class="inline-citation${isActive ? ' active' : ''}" data-citation-id="${id}" onclick="window.__openCitation(${id}${messageArg})">[${num}]</span>`;
-    });
+      if (offset) {
+        replacement.append(node.data.slice(offset));
+        node.replaceWith(replacement);
+      }
+    }
+  }
 
-  // 2026.10.22(woojin.jung) 수정 - 답변의 [IMG:ref]를 해당 메시지 이미지 뷰어를 여는 번호 배지로 변환
-  // 2026.11.04 수정 - 스트리밍 중 LLM이 대괄호 없이 쓴 img:ref도 같은 배지로 변환
-  return rendered.replace(/\[IMG:([A-Za-z0-9_-]{1,160})\]|(?<![[\w])img:([A-Za-z0-9_-]{1,160})/gi, (match, tagRef, bareRef) => {
-    const ref = tagRef || bareRef;
-    const imageIndex = images.findIndex((image) => image?.ref === ref);
-    if (imageIndex < 0) return renderPending ? '<span class="image-ref pending"><i class="fa-regular fa-image"></i></span>' : '';
-    const imageNumber = imageIndex + 1;
-    const messageArg = Number.isInteger(messageIndex) ? messageIndex : -1;
-    return `<button type="button" class="image-ref" title="사진 ${imageNumber} 원본 보기" onclick="window.__openAnswerImage(${messageArg}, ${imageIndex})"><i class="fa-regular fa-image"></i> ${imageNumber}</button>`;
-  });
+  const output = document.createElement('template');
+  output.content.append(answer);
+  return output.innerHTML;
 };
 
 export const formatFileSize = (bytes) => {

@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>엑셀 흐름도 유형 분류 · VLM 분기 처리 프로세스 흐름도 (2026-12-01)</title>
+<style>
+  body{margin:0;padding:24px 28px;background:#f7f7f8;color:#1a1a1a;
+       font-family:"Malgun Gothic","맑은 고딕",system-ui,sans-serif}
+  h1{font-size:20px;margin:0 0 6px}
+  h2{font-size:17px;margin:28px 0 8px;padding-left:8px;border-left:4px solid #2d6cb3}
+  p.meta{margin:0 0 18px;color:#555;font-size:13px;line-height:1.7}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:10px 0 18px;
+          padding:10px 14px;background:#fff;border:1px solid #ddd;border-radius:8px;font-size:13px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:22px;height:14px;border-radius:3px;display:inline-block}
+  .box{overflow-x:auto;background:#fff;border:1px solid #ccc;border-radius:8px;padding:8px}
+  svg{display:block}
+  .lane{fill:#fff;stroke:#333;stroke-width:1.2}
+  .lanehdr{fill:#f2f4f7;stroke:#333;stroke-width:1.2}
+  .lanetxt{font:600 15px "Malgun Gothic";fill:#222}
+  .task{fill:#fff;stroke:#2b2b2b;stroke-width:1.6}
+  .ext{fill:#cfe2f3;stroke:#2d6cb3;stroke-width:1.6}
+  .store{fill:#eef3ea;stroke:#5a7a46;stroke-width:1.6}
+  .off{fill:#fafafa;stroke:#9a9a9a;stroke-width:1.6;stroke-dasharray:7 5}
+  .note{fill:#fffbe6;stroke:#c9a227;stroke-width:1.3;stroke-dasharray:5 4}
+  .gw{fill:#fff;stroke:#2b2b2b;stroke-width:1.8}
+  .ev{fill:#fff;stroke:#2b2b2b;stroke-width:2.5}
+  .evend{fill:#fff;stroke:#2b2b2b;stroke-width:5}
+  .t{font:13px "Malgun Gothic";fill:#111;text-anchor:middle}
+  .b{font-weight:700}
+  .sm{font:11.5px "Malgun Gothic";fill:#555;text-anchor:middle}
+  .gwt{font:12px "Malgun Gothic";fill:#111;text-anchor:middle}
+  .lbl{font:12px "Malgun Gothic";fill:#1a1a1a}
+  .lbl.g{fill:#777}
+  .flow{fill:none;stroke:#222;stroke-width:1.8;marker-end:url(#arrow)}
+  .dim{stroke:#9a9a9a;stroke-width:1.5;marker-end:url(#arrowg)}
+  .msg{fill:none;stroke:#555;stroke-width:1.5;stroke-dasharray:7 5;marker-end:url(#open)}
+  .msgoff{fill:none;stroke:#aaa;stroke-width:1.5;stroke-dasharray:4 5;marker-end:url(#openg)}
+</style>
+</head>
+<body>
+<h1>엑셀 흐름도(flow-chart) 유형 분류 · VLM 분기 처리 프로세스 흐름도</h1>
+<p class="meta">
+작성 2026-12-01 · 근거: 변경로그 <b>D-24</b>, 보고서 flowchart-vlm-1~6, 설계 흐름도_VLM_보강_설계_v0.2 · 관련 ID: R3-4, R4-3, UI-05, UI-12<br>
+근거 코드: <code>excel_ingest/sheet.py classify()</code>, <code>excel_ingest/parser.py _flow_graph()</code>,
+<code>app/ingest/excel_runner.py</code>, <code>app/ingest/excel_vlm/{pipeline,client,render}.py</code>,
+<code>app/ingest/excel_vlm/flowchart/{geometry,stage_match,decide,prompt,merge,chunks,render_plan}.py</code>,
+<code>app/services/ingest_pipeline.py</code><br>
+설정 기본값: <code>FLOWCHART_GEOM_ENABLED=false</code> · <code>EXCEL_VLM_ENABLED=false</code> · <code>FLOWCHART_IMAGE_ENABLED=false</code> (모두 끄면 기존 동작)
+</p>
+
+<div class="legend">
+  <span><i class="sw" style="background:#fff;border:1.6px solid #2b2b2b"></i> 작업(코드 단계)</span>
+  <span><i class="sw" style="background:#cfe2f3;border:1.6px solid #2d6cb3"></i> 외부 입력·인터페이스</span>
+  <span><i class="sw" style="background:#eef3ea;border:1.6px solid #5a7a46"></i> 저장소</span>
+  <span><i class="sw" style="background:#fafafa;border:1.6px dashed #9a9a9a"></i> 현재 꺼짐 / 미연결</span>
+  <span><i class="sw" style="background:#fffbe6;border:1.3px dashed #c9a227"></i> 보충 설명</span>
+  <span>◇ 분기 · ── 처리 흐름 · ┄┄ 데이터·메시지 흐름</span>
+</div>
+
+<h2>그림 1. 문서 업로드 → 시트 유형 분류 → 흐름도 보강 → 저장 (전체)</h2>
+<div class="box">
+<svg viewBox="0 0 2800 1200" width="2800" height="1200" xmlns="http://www.w3.org/2000/svg">
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#222"/></marker>
+  <marker id="arrowg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#9a9a9a"/></marker>
+  <marker id="open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10" fill="none" stroke="#555" stroke-width="1.6"/></marker>
+  <marker id="openg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10" fill="none" stroke="#aaa" stroke-width="1.6"/></marker>
+</defs>
+
+<rect class="lanehdr" x="10" y="20"   width="44" height="170"/><rect class="lane" x="54" y="20"   width="2736" height="170"/>
+<rect class="lanehdr" x="10" y="190"  width="44" height="330"/><rect class="lane" x="54" y="190"  width="2736" height="330"/>
+<rect class="lanehdr" x="10" y="520"  width="44" height="300"/><rect class="lane" x="54" y="520"  width="2736" height="300"/>
+<rect class="lanehdr" x="10" y="820"  width="44" height="220"/><rect class="lane" x="54" y="820"  width="2736" height="220"/>
+<rect class="lanehdr" x="10" y="1040" width="44" height="150"/><rect class="lane" x="54" y="1040" width="2736" height="150"/>
+<text class="lanetxt" transform="translate(39,105) rotate(-90)" text-anchor="middle">작업자·관리자 (UI-12)</text>
+<text class="lanetxt" transform="translate(39,355) rotate(-90)" text-anchor="middle">백엔드 API · 적재 작업</text>
+<text class="lanetxt" transform="translate(39,670) rotate(-90)" text-anchor="middle">excel_ingest (수정 금지)</text>
+<text class="lanetxt" transform="translate(39,930) rotate(-90)" text-anchor="middle">흐름도 보강 excel_vlm</text>
+<text class="lanetxt" transform="translate(39,1115) rotate(-90)" text-anchor="middle">외부 · 저장소</text>
+
+<circle class="ev" cx="110" cy="105" r="19"/><text class="sm" x="110" y="150">등록 요청</text>
+<rect class="ext" x="215" y="68" width="170" height="74" rx="10"/>
+<text class="t b" x="300" y="99">문서 업로드</text><text class="sm" x="300" y="119">UI-12 · 최대 10개</text>
+<rect class="task" x="2207" y="68" width="186" height="74" rx="10"/>
+<text class="t b" x="2300" y="99">진행 현황 조회</text><text class="sm" x="2300" y="119">GET /ingest/jobs/{id}</text>
+<rect class="task" x="2427" y="68" width="186" height="74" rx="10"/>
+<text class="t b" x="2520" y="99">처리 결과 요약</text><text class="sm" x="2520" y="119">청크 · 사진 · 흐름도 건수</text>
+<circle class="evend" cx="2700" cy="105" r="19"/>
+
+<rect class="task" x="215" y="233" width="170" height="74" rx="10"/>
+<text class="t b" x="300" y="264">업로드 접수 (202)</text><text class="sm" x="300" y="284">tb_ingest_job 등록</text>
+<path class="gw" d="M490,234 L526,270 L490,306 L454,270 z"/><text class="gwt" x="490" y="275">X</text>
+<text class="lbl" x="490" y="222" text-anchor="middle">엑셀 파일?</text>
+<text class="lbl g" x="490" y="330" text-anchor="middle">EXCEL_PARSE_MODE=backend</text>
+<rect class="task" x="615" y="233" width="170" height="74" rx="10"/>
+<text class="t b" x="700" y="264">docling 파서 경로</text><text class="sm" x="700" y="284">일반·매뉴얼·법령·도면</text>
+<rect class="task" x="2207" y="403" width="186" height="74" rx="10"/>
+<text class="t b" x="2300" y="434">ChunkStep — 사진 연결</text><text class="sm" x="2300" y="454">link_excel_images (D-20)</text>
+<rect class="task" x="2407" y="403" width="186" height="74" rx="10"/>
+<text class="t b" x="2500" y="434">add_flow_images</text><text class="sm" x="2500" y="454">흐름도 PNG → 사진 자원</text>
+<rect class="task" x="2610" y="403" width="180" height="74" rx="10"/>
+<text class="t b" x="2700" y="434">Embed → Index</text><text class="sm" x="2700" y="454">임베딩 · 벡터 적재</text>
+
+<rect class="task" x="615" y="573" width="170" height="74" rx="10"/>
+<text class="t b" x="700" y="604">parse_workbook()</text><text class="sm" x="700" y="624">시트별 셀 · 도형 추출</text>
+<rect class="task" x="820" y="573" width="200" height="74" rx="10"/>
+<text class="t b" x="920" y="604">시트 유형 분류 classify()</text><text class="sm" x="920" y="624">키워드 → 연결선 개수 순</text>
+<path class="gw" d="M1110,574 L1146,610 L1110,646 L1074,610 z"/><text class="gwt" x="1110" y="615">X</text>
+<text class="lbl" x="1110" y="562" text-anchor="middle">연결선 8개 이상?</text>
+<rect class="task" x="1220" y="573" width="200" height="74" rx="10"/>
+<text class="t b" x="1320" y="604">section_type = flowchart</text><text class="sm" x="1320" y="624">_flow_graph(): XML 연결만</text>
+<rect class="task" x="1220" y="708" width="200" height="74" rx="10"/>
+<text class="t b" x="1320" y="739">sop · inspection · register …</text><text class="sm" x="1320" y="759">유형별 기존 처리</text>
+<rect class="task" x="1475" y="641" width="170" height="74" rx="10"/>
+<text class="t b" x="1560" y="672">build_chunks()</text><text class="sm" x="1560" y="692">기본 청크 목록</text>
+
+<path class="gw" d="M1560,894 L1596,930 L1560,966 L1524,930 z"/><text class="gwt" x="1560" y="935">X</text>
+<text class="lbl" x="1560" y="868" text-anchor="middle">FLOWCHART_GEOM_ENABLED?</text>
+<rect class="task" x="1665" y="893" width="190" height="74" rx="10"/>
+<text class="t b" x="1760" y="920">① 좌표 보강 + 이름 매칭</text><text class="sm" x="1760" y="940">reinforce_flow_graph</text><text class="sm" x="1760" y="956">match_stages_by_name</text>
+<rect class="task" x="1875" y="893" width="190" height="74" rx="10"/>
+<text class="t b" x="1970" y="920">② VLM 필요 판정</text><text class="sm" x="1970" y="940">needs_vlm()</text><text class="sm" x="1970" y="956">상태만 기록 (호출 없음)</text>
+<rect class="task" x="2085" y="893" width="230" height="74" rx="10"/>
+<text class="t b" x="2200" y="920">③ 흐름 청크 생성 · 그림(선택)</text><text class="sm" x="2200" y="940">flow_overview 교체 · flow_branch</text><text class="sm" x="2200" y="956">flow_stage 보강 · 구역 PNG</text>
+<rect class="note" x="1660" y="986" width="670" height="40" rx="8"/>
+<text class="sm" x="1995" y="1011">시트 처리 실패 → 그 시트는 excel_ingest(XML) 결과 유지 · 등록은 계속 (keep_xml)</text>
+
+<rect class="store" x="600" y="1086" width="200" height="58" rx="8"/>
+<text class="t b" x="700" y="1112">LibreOffice</text><text class="sm" x="700" y="1130">.xls → .xlsx 변환</text>
+<rect class="off" x="1780" y="1086" width="240" height="58" rx="8"/>
+<text class="t b" x="1900" y="1112">VLM 서버 (Gemma)</text><text class="sm" x="1900" y="1130">적재 중 호출 미연결</text>
+<rect class="store" x="2100" y="1086" width="200" height="58" rx="8"/>
+<text class="t b" x="2200" y="1112">LibreOffice 워커</text><text class="sm" x="2200" y="1130">흐름도 구역 PNG 렌더</text>
+<rect class="store" x="2330" y="1086" width="240" height="58" rx="8"/>
+<text class="t b" x="2450" y="1109">PostgreSQL</text><text class="sm" x="2450" y="1127">tb_chunks · tb_flow_graphs · tb_resources</text>
+<rect class="store" x="2610" y="1086" width="180" height="58" rx="8"/>
+<text class="t b" x="2700" y="1112">Qdrant</text><text class="sm" x="2700" y="1130">벡터 · payload</text>
+
+<path class="flow" d="M129,105 H209"/>
+<path class="flow" d="M300,142 V227"/>
+<path class="flow" d="M385,270 H448"/>
+<path class="flow" d="M526,270 H609"/><text class="lbl" x="568" y="260" text-anchor="middle">아니오</text>
+<path class="flow" d="M490,306 V610 H609"/><text class="lbl" x="500" y="420">예 (xlsx · xlsm · xls)</text>
+<path class="flow" d="M785,610 H814"/>
+<path class="flow" d="M1020,610 H1068"/>
+<path class="flow" d="M1146,610 H1214"/><text class="lbl" x="1180" y="598" text-anchor="middle">예</text>
+<path class="flow" d="M1110,646 V745 H1214"/><text class="lbl" x="1120" y="700">아니오</text>
+<path class="flow" d="M1420,610 H1450 V678 H1469"/>
+<path class="flow" d="M1420,745 H1450 V680"/>
+<path class="flow" d="M1560,715 V888"/>
+<path class="flow" d="M1596,930 H1659"/><text class="lbl" x="1627" y="918" text-anchor="middle">예</text>
+<path class="flow" d="M1855,930 H1869"/>
+<path class="flow" d="M2065,930 H2079"/>
+<path class="flow" d="M2315,930 H2360 V495 H2300 V483"/>
+<path class="flow" d="M1524,930 H1490 V862 H2260 V483"/>
+<text class="lbl" x="1700" y="854">아니오 — 기존 청크 그대로 (기본값)</text>
+<path class="flow dim" d="M785,270 H860 V215 H2230 V397"/>
+<text class="lbl g" x="1450" y="207" text-anchor="middle">일반 파서 경로 (이 문서 범위 밖)</text>
+<path class="flow" d="M2393,440 H2403"/>
+<path class="flow" d="M2593,440 H2606"/>
+<path class="msg" d="M2700,477 V1080"/>
+<path class="msg" d="M2500,477 V1050 H2450 V1080"/>
+<path class="msg" d="M2200,967 V1080"/><text class="lbl" x="2210" y="1030">구역 PNG</text>
+<path class="msgoff" d="M1970,967 V1030 H1900 V1080"/><text class="lbl g" x="1660" y="1026">현재 미연결 (TODO)</text>
+<path class="msg" d="M700,647 V1080"/><text class="lbl" x="710" y="880">.xls 변환</text>
+<path class="msg" d="M2300,397 V148"/><text class="lbl" x="2310" y="300">처리 단계 · 진행률</text>
+<path class="flow" d="M2393,105 H2421"/>
+<path class="flow" d="M2613,105 H2675"/>
+</svg>
+</div>
+
+<h2>그림 2. 흐름도 시트 보강 상세 — 좌표 보강(L1) · 공정단계 이름 매칭 · VLM 필요 판정</h2>
+<div class="box">
+<svg viewBox="0 0 2520 900" width="2520" height="900" xmlns="http://www.w3.org/2000/svg">
+<rect class="lanehdr" x="10" y="20"  width="44" height="160"/><rect class="lane" x="54" y="20"  width="2456" height="160"/>
+<rect class="lanehdr" x="10" y="180" width="44" height="300"/><rect class="lane" x="54" y="180" width="2456" height="300"/>
+<rect class="lanehdr" x="10" y="480" width="44" height="200"/><rect class="lane" x="54" y="480" width="2456" height="200"/>
+<rect class="lanehdr" x="10" y="680" width="44" height="200"/><rect class="lane" x="54" y="680" width="2456" height="200"/>
+<text class="lanetxt" transform="translate(39,100) rotate(-90)" text-anchor="middle">입력</text>
+<text class="lanetxt" transform="translate(39,330) rotate(-90)" text-anchor="middle">① 좌표 보강 geometry.py</text>
+<text class="lanetxt" transform="translate(39,580) rotate(-90)" text-anchor="middle">② 단계 매칭 · 판정</text>
+<text class="lanetxt" transform="translate(39,780) rotate(-90)" text-anchor="middle">③ 산출</text>
+
+<circle class="ev" cx="110" cy="100" r="18"/>
+<rect class="task" x="215" y="63" width="230" height="74" rx="10"/>
+<text class="t b" x="330" y="94">흐름도 시트 선택</text><text class="sm" x="330" y="114">section_type=flowchart + flow_graph</text>
+<rect class="task" x="515" y="63" width="210" height="74" rx="10"/>
+<text class="t b" x="620" y="94">load_sheet_xml()</text><text class="sm" x="620" y="114">drawing · sheet XML 재로드</text>
+<rect class="note" x="790" y="63" width="250" height="74" rx="10"/>
+<text class="sm" x="915" y="92">시트마다 반복 · 시트 단위 try</text><text class="sm" x="915" y="112">실패 → keep_xml (등록은 계속)</text>
+
+<rect class="task" x="215" y="253" width="230" height="74" rx="10"/>
+<text class="t b" x="330" y="284">① 선 경로 계산</text><text class="sm" x="330" y="304">xfrm · flipH/V · rot · 그룹 · 꺾은선</text>
+<rect class="task" x="515" y="253" width="210" height="74" rx="10"/>
+<text class="t b" x="620" y="284">② 끝점 → 노드 스냅</text><text class="sm" x="620" y="304">허용오차 = 행 높이 × 0.5</text>
+<rect class="task" x="790" y="253" width="220" height="74" rx="10"/>
+<text class="t b" x="900" y="284">③ 모선 병합</text><text class="sm" x="900" y="304">합집합 · 화살표 쪽이 도착 노드</text>
+<rect class="task" x="1070" y="253" width="220" height="74" rx="10"/>
+<text class="t b" x="1180" y="284">④ OK / NG 라벨 부착</text><text class="sm" x="1180" y="304">판단 노드에 닿는 최근접 선</text>
+<rect class="task" x="1350" y="253" width="220" height="74" rx="10"/>
+<text class="t b" x="1460" y="284">⑤ 공정단계 재매핑</text><text class="sm" x="1460" y="304">도형 세로 겹침이 가장 큰 단계</text>
+<rect class="note" x="215" y="385" width="1355" height="58" rx="8"/>
+<text class="sm" x="892" y="409">보강 결과 — edges[].source=geom · via · label · verified / nodes[].stage_no_xml · stage_source</text>
+<text class="sm" x="892" y="429">geom{} 통계 — 미해결 before→after, 라벨 n/n, 스냅·모선 건수, 단계 변경 수, 소요 ms (로그·보고서용)</text>
+
+<rect class="task" x="1635" y="533" width="230" height="74" rx="10"/>
+<text class="t b" x="1750" y="564">공정단계 이름 매칭</text><text class="sm" x="1750" y="584">노드 문구에 단계 이름 포함 (묶음 안)</text>
+<path class="gw" d="M1990,539 L2026,575 L1990,611 L1954,575 z"/><text class="gwt" x="1990" y="580">X</text>
+<text class="lbl" x="1990" y="524" text-anchor="middle">미연결 선 남음? needs_vlm()</text>
+<rect class="task" x="2130" y="500" width="240" height="60" rx="8"/>
+<text class="sm" x="2250" y="524">아니오 → vlm_status =</text><text class="sm" x="2250" y="544">skipped:not_needed / no_line_left</text>
+<rect class="off" x="2130" y="590" width="240" height="60" rx="8"/>
+<text class="sm" x="2250" y="614">예 → pending(vlm) 또는</text><text class="sm" x="2250" y="634">skipped:disabled (그림 3)</text>
+
+<rect class="task" x="1630" y="743" width="240" height="74" rx="10"/>
+<text class="t b" x="1750" y="774">흐름 청크 생성</text><text class="sm" x="1750" y="794">flow_overview 교체 · flow_branch · flow_stage</text>
+<rect class="off" x="1930" y="743" width="200" height="74" rx="10"/>
+<text class="t b" x="2030" y="774">흐름도 PNG (선택)</text><text class="sm" x="2030" y="794">flow_image_keys</text>
+<rect class="store" x="2190" y="743" width="220" height="74" rx="10"/>
+<text class="t b" x="2300" y="774">tb_flow_graphs 저장</text><text class="sm" x="2300" y="794">확인용 md (mermaid)</text>
+
+<path class="flow" d="M129,100 H209"/>
+<path class="flow" d="M445,100 H509"/>
+<path class="flow" d="M620,137 V200 H330 V247"/>
+<path class="flow" d="M445,290 H509"/>
+<path class="flow" d="M725,290 H784"/>
+<path class="flow" d="M1010,290 H1064"/>
+<path class="flow" d="M1290,290 H1344"/>
+<path class="flow" d="M1570,290 H1620 V575 H1629"/>
+<path class="flow" d="M1865,575 H1948"/>
+<path class="flow" d="M2026,575 V530 H2124"/>
+<path class="flow" d="M2026,575 V620 H2124"/>
+<path class="flow" d="M2250,560 V700 H1750 V737"/>
+<path class="flow" d="M2250,650 V700"/>
+<path class="flow" d="M1870,780 H1924"/>
+<path class="flow" d="M2130,780 H2184"/>
+</svg>
+</div>
+
+<h2>그림 3. VLM 분기 처리 상세 — 판정 → 호출 → 검증·병합 (현재 적재 경로는 판정에서 멈춤)</h2>
+<div class="box">
+<svg viewBox="0 0 2200 800" width="2200" height="800" xmlns="http://www.w3.org/2000/svg">
+<rect class="lanehdr" x="10" y="20"  width="44" height="160"/><rect class="lane" x="54" y="20"  width="2136" height="160"/>
+<rect class="lanehdr" x="10" y="180" width="44" height="220"/><rect class="lane" x="54" y="180" width="2136" height="220"/>
+<rect class="lanehdr" x="10" y="400" width="44" height="160"/><rect class="lane" x="54" y="400" width="2136" height="160"/>
+<rect class="lanehdr" x="10" y="560" width="44" height="220"/><rect class="lane" x="54" y="560" width="2136" height="220"/>
+<text class="lanetxt" transform="translate(39,100) rotate(-90)" text-anchor="middle">판정 decide.py</text>
+<text class="lanetxt" transform="translate(39,290) rotate(-90)" text-anchor="middle">요청 만들기 (미연결)</text>
+<text class="lanetxt" transform="translate(39,480) rotate(-90)" text-anchor="middle">VLM 서버</text>
+<text class="lanetxt" transform="translate(39,670) rotate(-90)" text-anchor="middle">검증 · 병합 merge.py</text>
+
+<circle class="ev" cx="100" cy="100" r="18"/><text class="sm" x="100" y="145">needs_vlm = 예</text>
+<rect class="task" x="215" y="63" width="330" height="74" rx="10"/>
+<text class="t b" x="380" y="90">남은 항목 목록화 remaining_items()</text>
+<text class="sm" x="380" y="110">미연결 선 · 고립 노드 · 분기 부족 판단 노드</text>
+<text class="sm" x="380" y="128">· 미부착 OK/NG 라벨 (모두 노드 ID로만)</text>
+<path class="gw" d="M620,66 L654,100 L620,134 L586,100 z"/><text class="gwt" x="620" y="105">X</text>
+<text class="lbl" x="620" y="54" text-anchor="middle">EXCEL_VLM_ENABLED?</text>
+<rect class="task" x="740" y="63" width="200" height="74" rx="10"/>
+<text class="t b" x="840" y="94">skipped:disabled</text><text class="sm" x="840" y="114">XML + 좌표 결과로 등록</text>
+<circle class="evend" cx="1010" cy="100" r="18"/>
+<rect class="note" x="1120" y="55" width="1010" height="90" rx="10"/>
+<text class="sm" x="1625" y="82">※ 적재(ingest) 경로는 여기서 끝난다. 아래 두 레인은 설계·검증만 된 경로로,</text>
+<text class="sm" x="1625" y="104">scripts/try_excel_vlm.py 로만 실행된다 (D-24: 적재 중 호출 미연결, TODO 결정필요).</text>
+<text class="sm" x="1625" y="126">샘플에서는 좌표 보강 + 이름 매칭만으로 선 20/20 · 라벨 8/8 → VLM 대상 없음.</text>
+
+<rect class="off" x="215" y="253" width="230" height="74" rx="10"/>
+<text class="t b" x="330" y="284">노드 ID 라벨 사본</text><text class="sm" x="330" y="304">assign_short_ids · make_labeled_copy</text>
+<rect class="off" x="500" y="253" width="220" height="74" rx="10"/>
+<text class="t b" x="610" y="284">렌더 범위 계산</text><text class="sm" x="610" y="304">A열~노드 끝열 · 머리글~마지막 단계</text>
+<rect class="off" x="770" y="253" width="220" height="74" rx="10"/>
+<text class="t b" x="880" y="284">PNG 렌더 · 분할</text><text class="sm" x="880" y="304">render_range_png · split_image</text>
+<rect class="off" x="1045" y="253" width="230" height="74" rx="10"/>
+<text class="t b" x="1160" y="284">프롬프트 구성</text><text class="sm" x="1160" y="304">노드 · 단계 · 확정 연결 + 남은 질문만</text>
+<rect class="off" x="1335" y="253" width="230" height="74" rx="10"/>
+<text class="t b" x="1450" y="284">JSON 스키마 (enum)</text><text class="sm" x="1450" y="304">노드 ID · 단계 번호 밖 값 차단</text>
+
+<rect class="off" x="1660" y="432" width="280" height="96" rx="10"/>
+<text class="t b" x="1800" y="462">VisionClient.chat()</text>
+<text class="sm" x="1800" y="482">VLM_API_URL · VLM_MODEL_NAME · temperature=0</text>
+<text class="sm" x="1800" y="500">400 → response_format 빼고 재시도</text>
+<text class="sm" x="1800" y="518">시간 초과 · 5xx → 1회 재시도</text>
+<rect class="note" x="1960" y="330" width="220" height="80" rx="8"/>
+<text class="sm" x="2070" y="356">실패 (VlmCallError)</text><text class="sm" x="2070" y="376">vlm_status = failed:call</text>
+<text class="sm" x="2070" y="396">그 시트는 XML 결과 유지</text>
+
+<rect class="off" x="170" y="633" width="220" height="74" rx="10"/>
+<text class="t b" x="280" y="664">parse_json()</text><text class="sm" x="280" y="684">실패 → failed:parse</text>
+<rect class="off" x="430" y="633" width="220" height="74" rx="10"/>
+<text class="t b" x="540" y="664">ID 검증</text><text class="sm" x="540" y="684">목록 밖 · 자기 참조 · 중복 → 버림</text>
+<rect class="off" x="690" y="633" width="220" height="74" rx="10"/>
+<text class="t b" x="800" y="664">기존 연결 우선</text><text class="sm" x="800" y="684">반대되는 답은 vlm_conflicts</text>
+<rect class="off" x="955" y="633" width="250" height="74" rx="10"/>
+<text class="t b" x="1080" y="658">규칙 검사</text><text class="sm" x="1080" y="678">그려진 선 없음 · 순환 · 라벨 중복</text>
+<text class="sm" x="1080" y="696">→ confidence = low</text>
+<rect class="off" x="1250" y="633" width="220" height="74" rx="10"/>
+<text class="t b" x="1360" y="664">공정단계 반영</text><text class="sm" x="1360" y="684">도형 묶음 행 범위 안에서만</text>
+<rect class="off" x="1530" y="633" width="230" height="74" rx="10"/>
+<text class="t b" x="1645" y="664">그래프 · 청크 반영</text><text class="sm" x="1645" y="684">vlm_status · 병합 통계</text>
+
+<path class="flow" d="M118,100 H209"/>
+<path class="flow" d="M545,100 H582"/>
+<path class="flow" d="M654,100 H734"/><text class="lbl" x="694" y="90" text-anchor="middle">아니오</text>
+<path class="flow" d="M940,100 H986"/>
+<path class="flow dim" d="M620,134 V200 H330 V247"/><text class="lbl g" x="632" y="190">예 (미연결)</text>
+<path class="flow dim" d="M445,290 H494"/>
+<path class="flow dim" d="M720,290 H764"/>
+<path class="flow dim" d="M990,290 H1039"/>
+<path class="flow dim" d="M1275,290 H1329"/>
+<path class="msgoff" d="M1565,290 H1700 V480 H1654"/><text class="lbl g" x="1600" y="400">요청 (PNG + 스키마)</text>
+<path class="msgoff" d="M1940,480 H1970 V414"/>
+<path class="msgoff" d="M1800,528 V600 H280 V627"/><text class="lbl g" x="950" y="592">응답 (JSON 하나)</text>
+<path class="flow dim" d="M390,670 H424"/>
+<path class="flow dim" d="M650,670 H684"/>
+<path class="flow dim" d="M910,670 H949"/>
+<path class="flow dim" d="M1205,670 H1244"/>
+<path class="flow dim" d="M1470,670 H1524"/>
+</svg>
+</div>
+
+</body>
+</html>

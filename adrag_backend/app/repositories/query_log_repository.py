@@ -48,6 +48,11 @@ class QueryLogRepository:
         collection_name_snapshot: Optional[str] = None,
         # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로(text·voice·recommended·popular), 많이 찾는 질문 집계 기준
         input_mode: str = "text",
+        # 2026.12.09(sooyeon.choi) 추가 - 가드레일 판별 기록(0017, 모두 NULL 허용)
+        guardrail_intent: Optional[str] = None,
+        guardrail_route: Optional[str] = None,
+        guardrail_reason: Optional[str] = None,
+        guardrail_ms: Optional[float] = None,
     ) -> Optional[int]:
         """질의 로그를 INSERT하고 log_id를 반환한다 (피드백 API 연동용)."""
         try:
@@ -58,7 +63,7 @@ class QueryLogRepository:
                     """
                     SELECT u.department_name AS department
                     FROM   tb_users u
-                    WHERE  u.user_id = ?
+                    WHERE  u.user_id = %s
                     """,
                     (user_id,),
                 ).fetchone()
@@ -73,7 +78,7 @@ class QueryLogRepository:
 
                 if session_id is not None:
                     session_row = cursor.execute(
-                        "SELECT 1 FROM tb_query_sessions WHERE session_id = ?",
+                        "SELECT 1 FROM tb_query_sessions WHERE session_id = %s",
                         (session_id,),
                     ).fetchone()
                     if session_row is None:
@@ -90,7 +95,7 @@ class QueryLogRepository:
                     department_snapshot = user_row["department"]
                 if collection_name_snapshot is None and collection_id is not None:
                     collection_row = cursor.execute(
-                        "SELECT display_name FROM tb_collections WHERE collection_id = ?",
+                        "SELECT display_name FROM tb_collections WHERE collection_id = %s",
                         (collection_id,),
                     ).fetchone()
                     collection_name_snapshot = (
@@ -108,8 +113,9 @@ class QueryLogRepository:
                         outcome_code, error_message,
                         model_id, prompt_tokens, completion_tokens, cost_usd,
                         extracted_keywords, department_snapshot,
-                        collection_name_snapshot, input_mode, created_at
-                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                        collection_name_snapshot, input_mode, created_at,
+                        guardrail_intent, guardrail_route, guardrail_reason, guardrail_ms
+                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                     RETURNING log_id
                     """,
                     (
@@ -135,6 +141,10 @@ class QueryLogRepository:
                         collection_name_snapshot,
                         input_mode,
                         now_kst_iso(),
+                        guardrail_intent,
+                        guardrail_route,
+                        guardrail_reason,
+                        round(guardrail_ms, 2) if guardrail_ms is not None else None,
                     ),
                 )
                 return cursor.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
@@ -165,8 +175,8 @@ class QueryLogRepository:
         affected = self.db.execute_update(
             """
             UPDATE tb_query_logs
-            SET feedback=?, feedback_at=?, feedback_reasons=?, feedback_comment=?
-            WHERE log_id=? AND user_id=?
+            SET feedback=%s, feedback_at=%s, feedback_reasons=%s, feedback_comment=%s
+            WHERE log_id=%s AND user_id=%s
             """,
             (
                 feedback,
@@ -190,13 +200,13 @@ class QueryLogRepository:
         conditions = ["1=1"]
         params: list = []
         if user_id:
-            conditions.append("user_id = ?")
+            conditions.append("user_id = %s")
             params.append(user_id)
         if session_id:
-            conditions.append("session_id = ?")
+            conditions.append("session_id = %s")
             params.append(session_id)
         if collection_id is not None:
-            conditions.append("collection_id = ?")
+            conditions.append("collection_id = %s")
             params.append(collection_id)
         where = "WHERE " + " AND ".join(conditions)
         rows = self.db.execute_query(
@@ -209,7 +219,7 @@ class QueryLogRepository:
                    collection_name_snapshot, feedback, feedback_at, created_at
             FROM tb_query_logs
             {where}
-            ORDER BY created_at DESC LIMIT ?
+            ORDER BY created_at DESC LIMIT %s
             """,
             tuple(params) + (limit,),
         )
@@ -276,7 +286,7 @@ class QueryLogRepository:
                 INSERT INTO tb_query_citations
                     (log_id, document_id, original_filename, collection_id,
                      collection_name_snapshot, cited_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT (log_id, document_id) DO NOTHING
                 """,
                 rows,

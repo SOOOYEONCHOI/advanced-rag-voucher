@@ -10,7 +10,6 @@ from typing import Optional
 
 from .common import DrawingError
 
-DRAWING_EXTENSIONS = frozenset({"dwg", "dxf"})
 
 # R13 ~ R2018. 그 밖(R12 이하·미래 버전)은 변환기 호환을 보장할 수 없어 받지 않는다
 DWG_VERSIONS = {
@@ -25,10 +24,6 @@ class DrawingFormat:
     kind: str                 # dwg | dxf_ascii | dxf_binary
     acadver: Optional[str]    # DWG만(AC1015 등)
     release: Optional[str]
-
-
-def is_drawing_extension(name: str) -> bool:
-    return Path(name or "").suffix.lower().lstrip(".") in DRAWING_EXTENSIONS
 
 
 def detect_drawing(path: str, filename: Optional[str] = None) -> DrawingFormat:

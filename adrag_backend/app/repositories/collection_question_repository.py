@@ -30,7 +30,7 @@ class CollectionQuestionRepository:
             """
             SELECT question_id, question_type, question_text, normalized_text, sort_order
             FROM tb_collection_questions
-            WHERE collection_id = ?
+            WHERE collection_id = %s
             ORDER BY question_type, sort_order, question_id
             """,
             (collection_id,),
@@ -56,14 +56,14 @@ class CollectionQuestionRepository:
             for order, item in enumerate(items)
         ]
         with self.db.get_connection() as conn:
-            conn.execute("DELETE FROM tb_collection_questions WHERE collection_id = ?", (collection_id,))
+            conn.execute("DELETE FROM tb_collection_questions WHERE collection_id = %s", (collection_id,))
             for row in rows:
                 conn.execute(
                     """
                     INSERT INTO tb_collection_questions
                         (collection_id, question_type, question_text, normalized_text,
                          sort_order, created_by, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     row,
                 )
@@ -79,15 +79,15 @@ class CollectionQuestionRepository:
             SELECT mode() WITHIN GROUP (ORDER BY query_text) AS question_text,
                    COUNT(*) AS query_count
             FROM tb_query_logs
-            WHERE collection_id = ?
-              AND created_at >= now() - (? * interval '1 day')
+            WHERE collection_id = %s
+              AND created_at >= now() - (%s * interval '1 day')
               AND outcome_code = 'success'
               AND input_mode IN ('text', 'voice')
               AND feedback IS DISTINCT FROM 0
               AND {_GROUP_KEY_SQL} <> ''
             GROUP BY {_GROUP_KEY_SQL}
             ORDER BY query_count DESC, MAX(created_at) DESC
-            LIMIT ?
+            LIMIT %s
             """,
             (collection_id, days, limit),
         )

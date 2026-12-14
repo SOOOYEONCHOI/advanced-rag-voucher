@@ -12,7 +12,6 @@ config_module = types.ModuleType("app.core.config")
 config_module.get_settings = lambda: types.SimpleNamespace(
     instance_dir="",
     model_pricing_usd={},
-    stats_stale_days=90,
     stats_dead_days=60,
 )
 sys.modules["app.core.config"] = config_module

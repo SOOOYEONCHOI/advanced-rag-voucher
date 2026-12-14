@@ -31,7 +31,7 @@ def _version_row(document_id: str, version_no: int) -> dict[str, Any]:
         """SELECT v.version_no, v.status, v.processing_engine, v.summary_json, v.warnings_json, v.original_filename,
                   v.file_size, v.md_dir, v.created_at, d.version_no AS current_version_no
            FROM tb_document_versions v JOIN tb_documents d ON d.document_id = v.document_id
-           WHERE v.document_id = ? AND v.version_no = ?""",
+           WHERE v.document_id = %s AND v.version_no = %s""",
         (document_id, version_no),
     )
     if not rows:
@@ -139,14 +139,14 @@ def _set_review(document_id: str, version_no: int, principal: dict, status: str,
                       confirmed_missing=bool(drawing.get("needs_review")))
     with db.get_connection():
         db.execute_update(
-            "UPDATE tb_document_versions SET summary_json = jsonb_set(summary_json, '{drawing,review}', CAST(? AS jsonb)), "
-            "updated_at = now() WHERE document_id = ? AND version_no = ?",
+            "UPDATE tb_document_versions SET summary_json = jsonb_set(summary_json, '{drawing,review}', CAST(%s AS jsonb)), "
+            "updated_at = now() WHERE document_id = %s AND version_no = %s",
             (json.dumps(review, ensure_ascii=False), document_id, version_no),
         )
         db.execute_update(
             """INSERT INTO tb_document_events (document_id, collection_id, event_type, event_message, actor_id, snapshot_json)
-               VALUES (?, (SELECT collection_id FROM tb_documents WHERE document_id = ?), 'update', ?,
-                       (SELECT user_id FROM tb_users WHERE user_id = ?), ?)""",
+               VALUES (%s, (SELECT collection_id FROM tb_documents WHERE document_id = %s), 'update', %s,
+                       (SELECT user_id FROM tb_users WHERE user_id = %s), %s)""",
             (document_id, document_id, "도면 검수 완료" if status == "reviewed" else "도면 검수 취소",
              principal["user_id"],
              json.dumps({"field": "drawing_review", "version_no": version_no, "after": status}, ensure_ascii=False)),

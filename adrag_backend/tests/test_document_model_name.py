@@ -36,7 +36,7 @@ def _seed():
         "INSERT INTO tb_collections (display_name, qdrant_name) VALUES ('documents', 'documents'), ('secret', 'secret')"
     )
     for user_id in ("owner", "worker", "outsider"):
-        db.execute_update("INSERT INTO tb_users (user_id, user_pwd, role) VALUES (?, 'x', 'user')", (user_id,))
+        db.execute_update("INSERT INTO tb_users (user_id, user_pwd, role) VALUES (%s, 'x', 'user')", (user_id,))
     return db
 
 
@@ -45,8 +45,8 @@ def _insert_document(db, document_id, *, collection="documents", uploaded_by="ow
     db.execute_update(
         """INSERT INTO tb_documents (document_id, collection_id, uploaded_by, original_filename, source_path,
                                      product_model, version_no, updated_at, deleted_at)
-           VALUES (?, (SELECT collection_id FROM tb_collections WHERE qdrant_name = ?), ?, ?, 'p', ?, 3,
-                   '2026-01-02T03:04:05+00:00', CASE WHEN ? THEN now() END)""",
+           VALUES (%s, (SELECT collection_id FROM tb_collections WHERE qdrant_name = %s), %s, %s, 'p', %s, 3,
+                   '2026-01-02T03:04:05+00:00', CASE WHEN %s THEN now() END)""",
         (document_id, collection, uploaded_by, filename, product_model, deleted),
     )
 

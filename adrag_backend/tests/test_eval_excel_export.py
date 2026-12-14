@@ -33,11 +33,11 @@ def reset_database_singletons():
 def test_repository_lists_only_approved_and_edited_in_qa_order(tmp_path):
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)",
         ("컬렉션", "excel_export"),
     )
     collection_id = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("excel_export",)
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("excel_export",)
     )[0]["collection_id"]
     repo = EvalRepository()
     dataset_id = repo.create_dataset("데이터셋", collection_id, {})
@@ -126,11 +126,11 @@ def test_workbook_keeps_invalid_json_as_text_and_filename_is_sanitized():
 def client(tmp_path):
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)",
         ("평가용 컬렉션", "excel_api"),
     )
     collection_id = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("excel_api",)
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("excel_api",)
     )[0]["collection_id"]
     app = FastAPI()
     app.include_router(eval_router, prefix="/api")

@@ -54,7 +54,19 @@
         <i class="fa-solid fa-users-gear"></i>
         부서 사용자 권한
       </router-link>
-      <div class="nav-section-title" :class="{ 'nav-section-gap': isManager }" v-if="!isAdmin">{{ isManager ? '현황 및 설정' : '현황' }}</div>
+      <!-- 2026.12.03(woojin.jung) 추가 - 질의 로그(자기 부서) -->
+      <router-link
+        to="/admin/query-logs"
+        v-if="isManager"
+        class="nav-item"
+        :class="{ active: activePage === 'query-logs', disabled: navigationLocked }"
+        :aria-disabled="navigationLocked"
+        @click.capture="blockNavigation"
+      >
+        <i class="fa-solid fa-clipboard-list"></i>
+        질의 로그
+      </router-link>
+      <div class="nav-section-title" :class="{ 'nav-section-gap': isManager }" v-if="!isAdmin">현황</div>
       <router-link
         to="/statistics"
         v-if="!isAdmin"
@@ -66,17 +78,6 @@
         <i class="fa-solid fa-chart-bar"></i>
         내 활동 현황
       </router-link>
-      <!-- <router-link
-        to="/settings/ui-integration"
-        v-if="!isAdmin"
-        class="nav-item"
-        :class="{ active: activePage === 'ui-integration', disabled: navigationLocked }"
-        :aria-disabled="navigationLocked"
-        @click.capture="blockNavigation"
-      >
-        <i class="fa-solid fa-puzzle-piece"></i>
-        챗봇 연동 설정
-      </router-link> -->
       <router-link
         v-if="isAdmin"
         to="/admin/users"
@@ -98,6 +99,18 @@
       >
         <i class="fa-solid fa-chart-bar"></i>
         통계 대시보드
+      </router-link>
+      <!-- 2026.12.03(woojin.jung) 추가 - 질의 로그(전체) -->
+      <router-link
+        to="/admin/query-logs"
+        v-if="isAdmin"
+        class="nav-item"
+        :class="{ active: activePage === 'query-logs', disabled: navigationLocked }"
+        :aria-disabled="navigationLocked"
+        @click.capture="blockNavigation"
+      >
+        <i class="fa-solid fa-clipboard-list"></i>
+        질의 로그
       </router-link>
       <!-- 2026.07.22(sychoi) 추가 - RAG 평가 섹션 (관리자 전용) -->
       <div class="nav-section-title nav-section-gap" v-if="isAdmin">RAG 평가</div>
@@ -181,12 +194,11 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import sidebarLogo from '../assets/brand/logo-rag-w.png';
 import ChangePasswordDialog from './ChangePasswordDialog.vue';
+import { useAuthStore } from '../stores/authStore';
 
 const passwordDialogOpen = ref(false);
-const sessionUserId = sessionStorage.getItem('user_id') || '';
-// 2026.11.20(woojin.jung) 추가 - 부서 운영관리자 여부·부서명(로그인 시 세션에 저장, 실제 권한은 서버가 판단)
-const sessionRole = sessionStorage.getItem('user_role') || 'user';
-const sessionDepartment = sessionStorage.getItem('user_department_name') || '';
+const authStore = useAuthStore();
+const sessionUserId = computed(() => authStore.user.user_id);
 
 const props = defineProps({
   isOpen: {
@@ -213,11 +225,11 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'logout']);
 
-const isManager = computed(() => !props.isAdmin && sessionRole === 'manager');
+const isManager = computed(() => !props.isAdmin && authStore.isManager);
 const roleLabel = computed(() => {
   if (props.isAdmin) return '관리자';
   const role = isManager.value ? '운영관리자' : '일반 사용자';
-  return sessionDepartment ? `${sessionDepartment} · ${role}` : role;
+  return authStore.departmentName ? `${authStore.departmentName} · ${role}` : role;
 });
 
 const blockNavigation = (event) => {
@@ -356,6 +368,12 @@ const logout = () => {
   margin-bottom: 2px;
   transition: all 0.15s;
   text-decoration: none;
+}
+/* 2026.12.04(woojin.jung) 추가 - 아이콘 폭을 고정해 메뉴 글자 시작 위치 정렬(넓은 아이콘 users-gear·user-lock 포함) */
+.nav-item i {
+  width: 1.25em;
+  flex-shrink: 0;
+  text-align: center;
 }
 .nav-item.active {
   background: #334155;

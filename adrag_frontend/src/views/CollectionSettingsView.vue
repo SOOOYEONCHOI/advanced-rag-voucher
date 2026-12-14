@@ -43,7 +43,7 @@
           >
             <span class="topic-icon"><i class="fa-solid" :class="col._isNew ? 'fa-pen' : 'fa-layer-group'"></i></span>
             <span class="topic-text">
-              <span class="topic-name">{{ col._draft.name.trim() || '새 대화 주제' }}</span>
+              <span class="topic-name">{{ col._saved.name || '새 대화 주제' }}</span>
               <span class="topic-meta">
                 <template v-if="col._isNew">작성 중 · 저장 전</template>
                 <template v-else>문서 {{ col.document_count }}개<template v-if="col._faqLoaded"> · 추천 질문 {{ col._saved.recommended.length }}개</template></template>
@@ -68,7 +68,7 @@
         <section v-for="col in currentCollection ? [currentCollection] : []" :key="keyOf(col)" class="detail" :class="{ 'has-bar': currentChanges.any }">
           <div class="detail-head">
             <button type="button" class="btn-back" aria-label="목록으로" @click="mobileDetail = false"><i class="fa-solid fa-arrow-left"></i></button>
-            <h2 class="detail-title" :class="{ placeholder: !col._draft.name.trim() }">{{ col._draft.name.trim() || '새 대화 주제' }}</h2>
+            <h2 class="detail-title" :class="{ placeholder: !col._saved.name }">{{ col._saved.name || '새 대화 주제' }}</h2>
             <span v-if="!col._isNew" class="detail-meta"><i class="fa-solid fa-file-lines"></i> 문서 {{ col.document_count }}개</span>
           </div>
 
@@ -212,7 +212,7 @@
                     <div class="welcome-icon"><i class="fa-solid fa-robot"></i></div>
                     <h3>무엇을 도와드릴까요?</h3>
                     <p>
-                      {{ col._draft.name.trim() || '새 대화 주제' }} 문서를 기반으로 답변합니다.
+                      {{ col._saved.name || '새 대화 주제' }} 문서를 기반으로 답변합니다.
                       <template v-if="previewRecommended(col).length || visiblePopular(col).length"> 아래 질문을 눌러 바로 시작해 보세요.</template>
                     </p>
                     <div v-if="previewRecommended(col).length || visiblePopular(col).length" class="faq-columns" :class="{ single: !previewRecommended(col).length || !visiblePopular(col).length }">
@@ -267,52 +267,44 @@
           <p>대화 주제를 추가하면 여기에서 설정할 수 있습니다.</p>
         </section>
 
-        <AppToast :message="alertMessage" :type="alertType" admin-position @close="alertMessage = ''" />
+        <AppToast :message="toast.message" :type="toast.type" admin-position @close="closeToast" />
       </div>
     </div>
 
     <!-- Delete Confirm Dialog -->
     <!-- 2026.05.04(sooyeon.choi) 수정 - 삭제가 Qdrant 벡터 포함 완전 삭제로 변경됨에 따라 문구 업데이트 -->
-    <div v-if="deleteTarget" class="dialog-overlay" @click.self="deleteTarget = null">
-      <div class="dialog-box">
-        <div class="dialog-title">
-          <i class="fa-solid fa-triangle-exclamation" style="color: #ef4444"></i>
-          대화 주제 삭제 확인
-        </div>
-        <p class="dialog-msg">
-          "<strong>{{ deleteTarget.collection_name }}</strong
-          >" 대화 주제를 삭제하시겠습니까?<br />
-          <span class="dialog-hint">
-            <i class="fa-solid fa-circle-exclamation" style="color: #ef4444"></i>
-            업로드된 문서 {{ deleteTarget.document_count }}개가 모두 삭제됩니다.<br />
-            삭제 후 복구할 수 없습니다.
-          </span>
-        </p>
-        <div class="dialog-actions">
-          <button class="btn-cancel" @click="deleteTarget = null">취소</button>
-          <button class="btn-confirm-delete" :disabled="isSavingCollection" @click="doDelete">삭제</button>
-        </div>
-      </div>
-    </div>
+    <DocumentDialog v-if="deleteTarget" title-id="delete-collection-title" alert close-on-backdrop wrap-actions @close="deleteTarget = null">
+      <template #heading>
+        <i class="fa-solid fa-triangle-exclamation" style="color: #ef4444"></i>
+        대화 주제 삭제 확인
+      </template>
+      "<strong>{{ deleteTarget.collection_name }}</strong
+      >" 대화 주제를 삭제하시겠습니까?<br />
+      <span class="dialog-hint">
+        <i class="fa-solid fa-circle-exclamation" style="color: #ef4444"></i>
+        업로드된 문서 {{ deleteTarget.document_count }}개가 모두 삭제됩니다.<br />
+        삭제 후 복구할 수 없습니다.
+      </span>
+      <template #actions>
+        <button class="btn-cancel" @click="deleteTarget = null">취소</button>
+        <button class="btn-confirm-delete" :disabled="isSavingCollection" @click="doDelete">삭제</button>
+      </template>
+    </DocumentDialog>
 
     <!-- 2026.11.12(woojin.jung) 추가 - 저장하지 않은 변경 확인 (다른 대화 주제 선택·메뉴 이동·로그아웃) -->
-    <div v-if="unsavedDialog" class="dialog-overlay" @click.self="resolveUnsaved('keep')">
-      <div class="dialog-box" role="dialog" aria-modal="true">
-        <div class="dialog-title">
-          <i class="fa-solid fa-circle-exclamation" style="color: #f59e0b"></i>
-          저장하지 않은 변경이 있습니다
-        </div>
-        <p class="dialog-msg">
-          "<strong>{{ currentCollection?._draft.name.trim() || '새 대화 주제' }}</strong>"의 변경 내용을 저장할까요?<br />
-          <span class="dialog-hint">저장하지 않으면 변경 내용이 사라집니다.</span>
-        </p>
-        <div class="dialog-actions">
-          <button class="btn-cancel btn-discard" @click="resolveUnsaved('discard')">저장 안 함</button>
-          <button class="btn-cancel" @click="resolveUnsaved('keep')">계속 편집</button>
-          <button class="btn-save" :disabled="isSavingCollection || !currentCollection?._draft.name.trim()" @click="resolveUnsaved('save')">저장 후 이동</button>
-        </div>
-      </div>
-    </div>
+    <DocumentDialog v-if="unsavedDialog" title-id="unsaved-collection-title" close-on-backdrop wrap-actions @close="resolveUnsaved('keep')">
+      <template #heading>
+        <i class="fa-solid fa-circle-exclamation" style="color: #f59e0b"></i>
+        저장하지 않은 변경이 있습니다
+      </template>
+      "<strong>{{ currentCollection?._saved.name || '새 대화 주제' }}</strong>"의 변경 내용을 저장할까요?<br />
+      <span class="dialog-hint">저장하지 않으면 변경 내용이 사라집니다.</span>
+      <template #actions>
+        <button class="btn-cancel btn-discard" @click="resolveUnsaved('discard')">저장 안 함</button>
+        <button class="btn-cancel" @click="resolveUnsaved('keep')">계속 편집</button>
+        <button class="btn-save" :disabled="isSavingCollection || !currentCollection?._draft.name.trim()" @click="resolveUnsaved('save')">저장 후 이동</button>
+      </template>
+    </DocumentDialog>
   </div>
 </template>
 
@@ -322,13 +314,14 @@ import { useRouter } from 'vue-router';
 import AdminSidebar from '../components/AdminSidebar.vue';
 import AppToast from '../components/AppToast.vue';
 import DepartmentReadOnlyNotice from '../components/DepartmentReadOnlyNotice.vue';
+import DocumentDialog from '../components/DocumentDialog.vue';
 import PageHeader from '../components/PageHeader.vue';
 import { useCollectionSettings } from '../composables/useCollectionSettings';
 import { computed } from 'vue';
 import { useAuthStore } from '../stores/authStore';
 
 export default {
-  components: { AdminSidebar, AppToast, DepartmentReadOnlyNotice, PageHeader },
+  components: { AdminSidebar, AppToast, DepartmentReadOnlyNotice, DocumentDialog, PageHeader },
   setup() {
     const router = useRouter();
     const settings = useCollectionSettings({ router });
@@ -494,78 +487,6 @@ export default {
   background: #fee2e2;
 }
 .btn-delete:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* ── Delete Dialog ── */
-.dialog-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  z-index: 200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.dialog-box {
-  background: white;
-  border-radius: 12px;
-  padding: 1.5rem;
-  width: 400px;
-  max-width: 90vw;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-}
-.dialog-title {
-  font-size: 1rem;
-  font-weight: 600;
-  color: #1e293b;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 1rem;
-}
-.dialog-msg {
-  font-size: 0.9rem;
-  color: #374151;
-  line-height: 1.6;
-  margin-bottom: 1.25rem;
-}
-.dialog-hint {
-  font-size: 0.8rem;
-  color: #94a3b8;
-}
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-.btn-cancel {
-  background: #f1f5f9;
-  color: #475569;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  cursor: pointer;
-}
-.btn-cancel:hover {
-  background: #e2e8f0;
-}
-.btn-confirm-delete {
-  background: #ef4444;
-  color: white;
-  border: none;
-  border-radius: 8px;
-  padding: 0.5rem 1rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.btn-confirm-delete:hover:not(:disabled) {
-  background: #dc2626;
-}
-.btn-confirm-delete:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -961,7 +882,7 @@ export default {
 .save-bar-leave-to {
   transform: translateY(100%);
 }
-.btn-discard {
+.btn-cancel.btn-discard {
   margin-right: auto;
   color: #dc2626;
 }
@@ -1404,17 +1325,9 @@ export default {
   .preview-frame {
     padding: 1.25rem 0.75rem;
   }
-  .dialog-actions {
-    flex-wrap: wrap;
-  }
 }
 
 /* 2026.11.02(woojin.jung) 수정 - 반응형(태블릿/모바일) 대응 */
-.dialog-box {
-  max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-}
 /* 2026.11.03(woojin.jung) 수정 - 태블릿 가로는 데스크톱, 세로는 모바일 레이아웃(사이드바 숨김) */
 @media (max-width: 768px), (max-width: 1024px) and (orientation: portrait), (max-width: 1024px) and (max-height: 500px) {
   .btn-hamburger {
@@ -1428,9 +1341,6 @@ export default {
 @media (max-width: 768px) {
   .btn-delete {
     height: 40px;
-  }
-  .dialog-box {
-    padding: 1.25rem;
   }
 }
 /* 2026.11.23(woojin.jung) 수정 - 반응형 점검 보완 */

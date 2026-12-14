@@ -5,17 +5,15 @@ RAG Query API.
 - 채팅용 컬렉션 API, 세션 ID 자동 생성, 토큰 주체 추출, 접근 가능한 컬렉션 필터링 기능 추가
 """
 
-import json
 import logging
 from dataclasses import asdict
 from typing import List, Literal, Optional
 
 # 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - StreamingResponse import 추가
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.core.config import get_settings
 from app.core.user_messages import UserMessageType, get_user_message
 from app.repositories.collection_repository import CollectionRepository
 from app.repositories.metadata_repository import MetadataRepository
@@ -24,7 +22,7 @@ from app.services.rag_service import RAGService
 # 2026.11.12(woojin.jung) 추가 - 채팅 시작 화면 질문(추천 질문·많이 찾는 질문) 조회
 from app.services.start_question_service import StartQuestionService
 from app.utils.encryption import decrypt_api_key
-from app.utils.security import decode_optional_token
+from app.utils.security import get_current_principal
 
 logger = logging.getLogger(__name__)
 
@@ -50,84 +48,41 @@ class QueryRequestBody(BaseModel):
     input_mode: Literal["text", "voice", "recommended", "popular"] = "text"
 
 
-def _extract_principal(request: Request) -> dict:
-    """JWT Bearer 토큰에서 현재 주체를 추출한다."""
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Bearer "):
-        payload = decode_optional_token(auth_header[7:])
-        if payload and payload.get("sub"):
-            token_type = payload.get("type", "unknown")
-            return {
-                "user_id": payload["sub"],
-                "token_type": token_type,
-                "is_admin": token_type == "admin_access",
-            }
-    return {"user_id": "anonymous", "token_type": "anonymous", "is_admin": False}
-
-
 def _get_accessible_collections(user_id: str) -> List[str]:
     """현재 사용자 기준 접근 가능한 qdrant_name 목록을 반환한다."""
-    # 2026.06.16(sooyeon.choi) 수정 - collection_name → qdrant_name
-    settings = get_settings()
-    active_collections = {
-        collection.qdrant_name
-        for collection in CollectionRepository().get_all()
-    }
-
-    if user_id == "anonymous":
-        try:
-            anon_collections = set(json.loads(settings.anonymous_default_collections))
-        except Exception:
-            anon_collections = set()
-        return sorted(active_collections & anon_collections)
-
-    meta_repo = MetadataRepository()
-    permissions = meta_repo.get_user_permissions(user_id)
-    if not permissions or not permissions.accessible_collections:
-        return []
-    return sorted(active_collections & set(permissions.accessible_collections))
+    return [collection.qdrant_name for collection in CollectionRepository().get_accessible_by_user(user_id)]
 
 
 @router.get("/collections")
-async def get_query_collections(request: Request):
+async def get_query_collections(principal: dict = Depends(get_current_principal)):
     """채팅 사용자가 조회 가능한 컬렉션 목록을 반환한다."""
-    principal = _extract_principal(request)
-    if principal.get("is_admin"):
-        qdrant_names = sorted(
-            collection.qdrant_name
-            for collection in CollectionRepository().get_all()
-        )
-    else:
-        qdrant_names = _get_accessible_collections(principal["user_id"])
-
-    # qdrant_name → display_name 매핑 (2026.06.16 수정: collection_name → display_name)
-    settings = get_settings()
-    all_cols = {
-        c.qdrant_name: c.display_name
-        for c in CollectionRepository().get_all()
-    }
+    repo = CollectionRepository()
+    collections = repo.get_all() if principal["is_admin"] else repo.get_accessible_by_user(principal["user_id"])
     return {
         "collections": [
-            {
-                "collection_name": all_cols.get(qn, qn),  # display name
-                "qdrant_name": qn,                         # Qdrant 내부 식별자
-            }
-            for qn in qdrant_names
+            {"collection_name": collection.display_name, "qdrant_name": collection.qdrant_name}
+            for collection in sorted(collections, key=lambda collection: collection.qdrant_name)
         ],
         "user_id": principal["user_id"],
     }
 
 
 # 2026.11.09(sooyeon.choi) 추가 - rag_query·rag_query_stream 공통 처리(권한 확인·API 키 조회·서비스 인자)
-def _authorize_query_collection(principal: dict, body: QueryRequestBody) -> None:
-    """비관리자가 접근 권한 없는 대화 주제로 질의하면 403."""
-    if body.collection_name and not principal.get("is_admin"):
-        accessible = _get_accessible_collections(principal["user_id"])
-        if body.collection_name not in accessible:
-            raise HTTPException(
-                status_code=403,
-                detail=f"'{body.collection_name}' 컬렉션에 접근 권한이 없습니다.",
-            )
+def _require_query_collection(principal: dict, collection_name: str) -> None:
+    if not principal["is_admin"] and (
+        not principal["department_active"] or collection_name not in _get_accessible_collections(principal["user_id"])
+    ):
+        raise HTTPException(status_code=403, detail="이 대화 주제에 접근할 수 없습니다.")
+
+
+def _authorized_query_filters(principal: dict, body: QueryRequestBody) -> Optional[List[str]]:
+    if principal["is_admin"]:
+        return body.collection_filters
+    allowed = set(_get_accessible_collections(principal["user_id"])) if principal["department_active"] else set()
+    requested = set(body.collection_filters or [])
+    if not allowed or requested - allowed or (body.collection_name and body.collection_name not in allowed):
+        raise HTTPException(status_code=403, detail="요청한 대화 주제에 접근할 수 없습니다.")
+    return sorted(requested or ({body.collection_name} if body.collection_name else allowed))
 
 
 def _resolve_openai_api_key(user_id: str, body: QueryRequestBody) -> Optional[str]:
@@ -146,12 +101,14 @@ def _resolve_openai_api_key(user_id: str, body: QueryRequestBody) -> Optional[st
     return resolved_api_key
 
 
-def _service_kwargs(user_id: str, body: QueryRequestBody) -> dict:
+def _service_kwargs(principal: dict, body: QueryRequestBody) -> dict:
     """RAGService.query / query_stream 공통 인자."""
+    filters = _authorized_query_filters(principal, body)
+    user_id = principal["user_id"]
     return dict(
         query=body.query,
         user_id=user_id,
-        collection_filters=body.collection_filters,
+        collection_filters=filters,
         collection_name=body.collection_name,
         top_k=body.top_k,
         llm_provider=body.llm_provider,
@@ -165,11 +122,9 @@ def _service_kwargs(user_id: str, body: QueryRequestBody) -> dict:
 
 # 2026.11.12(woojin.jung) 추가 - 채팅 시작 화면: 대화 주제의 추천 질문 + 많이 찾는 질문
 @router.get("/start-questions")
-async def get_start_questions(request: Request, collection_name: str):
+async def get_start_questions(collection_name: str, principal: dict = Depends(get_current_principal)):
     """채팅 시작 화면에 보여 줄 추천 질문과 많이 찾는 질문을 반환한다."""
-    principal = _extract_principal(request)
-    if not principal.get("is_admin") and collection_name not in _get_accessible_collections(principal["user_id"]):
-        raise HTTPException(status_code=403, detail=f"'{collection_name}' 컬렉션에 접근 권한이 없습니다.")
+    _require_query_collection(principal, collection_name)
     collection = CollectionRepository().get_by_qdrant_name(collection_name)
     if collection is None:
         raise HTTPException(status_code=404, detail="대화 주제를 찾을 수 없습니다.")
@@ -177,16 +132,14 @@ async def get_start_questions(request: Request, collection_name: str):
 
 
 @router.post("/")
-async def rag_query(request: Request, body: QueryRequestBody):
+async def rag_query(body: QueryRequestBody, principal: dict = Depends(get_current_principal)):
     """RAG 질의를 실행한다."""
-    principal = _extract_principal(request)
     user_id = principal["user_id"]
     # 2026.05.07(sooyeon.choi) 추가 - session_id 제거, 서버가 (user_id, collection_name)으로 세션 직접 관리
     logger.info("쿼리 요청 user_id=%s, collection=%s", user_id, body.collection_name)
 
     # 2026.11.09(sooyeon.choi) 수정 - 공통 처리 함수 사용
-    _authorize_query_collection(principal, body)
-    kwargs = _service_kwargs(user_id, body)
+    kwargs = _service_kwargs(principal, body)
 
     try:
         response = await _rag_service.query(**kwargs)
@@ -201,17 +154,14 @@ async def rag_query(request: Request, body: QueryRequestBody):
 
 # 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - SSE 스트리밍 엔드포인트
 @router.post("/stream")
-async def rag_query_stream(request: Request, body: QueryRequestBody):
+async def rag_query_stream(body: QueryRequestBody, principal: dict = Depends(get_current_principal)):
     """RAG 질의 SSE 스트리밍 응답."""
-    principal = _extract_principal(request)
     user_id = principal["user_id"]
     logger.info("스트리밍 쿼리 요청 user_id=%s, collection=%s", user_id, body.collection_name)
 
     # 2026.11.09(sooyeon.choi) 수정 - 공통 처리 함수 사용
-    _authorize_query_collection(principal, body)
-
     return StreamingResponse(
-        _rag_service.query_stream(**_service_kwargs(user_id, body)),
+        _rag_service.query_stream(**_service_kwargs(principal, body)),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -222,11 +172,10 @@ async def rag_query_stream(request: Request, body: QueryRequestBody):
 
 # 2026.05.07(sooyeon.choi) 추가 - 컬렉션별 대화 이력 조회 (대화방 재입장 시 이전 대화 복원)
 @router.get("/history")
-async def get_chat_history(request: Request, collection_name: str):
+async def get_chat_history(collection_name: str, principal: dict = Depends(get_current_principal)):
     """(user_id, collection_name) 기준으로 저장된 대화 이력을 반환한다."""
-    principal = _extract_principal(request)
+    _require_query_collection(principal, collection_name)
     user_id = principal["user_id"]
-    settings = get_settings()
     meta_repo = MetadataRepository()
 
     context = meta_repo.get_session_by_collection(user_id, collection_name)
@@ -289,11 +238,10 @@ class ResetRequest(BaseModel):
 
 
 @router.post("/reset")
-async def reset_chat_history(request: Request, body: ResetRequest):
+async def reset_chat_history(body: ResetRequest, principal: dict = Depends(get_current_principal)):
     """(user_id, collection_name) 기준으로 대화 이력을 초기화한다."""
-    principal = _extract_principal(request)
+    _require_query_collection(principal, body.collection_name)
     user_id = principal["user_id"]
-    settings = get_settings()
     meta_repo = MetadataRepository()
 
     success = meta_repo.reset_session_by_collection(user_id, body.collection_name)
@@ -316,13 +264,12 @@ FEEDBACK_REASONS = {
 
 
 @router.patch("/{log_id}/feedback")
-async def submit_query_feedback(log_id: int, body: FeedbackRequest, request: Request):
+async def submit_query_feedback(log_id: int, body: FeedbackRequest, principal: dict = Depends(get_current_principal)):
     """채팅 응답에 좋아요(like)/별로에요(dislike) 피드백과 사유·의견을 저장한다.
 
     None을 전달하면 기존 피드백(사유·의견 포함)을 취소한다.
     본인이 발생시킨 쿼리 로그에만 적용 가능하다.
     """
-    principal = _extract_principal(request)
     user_id = principal["user_id"]
     reasons = list(dict.fromkeys(body.reasons))
     comment = (body.comment or "").strip() or None

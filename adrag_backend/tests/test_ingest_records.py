@@ -66,12 +66,12 @@ async def test_docling_path_records_version_and_chunks(tmp_path, monkeypatch):
         "parser_type": "docling", "document_type": "auto", "job_id": "job-d",
     })
     db = get_database_manager()
-    version = db.execute_query("SELECT * FROM tb_document_versions WHERE document_id = ?", (result["document_id"],))[0]
+    version = db.execute_query("SELECT * FROM tb_document_versions WHERE document_id = %s", (result["document_id"],))[0]
     assert (version["version_no"], version["status"], version["processing_engine"]) == (1, "active", "docling")
-    rows = db.execute_query("SELECT point_id::text, source_key FROM tb_chunks WHERE document_id = ? ORDER BY 2",
+    rows = db.execute_query("SELECT point_id::text, source_key FROM tb_chunks WHERE document_id = %s ORDER BY 2",
                             (result["document_id"],))
     points = service.vector_repo.points["documents"]
     assert {r[0] for r in rows} == {str(p.id) for p in points} and [r[1] for r in rows] == ["c00000", "c00001", "c00002"]
     assert all(p.payload["chunk_id"] == str(p.id) for p in points)  # payload chunk_id = 포인트 ID(평가 호환)
-    assert db.execute_query("SELECT doc_key FROM tb_documents WHERE document_id = ?",
+    assert db.execute_query("SELECT doc_key FROM tb_documents WHERE document_id = %s",
                             (result["document_id"],))[0][0] == "manual"

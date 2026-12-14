@@ -108,8 +108,8 @@ async def build_metadata_filter(state: PipelineState, deps: GraphDependencies | 
     try:
         permissions = meta_repo.get_user_permissions(state["user_id"])
     except Exception as e:
-        logger.error(f"사용자 권한 조회 실패, public 기본 필터 적용: {e}")
-        permissions = None
+        logger.error("사용자 권한 조회 실패: %s", e)
+        return {"error": "문서 접근 권한을 확인할 수 없습니다.", "outcome_code": "retrieval_error"}
 
     # ── 0단계: collection_name 권한 이중 검증 ──
     # 라우터(query.py)에서 1차 검증을 하지만, 파이프라인 내부에서도 방어적으로 확인한다.

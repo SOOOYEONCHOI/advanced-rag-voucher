@@ -67,7 +67,7 @@ def env(tmp_path, monkeypatch):
     service._parse_and_chunk = lambda *a, **k: _parse_result(2, 3, "v1")
     db = get_database_manager()
     for user_id in ("owner", "other"):
-        db.execute_update("INSERT INTO tb_users (user_id, user_pwd, role) VALUES (?, 'x', 'user')", (user_id,))
+        db.execute_update("INSERT INTO tb_users (user_id, user_pwd, role) VALUES (%s, 'x', 'user')", (user_id,))
 
     queued = []
 
@@ -127,12 +127,12 @@ async def _run_job(env, job_id):
 def _doc(env, document_id):
     return dict(env.db.execute_query(
         "SELECT document_id, original_filename, total_pages, chunk_count, version_no, product_model, source_path "
-        "FROM tb_documents WHERE document_id = ?", (document_id,))[0])
+        "FROM tb_documents WHERE document_id = %s", (document_id,))[0])
 
 
 def _versions(env, document_id):
     return [(r[0], r[1]) for r in env.db.execute_query(
-        "SELECT version_no, status FROM tb_document_versions WHERE document_id = ? ORDER BY version_no", (document_id,))]
+        "SELECT version_no, status FROM tb_document_versions WHERE document_id = %s ORDER BY version_no", (document_id,))]
 
 
 def _point_versions(env, document_id):
@@ -173,7 +173,7 @@ async def test_replace_keeps_id_and_model_and_switches_only_after_success(env):
     assert _point_versions(env, document_id) == [2]                         # 이전 버전 포인트 정리
     assert version_visibility.documents_with_hidden_versions() == []        # 정리 완료 → 제외 조건 없음
     chunks = env.db.execute_query(
-        "SELECT version_no, count(*) FROM tb_chunks WHERE document_id = ? GROUP BY 1 ORDER BY 1", (document_id,))
+        "SELECT version_no, count(*) FROM tb_chunks WHERE document_id = %s GROUP BY 1 ORDER BY 1", (document_id,))
     assert [tuple(r) for r in chunks] == [(1, 3), (2, 4)]                   # 버전별 청크 이력 보존
 
     history = env.client.get(f"/api/ingest/documents/{document_id}/versions").json()
@@ -241,7 +241,7 @@ async def test_failed_parse_keeps_current_version_and_can_retry(env, monkeypatch
         await _run_job(env, job_id)
     assert _versions(env, document_id) == [(1, "active"), (2, "failed")]
     assert _doc(env, document_id) == before                                 # 문서 행·표시 정보 그대로
-    assert env.db.execute_query("SELECT source_path FROM tb_document_versions WHERE document_id = ? AND version_no = 2",
+    assert env.db.execute_query("SELECT source_path FROM tb_document_versions WHERE document_id = %s AND version_no = 2",
                                 (document_id,))[0][0].endswith("_v2")       # 실패 버전 원본도 기록(삭제 시 정리)
     assert _point_versions(env, document_id) == [1]                         # 기존 검색본 그대로
     assert version_visibility.documents_with_hidden_versions() == []        # 지울 포인트 없음(정리 완료)
@@ -276,7 +276,7 @@ async def test_failure_after_vector_store_removes_only_new_points(env):
     assert _doc(env, document_id)["version_no"] == 1 and _doc(env, document_id)["original_filename"] == "C2.assembly.rev1.pdf"
     assert _point_versions(env, document_id) == [1]
     assert [r[0] for r in env.db.execute_query(
-        "SELECT DISTINCT version_no FROM tb_chunks WHERE document_id = ?", (document_id,))] == [1]
+        "SELECT DISTINCT version_no FROM tb_chunks WHERE document_id = %s", (document_id,))] == [1]
 
 
 # ── 검색 제외 필터(실제 Qdrant 필터 동작) ─────────────────────────────────────
@@ -287,7 +287,7 @@ def test_visibility_filter_hides_non_active_versions_in_qdrant(env):
     for doc_id, version in (("doc-a", 1), ("doc-b", 2), ("doc-c", 1)):
         db.execute_update(
             "INSERT INTO tb_documents (document_id, collection_id, source_path, version_no) "
-            "VALUES (?, (SELECT collection_id FROM tb_collections WHERE qdrant_name = 'c'), 'p', ?)", (doc_id, version))
+            "VALUES (%s, (SELECT collection_id FROM tb_collections WHERE qdrant_name = 'c'), 'p', %s)", (doc_id, version))
     # doc-a: v2 처리 중(building) / doc-b: v2 활성, v1 정리 전(retired) / doc-c: 개정 없음
     db.execute_update("INSERT INTO tb_document_versions (document_id, version_no, status, source_path) VALUES "
                       "('doc-a', 1, 'active', 'p'), ('doc-a', 2, 'building', ''), "

@@ -108,7 +108,7 @@ async def test_sample_backend_mode_md_records_images_and_delete(backend_mode, md
     points = service.vector_repo.points["documents"]
     assert counts["versions"] == 1 and counts["chunks"] == len(points) > 0
     assert max(len(p.payload["text"]) for p in points) <= MAX_CHUNK_SIZE
-    chunk_rows = db.execute_query("SELECT point_id::text, source_key, part_no FROM tb_chunks WHERE document_id = ?",
+    chunk_rows = db.execute_query("SELECT point_id::text, source_key, part_no FROM tb_chunks WHERE document_id = %s",
                                   (document_id,))
     assert {r[0] for r in chunk_rows} == {str(p.id) for p in points}           # Qdrant 포인트 = 청크 행
     assert all(p.payload["version_no"] == 1 and p.payload["point_type"] == "text" for p in points)
@@ -116,10 +116,10 @@ async def test_sample_backend_mode_md_records_images_and_delete(backend_mode, md
     text_chunk_keys = {c["chunk_id"].split(":", 1)[1] for c in ir["chunks"] if c["content_type"] != "image"}
     assert {r[1].split("~")[0] for r in chunk_rows} == text_chunk_keys         # 원천 청크 누락 0
     assert any(r[2] > 0 for r in chunk_rows), "긴 표 청크가 분할돼야 함"
-    version = db.execute_query("SELECT * FROM tb_document_versions WHERE document_id = ?", (document_id,))[0]
+    version = db.execute_query("SELECT * FROM tb_document_versions WHERE document_id = %s", (document_id,))[0]
     assert (version["status"], version["processing_engine"], version["md_dir"]) == ("active", "excel_ingest", str(out))
     assert version["file_sha256"] and json.loads(version["summary_json"])["sheet_count"] == 18
-    doc = db.execute_query("SELECT doc_key, product_model, version_no FROM tb_documents WHERE document_id = ?",
+    doc = db.execute_query("SELECT doc_key, product_model, version_no FROM tb_documents WHERE document_id = %s",
                            (document_id,))[0]
     assert (doc["doc_key"], doc["product_model"], doc["version_no"]) == ("NEOCON_SAMPLE_XLSX", "NEOCON C2", 1)
     assert any(p.payload["text"].startswith("[NEOCON C2 > ") for p in points)  # 제품 모델 머리말(P2-11)
@@ -131,13 +131,13 @@ async def test_sample_backend_mode_md_records_images_and_delete(backend_mode, md
     linked = db.execute_query(
         "SELECT r.step_no, r.role_cd, r.resource_path FROM tb_chunk_resources cr"
         " JOIN tb_chunks c ON c.chunk_id = cr.chunk_id JOIN tb_spreadsheet_resources r ON r.resource_id = cr.resource_id"
-        " WHERE c.point_id::text = ?", (str(next(p.id for p in points if p.payload is step6)),))
+        " WHERE c.point_id::text = %s", (str(next(p.id for p in points if p.payload is step6)),))
     assert linked and all(r["step_no"] == 6 for r in linked)
     stored = list((tmp_path / "xl_res" / "documents" / document_id / "resources").glob("*/original/*"))
     assert len(stored) == 190
     assert all(rid.startswith(f"{document_id}-v1-i") for rid in step6["resource_ids"])
     needs_review = db.execute_query(
-        "SELECT count(*) FROM tb_spreadsheet_resources WHERE document_id = ? AND review_status = 'needs_review'",
+        "SELECT count(*) FROM tb_spreadsheet_resources WHERE document_id = %s AND review_status = 'needs_review'",
         (document_id,))[0][0]
     assert needs_review == result["excel_ingest"]["needs_review_count"]
 
@@ -145,7 +145,7 @@ async def test_sample_backend_mode_md_records_images_and_delete(backend_mode, md
     links = result["excel_ingest"]["image_links"]
     assert (links["placements"], links["excluded"], links["linked"], links["unlinked"]) == (190, 22, 168, 0)
     not_linked = db.execute_query(
-        "SELECT count(*) FROM tb_spreadsheet_resources r WHERE r.document_id = ?"
+        "SELECT count(*) FROM tb_spreadsheet_resources r WHERE r.document_id = %s"
         " AND r.role_cd NOT IN ('decoration', 'form_header')"
         " AND NOT EXISTS (SELECT 1 FROM tb_chunk_resources cr WHERE cr.resource_id = r.resource_id)", (document_id,))
     assert not_linked[0][0] == 0
@@ -154,7 +154,7 @@ async def test_sample_backend_mode_md_records_images_and_delete(backend_mode, md
     wrong_step = db.execute_query(
         "SELECT count(*) FROM tb_chunk_resources cr JOIN tb_chunks c ON c.chunk_id = cr.chunk_id"
         " JOIN tb_spreadsheet_resources r ON r.resource_id = cr.resource_id"
-        " WHERE c.document_id = ? AND c.content_type = 'step' AND r.step_no IS DISTINCT FROM c.step_no", (document_id,))
+        " WHERE c.document_id = %s AND c.content_type = 'step' AND r.step_no IS DISTINCT FROM c.step_no", (document_id,))
     assert wrong_step[0][0] == 0                                                # Step 청크에 다른 Step 사진 없음
 
     # ── 2026.10.19 추가 - Phase 4-A 답변 사진(완료 기준): Step 6 청크가 근거면 Step 6 사진이 후보 1순위, 인용 검증·자동 첨부 ──
@@ -176,7 +176,7 @@ async def test_sample_backend_mode_md_records_images_and_delete(backend_mode, md
     service.delete_document(document_id)
     after = service.record_repo.count_by_document(document_id)
     assert (after["chunks"], after["chunk_resources"], after["flow_graphs"], after["resources"]) == (0, 0, 0, 0)
-    assert db.execute_query("SELECT status FROM tb_document_versions WHERE document_id = ?",
+    assert db.execute_query("SELECT status FROM tb_document_versions WHERE document_id = %s",
                             (document_id,))[0][0] == "retired"
     assert not service.vector_repo.points["documents"]
     assert not (tmp_path / "xl_res" / "documents" / document_id).exists()
@@ -201,7 +201,7 @@ async def test_three_concurrent_uploads_of_same_file_do_not_collide(backend_mode
     # 같은 파일 3건: 문서·사진 ID 충돌 0(문서마다 배치 190행), 포인트 ID도 문서별로 다름
     db = get_database_manager()
     for result in results:
-        assert db.execute_query("SELECT count(*) FROM tb_spreadsheet_resources WHERE document_id = ?",
+        assert db.execute_query("SELECT count(*) FROM tb_spreadsheet_resources WHERE document_id = %s",
                                 (result["document_id"],))[0][0] == 190
     point_ids = [str(p.id) for service in services for pts in service.vector_repo.points.values() for p in pts]
     assert len(point_ids) == len(set(point_ids))

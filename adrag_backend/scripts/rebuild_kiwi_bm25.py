@@ -103,14 +103,14 @@ def profile_targets(db, collections: list[str], current_id: int, current_def: di
     """프로필을 현재로 바꿀 (document_id, version_no): 인코더 버전 말고는 현재 프로필과 같은 버전만."""
     if not collections:
         return []
-    marks = ", ".join("?" for _ in collections)
+    marks = ", ".join("%s" for _ in collections)
     rows = db.execute_query(
         f"""SELECT v.document_id, v.version_no, p.definition_json
             FROM tb_document_versions v
             JOIN tb_documents d ON d.document_id = v.document_id
             JOIN tb_collections c ON c.collection_id = d.collection_id
             JOIN tb_embedding_profiles p ON p.embedding_profile_id = v.embedding_profile_id
-            WHERE c.qdrant_name IN ({marks}) AND v.embedding_profile_id <> ?""",
+            WHERE c.qdrant_name IN ({marks}) AND v.embedding_profile_id <> %s""",
         (*collections, current_id),
     )
     base = {k: v for k, v in current_def.items() if k != _VERSION_KEY}
@@ -159,13 +159,13 @@ def main() -> int:
         targets = profile_targets(db, collections, current_id, current_def)
         for document_id, version_no in targets:
             db.execute_update(
-                "UPDATE tb_document_versions SET embedding_profile_id = ? WHERE document_id = ? AND version_no = ?",
+                "UPDATE tb_document_versions SET embedding_profile_id = %s WHERE document_id = %s AND version_no = %s",
                 (current_id, document_id, version_no),
             )
         print(f"\n[기록함(--apply)] 버전 프로필 갱신: {len(targets)}건")
     else:
         rows = db.execute_query(
-            "SELECT embedding_profile_id FROM tb_embedding_profiles WHERE profile_hash = ?",
+            "SELECT embedding_profile_id FROM tb_embedding_profiles WHERE profile_hash = %s",
             (profile_hash(current_def),),
         )
         current_id = int(rows[0][0]) if rows else -1  # 아직 없으면 모든 버전이 후보

@@ -111,10 +111,10 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { authConfig, http } from '../api/http';
 import { chatApi } from '../api/chatApi';
+import { escapeHtml, sanitizeMarkdown } from '../utils/textFormat';
 import AuthenticatedImage from './AuthenticatedImage.vue';
 import SpreadsheetViewer from './SpreadsheetViewer.vue';
 
@@ -208,17 +208,14 @@ const buildHighlightedHtml = (chunkText, highlightText, documentType) => {
   // 2026.08.27(sooyeon.choi) 추가 - Excel display_markdown을 안전한 HTML 표로 렌더링
   if (documentType === 'spreadsheet') {
     // 2026.08.27(sooyeon.choi) 추가 - 단계 8 resource marker를 조회 버튼으로 치환
-    return DOMPurify.sanitize(marked.parse(replaceResourceMarkers(chunkText)), {
-      ADD_ATTR: ['data-resource-id'],
+    return sanitizeMarkdown(marked.parse(replaceResourceMarkers(chunkText)), {
+      tags: ['button'],
+      attributes: ['class', 'type', 'data-resource-id'],
     });
   }
-  const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-  const escapedChunk = escape(chunkText);
-
+  const escapedChunk = escapeHtml(chunkText);
   if (!highlightText) return escapedChunk;
-
-  const escapedHL = escape(highlightText);
+  const escapedHL = escapeHtml(highlightText);
   const pattern = new RegExp(`(${escapedHL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i');
   return escapedChunk.replace(pattern, '<mark class="hl">$1</mark>');
 };
@@ -233,9 +230,9 @@ const replaceResourceMarkers = (text) => {
 };
 
 const onPreviewClick = async (event) => {
-  const button = event.target.closest?.('.sc-resource');
+  const button = event.target.closest?.('button.sc-resource');
   const resourceId = button?.dataset?.resourceId;
-  if (!resourceId) return;
+  if (!resourceId || !/^[A-Za-z0-9_-]{1,160}$/.test(resourceId)) return;
   try {
     const res = await http.get(`/spreadsheet-resources/${encodeURIComponent(resourceId)}`, authConfig({ responseType: 'blob' }));
     const blobUrl = window.URL.createObjectURL(new Blob([res.data], { type: res.data.type }));

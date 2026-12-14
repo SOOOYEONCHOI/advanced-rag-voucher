@@ -44,7 +44,7 @@ def ensure_current_profile_id(db=None, settings=None) -> int:
     digest = profile_hash(definition)
     rows = db.execute_query(
         """INSERT INTO tb_embedding_profiles (profile_hash, definition_json, is_supported)
-           VALUES (?, ?, true)
+           VALUES (%s, %s, true)
            ON CONFLICT (profile_hash) DO UPDATE SET is_supported = true
            RETURNING embedding_profile_id""",
         (digest, json.dumps(definition, ensure_ascii=False, default=str)),
@@ -56,7 +56,7 @@ def current_profile_id(db=None, settings=None) -> Optional[int]:
     """조회 전용: 현재 프로필 행이 아직 없으면 None(아직 이 설정으로 적재한 버전이 없다는 뜻)."""
     db = db or get_database_manager()
     rows = db.execute_query(
-        "SELECT embedding_profile_id FROM tb_embedding_profiles WHERE profile_hash = ? AND is_supported",
+        "SELECT embedding_profile_id FROM tb_embedding_profiles WHERE profile_hash = %s AND is_supported",
         (profile_hash(current_profile_definition(settings)),),
     )
     return int(rows[0][0]) if rows else None

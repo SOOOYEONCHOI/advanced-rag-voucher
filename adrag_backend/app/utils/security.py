@@ -9,11 +9,12 @@ from typing import Optional
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import get_settings
 from app.repositories.database import get_database_manager
+from app.utils.browser_session import get_browser_token
 
 # bcrypt 컨텍스트
 _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -126,7 +127,7 @@ def _is_revoked_user_token(payload: dict) -> bool:
         return False
     # iat와 같은 초 단위 epoch로 비교한다(timestamptz는 DB 계층에서 문자열로 바뀌므로 SQL에서 변환).
     rows = get_database_manager().execute_query(
-        "SELECT floor(extract(epoch FROM pwd_changed_at))::bigint AS changed_epoch FROM tb_users WHERE user_id = ?",
+        "SELECT floor(extract(epoch FROM pwd_changed_at))::bigint AS changed_epoch FROM tb_users WHERE user_id = %s",
         (payload.get("sub"),),
     )
     changed_epoch = rows[0]["changed_epoch"] if rows else None
@@ -137,16 +138,16 @@ def _is_revoked_user_token(payload: dict) -> bool:
 # ── FastAPI Depends ───────────────────────────────────────────────────────────
 
 # 2026.11.09(sooyeon.choi) 추가 - Depends 3종 공통 토큰 확인
-def _decode_bearer_payload(credentials: Optional[HTTPAuthorizationCredentials]) -> dict:
-    """Bearer 토큰을 복호화한다. 토큰이 없거나 복호화에 실패하면 401(WWW-Authenticate: Bearer)."""
-    if not credentials:
+def _decode_request_payload(request: Request, credentials: Optional[HTTPAuthorizationCredentials]) -> dict:
+    token = credentials.credentials if credentials else get_browser_token(request)
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="인증 토큰이 필요합니다.",
             headers={"WWW-Authenticate": "Bearer"},
         )
     try:
-        payload = decode_access_token(credentials.credentials)
+        payload = decode_access_token(token)
     except JWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -162,34 +163,13 @@ def _decode_bearer_payload(credentials: Optional[HTTPAuthorizationCredentials]) 
     return payload
 
 
-# admin 토큰만 허용하는 Depends 함수
-async def get_current_admin(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
-) -> dict:
-    """JWT Bearer 토큰에서 관리자 정보를 추출하는 FastAPI Depends 함수.
-
-    인증 실패 시 401을 반환한다.
-    """
-    payload = _decode_bearer_payload(credentials)
-
-    if payload.get("type") != "admin_access":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="관리자 토큰이 아닙니다.",
-        )
-
-    return {
-        "admin_id": payload.get("sub"),
-        "is_superadmin": payload.get("is_superadmin", False),
-    }
-
-
 # admin + user 토큰 모두 허용하는 Depends 함수 (is_admin/is_superadmin 플래그 포함)
 async def get_current_principal(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
 ) -> dict:
-    """JWT Bearer 토큰에서 현재 주체(admin/user)를 추출한다."""
-    payload = _decode_bearer_payload(credentials)
+    """웹 세션 또는 Bearer 토큰을 검증하고 현재 계정 권한을 조회한다."""
+    payload = _decode_request_payload(request, credentials)
 
     token_type = payload.get("type")
     if token_type not in {"admin_access", "user_access"}:
@@ -200,18 +180,28 @@ async def get_current_principal(
 
     is_admin = token_type == "admin_access"
     # 2026.11.20(woojin.jung) 추가 - 역할·부서는 토큰이 아니라 매 요청 DB에서 읽는다(운영관리자 교체 즉시 반영)
-    account = None if is_admin else get_user_role(payload.get("sub"))
+    account = get_user_role(payload.get("sub"))
+    if not account or not account["is_active"]:
+        raise HTTPException(status_code=403, detail="비활성화된 사용자입니다. 관리자에게 문의하세요.")
+    if is_admin != (account["role"] == ROLE_ADMIN):
+        raise HTTPException(status_code=401, detail="계정 역할이 변경되었습니다. 다시 로그인해 주세요.")
     return {
         "user_id": payload.get("sub"),
         "user_name": payload.get("user_name", ""),
         "token_type": token_type,
         "is_admin": is_admin,
         "is_superadmin": payload.get("is_superadmin", False),
-        "role": ROLE_ADMIN if is_admin else (account["role"] if account else ROLE_USER),
-        "department_id": account["department_id"] if account else None,
+        "role": account["role"],
+        "department_id": account["department_id"],
         # 2026.11.23(woojin.jung) 추가 - 비활성 부서의 운영관리자는 읽기 전용
-        "department_active": bool(account and account["department_active"]),
+        "department_active": account["department_active"],
     }
+
+
+async def get_current_admin(principal: dict = Depends(get_current_principal)) -> dict:
+    if not principal["is_admin"]:
+        raise HTTPException(status_code=403, detail="관리자만 사용할 수 있습니다.")
+    return {"admin_id": principal["user_id"], "is_superadmin": principal["is_superadmin"]}
 
 
 # ── 역할 (2026.11.20(woojin.jung) 추가 - 부서 운영관리자) ─────────────────────────
@@ -232,7 +222,7 @@ def get_user_role(user_id: Optional[str]) -> Optional[dict]:
     rows = get_database_manager().execute_query(
         "SELECT u.role, u.department_id, u.is_active, d.is_active AS department_active "
         "FROM tb_users u LEFT JOIN tb_departments d ON d.department_id = u.department_id "
-        "WHERE u.user_id = ?",
+        "WHERE u.user_id = %s",
         (user_id,),
     )
     if not rows:
@@ -306,37 +296,10 @@ async def get_current_manager(principal: dict = Depends(get_current_principal)) 
     """부서 운영관리자 토큰만 허용(역할은 DB 기준). 비활성 계정은 403."""
     if not is_manager(principal):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="부서 운영관리자만 사용할 수 있습니다.")
-    account = get_user_role(principal["user_id"])
-    if not account or not account["is_active"]:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="비활성화된 사용자입니다. 관리자에게 문의하세요.")
     return principal
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 일반 사용자 토큰만 허용하는 Depends 함수
-async def get_current_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
-) -> dict:
-    """JWT Bearer 토큰에서 일반 사용자 정보를 추출한다."""
-    payload = _decode_bearer_payload(credentials)
-
-    if payload.get("type") != "user_access" or not payload.get("sub"):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="일반 사용자 토큰이 아닙니다.",
-        )
-
-    return {
-        "user_id": payload["sub"],
-        "user_name": payload.get("user_name", ""),
-        "token_type": "user_access",
-    }
-
-
-def decode_optional_token(token: str) -> Optional[dict]:
-    """옵션 토큰을 복호화하고 실패 시 None을 반환한다."""
-    try:
-        payload = decode_access_token(token)
-    except Exception:
-        return None
-    # 2026.11.13(woojin.jung) 추가 - 비밀번호 변경 전 토큰은 비로그인으로 취급
-    return None if _is_revoked_user_token(payload) else payload
+async def get_current_user(principal: dict = Depends(get_current_principal)) -> dict:
+    if principal["is_admin"]:
+        raise HTTPException(status_code=401, detail="일반 사용자 토큰이 아닙니다.")
+    return principal

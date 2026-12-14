@@ -194,7 +194,7 @@ def submit_restore(
             raise RestoreError("FEATURE_DISABLED")
         doc = repo.db.execute_query(
             "SELECT version_no, activation_revision, pending_job_id FROM tb_documents "
-            "WHERE document_id = ? AND deleted_at IS NULL FOR UPDATE",
+            "WHERE document_id = %s AND deleted_at IS NULL FOR UPDATE",
             (document_id,),
         )
         if not doc:
@@ -319,7 +319,7 @@ def verify_version_data(
 # 2026.11.06(sooyeon.choi) 수정 - 관리자 확인 → 실행자가 지금도 문서를 볼 수 있는지 확인(라우트의 판정과 같은 규칙:
 #   관리자는 전체, 그 외는 접근 가능한 대화 주제 + 보안 등급 계층)
 def _actor_can_view(db, actor_id: Optional[str], collection_name: Optional[str], security_level: Optional[str]) -> bool:
-    rows = db.execute_query("SELECT role FROM tb_users WHERE user_id = ?", (actor_id,))
+    rows = db.execute_query("SELECT role FROM tb_users WHERE user_id = %s", (actor_id,))
     if not rows:
         return False
     if rows[0][0] == "admin":
@@ -345,7 +345,7 @@ async def run_restore_job(
     # 재시작 복구: 이미 전환이 커밋됐으면(적용 이력에 이 작업) 작업만 완료로 맞춘다
     done = await asyncio.to_thread(
         repo.db.execute_query,
-        "SELECT activation_id FROM tb_document_version_activations WHERE job_id = ?", (job_id,),
+        "SELECT activation_id FROM tb_document_version_activations WHERE job_id = %s", (job_id,),
     )
     if done:
         await asyncio.to_thread(jobs.update, job_id, status="completed", step="completed", result=job.get("result"))
@@ -367,7 +367,7 @@ async def run_restore_job(
             doc = db.execute_query(
                 """SELECT d.version_no, d.activation_revision, d.pending_job_id, d.security_level, c.qdrant_name
                    FROM tb_documents d LEFT JOIN tb_collections c ON c.collection_id = d.collection_id
-                   WHERE d.document_id = ? AND d.deleted_at IS NULL""",
+                   WHERE d.document_id = %s AND d.deleted_at IS NULL""",
                 (document_id,),
             )
             if not doc:
@@ -408,16 +408,16 @@ async def run_restore_job(
                     expected_revision=int(request["expected_activation_revision"]),
                 )
                 actor_name = db.execute_query(
-                    "SELECT nullif(user_name, '') FROM tb_users WHERE user_id = ?", (request.get("actor_id"),)
+                    "SELECT nullif(user_name, '') FROM tb_users WHERE user_id = %s", (request.get("actor_id"),)
                 )
                 result["activated_by"] = request.get("actor_id")
                 result["activated_by_name"] = actor_name[0][0] if actor_name else None
                 db.execute_update(
                     """INSERT INTO tb_document_events (document_id, collection_id, event_type, event_message, actor_id,
                                                       snapshot_json)
-                       SELECT d.document_id, d.collection_id, 'restore', ?,
-                              (SELECT user_id FROM tb_users WHERE user_id = ?), ?
-                       FROM tb_documents d WHERE d.document_id = ?""",
+                       SELECT d.document_id, d.collection_id, 'restore', %s,
+                              (SELECT user_id FROM tb_users WHERE user_id = %s), %s
+                       FROM tb_documents d WHERE d.document_id = %s""",
                     (
                         f"restore: v{result['from_version_no']} -> v{target}", request.get("actor_id"),
                         json.dumps({"from_version_no": result["from_version_no"], "to_version_no": target,

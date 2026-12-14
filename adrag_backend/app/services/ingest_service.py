@@ -1,7 +1,7 @@
 """
 문서 수집(Ingest) 파이프라인 서비스.
 
-문서 업로드 → 파싱/청킹 → 임베딩 → Qdrant 저장 → SQLite 이력 저장
+문서 업로드 → 파싱/청킹 → 임베딩 → Qdrant 저장 → DB 이력 저장
 업로드 요청 청크 설정을 ChunkingConfig로 변환하여 DocumentChunkingProcessor에 전달
 """
 
@@ -30,7 +30,7 @@ from app.parsers.semantic_enricher import SemanticEnricher
 from app.repositories.collection_repository import CollectionRepository
 # 2026.04.02(sooyeon.choi) - 문서 삭제 기능 추가
 from app.repositories.vector_repository import VectorRepository
-# 2026.04.10(sooyeon.choi) 추가 - SQLite 연결 일원화: 직접 sqlite3.connect 대신 DatabaseManager 사용
+# 2026.04.10(sooyeon.choi) 추가 - DB 연결 일원화: DatabaseManager 사용
 from app.repositories.database import get_database_manager
 # 2026.06.16(sooyeon.choi) 수정 - tb_ingest_documents → DocumentRepository
 from app.repositories.document_repository import DocumentRepository
@@ -718,7 +718,7 @@ class IngestService:
         # 5. Qdrant 삭제 검증이 끝난 뒤 tb_documents를 Soft Delete한다.
         if not self.doc_repo.soft_delete(document_id):
             raise RuntimeError(
-                f"SQLite 문서 삭제 상태 저장 실패: document_id={document_id}"
+                f"DB 문서 삭제 상태 저장 실패: document_id={document_id}"
             )
         # 2026.10.16 추가 - Phase 2: 청크·청크↔사진·흐름도 행 삭제, 버전 행은 retired로 보존(감사)
         from app.repositories.ingest_record_repository import IngestRecordRepository
@@ -730,7 +730,7 @@ class IngestService:
         # 2026.10.19 추가 - 최신본 변경으로 남은 이전 버전 원본 파일도 함께 지운다(아래 8단계는 현재 버전만)
         version_paths = [
             row[0] for row in self.db.execute_query(
-                "SELECT DISTINCT source_path FROM tb_document_versions WHERE document_id = ? AND source_path <> ''",
+                "SELECT DISTINCT source_path FROM tb_document_versions WHERE document_id = %s AND source_path <> ''",
                 (document_id,),
             )
         ] if getattr(self, "db", None) is not None else []

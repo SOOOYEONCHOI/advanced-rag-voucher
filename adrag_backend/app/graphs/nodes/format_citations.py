@@ -13,11 +13,17 @@ from typing import List
 from app.core.config import get_settings
 from app.graphs.dependencies import GraphDependencies
 # 2026.11.06(sooyeon.choi) 수정 - 출처 기준 답변 사진(collect_citation_images·keep_image_tags) 추가
-from app.graphs.images import collect_citation_images, keep_image_tags, public_images, validate_answer_images
+from app.graphs.images import (
+    collect_citation_images,
+    dedup_image_tags,
+    keep_image_tags,
+    public_images,
+    validate_answer_images,
+)
 from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
 from app.services.manual_display_service import ManualDisplayService
-from app.utils.citation_parser import extract_citation_ids
+from app.utils.citation_parser import compact_citations, extract_citation_ids
 from app.utils.log.log import LoggingLogger
 
 # 임베딩용으로 제거된 법령 개정 마커의 각도 괄호를 citation 표시용으로 복원
@@ -81,10 +87,14 @@ def extract_highlight_text(
 @timed_node("format_citations")
 async def format_citations(state: PipelineState, deps: GraphDependencies | None = None) -> dict:
     """context_chunks에서 Citation 객체 리스트 생성, 답변 참조 번호 매핑."""
-    answer = state.get("generated_answer", "")
+    original_answer = state.get("generated_answer", "")
     # 2026.07.10(sooyeon.choi) 수정 - LLM에 번호를 부여한 실제 컨텍스트 청크를 단일 매핑 기준으로 사용
     context_chunks = state.get("context_chunks", [])
     settings = deps.settings if deps else get_settings()
+    # 2026.12.09(sooyeon.choi) 추가 - CITATION_COMPACT_ENABLED: [1][1]·반복 번호 정리(인용 번호 종류는 그대로)
+    # 2026.12.10(sooyeon.choi) 수정 - 묶음(문단·목록·표) 단위 정리 + 같은 사진 태그는 처음 한 번만
+    compact_enabled = bool(getattr(settings, "citation_compact_enabled", False))
+    answer = compact_citations(original_answer) if compact_enabled else original_answer
     citation_limit = state.get("citation_limit") or settings.max_citation_results
     manual_display_service = ManualDisplayService()
 
@@ -202,8 +212,11 @@ async def format_citations(state: PipelineState, deps: GraphDependencies | None 
                 max_images=max_images,
             )
         cleaned_answer = keep_image_tags(cleaned_answer, [item["ref"] for item in images])
+        if compact_enabled:
+            cleaned_answer = dedup_image_tags(cleaned_answer)
         result = {"citations": citations, "answer_images": public_images(images), "answer_images_total": images_total}
-        if cleaned_answer != answer:
+        # 2026.12.09(sooyeon.choi) 수정 - 인용 번호 정리 결과도 반영되도록 원래 답변과 비교
+        if cleaned_answer != original_answer:
             result["generated_answer"] = cleaned_answer
         return result
 
@@ -218,8 +231,11 @@ async def format_citations(state: PipelineState, deps: GraphDependencies | None 
             and state.get("outcome_code") == "success"
         ),
     )
+    if compact_enabled:
+        cleaned_answer = dedup_image_tags(cleaned_answer)
     # 2026.11.06(sooyeon.choi) 수정 - answer_images_total 추가(llm 모드는 표시 장수와 같음 → 화면 "전체 보기" 안 나옴)
     result = {"citations": citations, "answer_images": public_images(images), "answer_images_total": len(images)}
-    if cleaned_answer != answer:
+    # 2026.12.09(sooyeon.choi) 수정 - 인용 번호 정리 결과도 반영되도록 원래 답변과 비교
+    if cleaned_answer != original_answer:
         result["generated_answer"] = cleaned_answer
     return result

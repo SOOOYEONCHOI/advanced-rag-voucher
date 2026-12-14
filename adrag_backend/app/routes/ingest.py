@@ -30,6 +30,7 @@ from app.repositories.document_repository import DocumentRepository
 # 2026.10.30(sooyeon.choi) 수정 - 원본 열기 경로 계산용 get_original_file_storage 추가
 from app.services.ingest_service import IngestService, get_original_file_storage
 from app.services.ingest_jobs import get_ingest_job_manager
+from app.services.error_log_service import get_error_log_service  # 2026.12.03(sooyeon.choi) 추가 - 오류 관리
 from app.repositories.ingest_job_repository import IngestJobRepository
 from app.services.manual_display_service import ManualDisplayService
 # 2026.10.28(woojin.jung) 추가 - LibreOffice UNO 기반 단일 Excel 시트 PDF 미리보기 서비스
@@ -152,6 +153,15 @@ from app.models.ingest_models import (  # noqa: F401  (라우트 응답 모델·
 
 # ── 업로드 공통 (2026.10.19 업로드·최신본 변경 공용으로 분리) ─────────────────────
 
+# 2026.12.03(sooyeon.choi) 추가 - 오류 관리: 작업을 만들기 전에 거부한 업로드도 E01로 기록한다(실패해도 무시)
+def _upload_rejected(status_code: int, detail: str, *, sub_code: str, source_code: str,
+                     filename: Optional[str], document_id: Optional[str] = None) -> HTTPException:
+    get_error_log_service().record_upload_rejected(
+        sub_code=sub_code, source_code=source_code, message=detail, filename=filename, document_id=document_id,
+    )
+    return HTTPException(status_code=status_code, detail=detail)
+
+
 def _validate_upload_options(filename: Optional[str], parser_type: str, document_type: str, settings_obj):
     """확장자·파서·문서 유형을 검사하고 (확장자, 엑셀 전용 처리 여부, 정규화한 문서 유형)을 돌려준다(400)."""
     ext = (filename or "").rsplit(".", 1)[-1].lower()
@@ -165,12 +175,13 @@ def _validate_upload_options(filename: Optional[str], parser_type: str, document
         return ext, False, "drawing"
     # 2026.08.27(sooyeon.choi) 추가 - 변환 방법을 안내하는 레거시 Excel 오류
     if ext == "xls" and not excel_ingest_upload:
-        raise HTTPException(status_code=400, detail=LEGACY_XLS_UPLOAD_MESSAGE)
+        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 03)
+        raise _upload_rejected(400, LEGACY_XLS_UPLOAD_MESSAGE, sub_code="03", source_code="LEGACY_XLS",
+                               filename=filename)
     if ext not in SUPPORTED_EXTENSIONS and not excel_ingest_upload:
-        raise HTTPException(
-            status_code=400,
-            detail=f"지원하지 않는 파일 형식: .{ext}",
-        )
+        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 03)
+        raise _upload_rejected(400, f"지원하지 않는 파일 형식: .{ext}", sub_code="03",
+                               source_code="UNSUPPORTED_EXTENSION", filename=filename)
     if parser_type not in ("docling", "pdfplumber"):
         raise HTTPException(
             status_code=400,
@@ -186,7 +197,9 @@ def _validate_upload_options(filename: Optional[str], parser_type: str, document
         if not excel_ingest_upload:
             validate_document_type_compatibility(ext, document_type)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 01 문서 유형 불일치)
+        raise _upload_rejected(400, str(exc), sub_code="01", source_code="DOCUMENT_TYPE_INCOMPATIBLE",
+                               filename=filename) from exc
     return ext, excel_ingest_upload, document_type
 
 
@@ -203,12 +216,20 @@ async def _store_upload_tmp(file: UploadFile, job_id: str, ext: str, excel_inges
         max_mb = int(getattr(settings_obj, "drawing_max_upload_mb", 100))
         if Path(tmp_path).stat().st_size > max_mb * 1024 * 1024:
             Path(tmp_path).unlink(missing_ok=True)
-            raise HTTPException(status_code=413, detail=f"도면 파일은 {max_mb} MiB 이하여야 합니다.")
+            # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 03)
+            raise await asyncio.to_thread(
+                _upload_rejected, 413, f"도면 파일은 {max_mb} MiB 이하여야 합니다.", sub_code="03",
+                source_code="E_FILE_TOO_LARGE", filename=file.filename,
+            )
         try:
             await asyncio.to_thread(detect_drawing, tmp_path, file.filename)
         except DrawingError as exc:
             Path(tmp_path).unlink(missing_ok=True)
-            raise HTTPException(status_code=400, detail=f"도면 파일 rejected({exc.error_code}): {exc}") from exc
+            # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 03)
+            raise await asyncio.to_thread(
+                _upload_rejected, 400, f"도면 파일 rejected({exc.error_code}): {exc}", sub_code="03",
+                source_code=exc.error_code, filename=file.filename,
+            ) from exc
 
     # 2026.10.16(sooyeon.choi) 추가 - 엑셀 위장·암호 파일은 거부, 임시 파일을 지운다
     if excel_ingest_upload:
@@ -218,8 +239,10 @@ async def _store_upload_tmp(file: UploadFile, job_id: str, ext: str, excel_inges
             )
         except ExcelFileRejected as exc:
             Path(tmp_path).unlink(missing_ok=True)
-            raise HTTPException(
-                status_code=400, detail=f"엑셀 파일 rejected({exc.reason}): {exc}"
+            # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 03)
+            raise await asyncio.to_thread(
+                _upload_rejected, 400, f"엑셀 파일 rejected({exc.reason}): {exc}", sub_code="03",
+                source_code=f"EXCEL_{exc.reason}", filename=file.filename,
             ) from exc
     return tmp_path
 
@@ -414,7 +437,7 @@ def _drawing_summaries(document_ids: List[str]) -> dict:
     ids = [doc_id for doc_id in document_ids if doc_id]
     if not ids:
         return {}
-    placeholders = ", ".join("?" for _ in ids)
+    placeholders = ", ".join("%s" for _ in ids)
     rows = get_database_manager().execute_query(
         f"SELECT v.document_id, v.summary_json FROM tb_documents d "
         f"JOIN tb_document_versions v ON v.document_id = d.document_id AND v.version_no = d.version_no "
@@ -569,7 +592,7 @@ def _pending_versions(document_ids: List[str]) -> dict:
     ids = [doc_id for doc_id in document_ids if doc_id]
     if not ids:
         return {}
-    placeholders = ", ".join("?" for _ in ids)
+    placeholders = ", ".join("%s" for _ in ids)
     rows = get_database_manager().execute_query(
         f"SELECT document_id, version_no, job_id FROM tb_document_versions "
         f"WHERE status IN ('building', 'ready') AND document_id IN ({placeholders})",
@@ -598,7 +621,7 @@ def _document_states(document_ids: List[str]) -> dict:
     ids = [doc_id for doc_id in document_ids if doc_id]
     if not ids:
         return {}
-    placeholders = ", ".join("?" for _ in ids)
+    placeholders = ", ".join("%s" for _ in ids)
     rows = get_database_manager().execute_query(
         f"""SELECT d.document_id, d.activation_revision, j.job_id, j.status, j.current_step, j.operation_type,
                    j.request_json
@@ -622,7 +645,7 @@ def _load_visible_document(document_id: str, principal: dict) -> dict:
                c.qdrant_name AS source_collection, c.department_id
         FROM tb_documents d
         LEFT JOIN tb_collections c ON c.collection_id = d.collection_id
-        WHERE d.document_id = ? AND d.deleted_at IS NULL
+        WHERE d.document_id = %s AND d.deleted_at IS NULL
         """,
         (document_id,),
     )
@@ -649,7 +672,7 @@ def _register_version_job(document_id: str, job_id: str, request: dict, created_
     with repo.db.get_connection():
         repo.lock_document(document_id)
         alive = repo.db.execute_query(
-            "SELECT 1 FROM tb_documents WHERE document_id = ? AND deleted_at IS NULL", (document_id,)
+            "SELECT 1 FROM tb_documents WHERE document_id = %s AND deleted_at IS NULL", (document_id,)
         )
         if not alive:
             raise _VersionConflict("NOT_FOUND")
@@ -696,10 +719,13 @@ async def replace_document_version(
         drawing_doc = doc.get("parser_type") == ROUTE_DRAWING_INGEST
         drawing_file = ext_guess in DRAWING_INGEST_EXTENSIONS
         if drawing_doc != drawing_file:
-            raise HTTPException(
-                status_code=400,
-                detail=("도면 문서에는 DWG·DXF 파일만 새 버전으로 등록할 수 있습니다." if drawing_doc
-                        else "도면 파일은 도면 문서의 새 버전으로만 등록할 수 있습니다. 새 문서로 올려 주세요."),
+            # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 01 문서 유형 불일치)
+            raise await asyncio.to_thread(
+                _upload_rejected, 400,
+                ("도면 문서에는 DWG·DXF 파일만 새 버전으로 등록할 수 있습니다." if drawing_doc
+                 else "도면 파일은 도면 문서의 새 버전으로만 등록할 수 있습니다. 새 문서로 올려 주세요."),
+                sub_code="01", source_code="DRAWING_DOCUMENT_MISMATCH", filename=file.filename,
+                document_id=document_id,
             )
         parser_type = doc.get("parser_type") if doc.get("parser_type") == "pdfplumber" and ext_guess == "pdf" else "docling"
         document_type = doc.get("requested_doc_type") or "auto"
@@ -739,6 +765,12 @@ async def replace_document_version(
             Path(tmp_path).unlink(missing_ok=True)
             if str(exc) == "NOT_FOUND":
                 raise HTTPException(status_code=404, detail="해당 문서를 찾을 수 없습니다.") from exc
+            # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 02 같은 파일 재등록)
+            if str(exc).startswith("DUPLICATE_FILE"):
+                raise await asyncio.to_thread(
+                    _upload_rejected, 409, str(exc), sub_code="02", source_code="DUPLICATE_FILE",
+                    filename=file.filename, document_id=document_id,
+                ) from exc
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception:
             Path(tmp_path).unlink(missing_ok=True)
@@ -836,7 +868,7 @@ def _version_history_context(document_id: str, settings_obj) -> dict:
     db = get_database_manager()
     rows = db.execute_query(
         "SELECT c.display_name FROM tb_documents d LEFT JOIN tb_collections c ON c.collection_id = d.collection_id "
-        "WHERE d.document_id = ?",
+        "WHERE d.document_id = %s",
         (document_id,),
     )
     return {
@@ -977,7 +1009,7 @@ def _resolve_accessible_document_file(document_id: str, principal: dict) -> tupl
                c.qdrant_name AS source_collection
         FROM tb_documents d
         LEFT JOIN tb_collections c ON c.collection_id = d.collection_id
-        WHERE d.document_id = ? AND d.deleted_at IS NULL
+        WHERE d.document_id = %s AND d.deleted_at IS NULL
         """,
         (document_id,),
     )
@@ -1106,7 +1138,7 @@ async def delete_document(
                c.qdrant_name AS source_collection, c.department_id
         FROM tb_documents d
         LEFT JOIN tb_collections c ON c.collection_id = d.collection_id
-        WHERE d.document_id = ?
+        WHERE d.document_id = %s
         """,
         (document_id,),
     )

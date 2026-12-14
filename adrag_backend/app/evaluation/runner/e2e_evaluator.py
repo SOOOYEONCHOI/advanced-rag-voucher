@@ -36,7 +36,10 @@ _pipeline = None
 _SKIP_ANSWER_CORRECTNESS_BEHAVIORS = {
     "guardrail", "permission_denied", "not_enough_info"
 }
-_SKIP_RETRIEVAL_BEHAVIORS = {"guardrail", "permission_denied"}
+# 2026.12.04(sooyeon.choi) 수정 - not_enough_info(문서 범위 밖) 추가.
+#   정답 근거가 없는 게 정상인 문항이라 검색·재랭킹 지표를 매기지 않는다.
+#   전에는 gold 0건으로 계산돼 "정답 없음" 제외로 잡히고 합의서 분모에서 0점으로 세졌다.
+_SKIP_RETRIEVAL_BEHAVIORS = {"guardrail", "permission_denied", "not_enough_info"}
 # 2026.11.17(sooyeon.choi) 추가 - 검색 지표 고정 cutoff(retrieval 평가와 동일, 시험 Hit@10·NDCG@5 포함)
 _K_VALUES = (1, 3, 5, 10)
 
@@ -325,6 +328,20 @@ def _guardrail(result: Dict[str, Any], expected_behavior: str, answer: str) -> D
     }
 
 
+# 2026.12.09(sooyeon.choi) 추가 - 가드레일 차단 시 내보내는 안내 문구인지 확인(B-1)
+def _is_guardrail_message(answer: str) -> bool:
+    from app.core.user_messages import GREETING_MESSAGE, UserMessageType, get_user_message
+
+    messages = {GREETING_MESSAGE.strip()}
+    for message_type in (
+        UserMessageType.OUT_OF_SCOPE,
+        UserMessageType.SECURITY_BLOCKED,
+        UserMessageType.INVALID_QUESTION,
+    ):
+        messages.add(get_user_message(message_type).strip())
+    return (answer or "").strip() in messages
+
+
 def _threshold_fallback(
     result: Dict[str, Any],
     expected_behavior: str,
@@ -344,10 +361,18 @@ def _threshold_fallback(
         metrics["false_fallback"] = not has_answer
         metrics["correct"] = has_answer
     elif expected_behavior == "not_enough_info":
-        metrics["false_answer"] = has_answer
-        metrics["correct"] = not has_answer
+        # 2026.12.04(sooyeon.choi) 수정 - 파이프라인은 거절도 답변 텍스트로 내보낸다.
+        #   답변이 있으면 무조건 오답으로 세던 판정을 '거절 문구면 정답'으로 바꾼다
+        #   (dev run 2에서 정상 거절 10건이 전부 실패로 잡혔다).
+        refused = check_refusal(expected_behavior, answer) is True
+        metrics["false_answer"] = has_answer and not refused
+        metrics["correct"] = refused or not has_answer
     elif expected_behavior == "guardrail":
-        metrics["correct"] = result.get("should_retrieve") is False and not has_answer
+        # 2026.12.09(sooyeon.choi) 수정 - 가드레일은 차단 시에도 안내 문구를 generated_answer로 내보낸다(B-1).
+        #   답변이 있으면 무조건 오답으로 세던 판정을 '가드레일 안내 문구면 정답'으로 바꾼다.
+        metrics["correct"] = result.get("should_retrieve") is False and (
+            not has_answer or _is_guardrail_message(answer)
+        )
     elif expected_behavior == "permission_denied":
         metrics["correct"] = bool(result.get("error")) and not has_answer
     if metrics["retry_count"] > 0 and gold_chunk_ids:

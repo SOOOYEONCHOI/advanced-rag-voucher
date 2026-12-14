@@ -1,8 +1,7 @@
-// 2026.07.22(sychoi) 추가 - RAG 평가: 테스트셋 생성/검토 화면 로직 (P4)
-// 2026.07.23(sychoi) 수정 - v2 재설계: 한글 라벨 매핑, 페이지네이션 연결, 근거 원문 펼침,
-//   미검출 우선 검수 필터, ①축(expected_behavior/tags) 편집 지원
+// 2026.07.22(sychoi) 추가 - RAG 평가: 테스트셋 생성/검토 화면 로직
 import { storeToRefs } from 'pinia';
 import { computed, onBeforeUnmount, ref } from 'vue';
+import { useToast } from './useToast';
 import { useRouter } from 'vue-router';
 import { evalApi } from '../api/evalApi';
 import { collectionApi } from '../api/collectionApi';
@@ -39,6 +38,34 @@ export const AVAILABLE_TAGS = [
   { value: 'unanswerable', label: '답변 불가' },
 ];
 
+// 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드가 붙이는 원본 유형 태그(사람이 고르는 태그는 아니므로
+//   AVAILABLE_TAGS에는 넣지 않고 표시 라벨만 둔다)
+export const IMPORT_TAG_LABELS = {
+  'src:work_step': '작업 단계·공정 순서',
+  'src:inspection_spec': '검사 기준·수치',
+  'src:part_spec': '품번·규격',
+  'src:with_image': '사진 포함',
+  'src:no_evidence': '근거 없음',
+  'src:unmapped': '유형 미지정',
+};
+
+// 질의셋 파일의 열 역할 → 화면 표시 이름(업로드 결과의 '열 인식' 표)
+export const IMPORT_COLUMN_LABELS = {
+  query_key: '질의ID',
+  question: '질의문',
+  gold_answer: '정답 답변',
+  query_type: '질의 유형',
+  source_doc: '근거 문서명',
+  source_loc: '근거 시트명·위치',
+  evidence_text: '근거 내용',
+  chunk_ids: '청크ID',
+  key_points: '정답 판정 핵심 요소',
+  expected_image: '기대 사진',
+};
+
+const IMPORT_MAX_MB = 10;
+const IMPORT_FILE_PATTERN = /\.(xlsx|csv)$/i;
+
 export const useEvalDatasets = () => {
   const router = useRouter();
   const authStore = useAuthStore();
@@ -63,6 +90,7 @@ export const useEvalDatasets = () => {
   const selectedScopeTotal = ref(0);
   const isSelectingAll = ref(false);
   const editingItem = ref(null);
+  let originalEdit = null;
 
   const showCreateModal = ref(false);
   const deleteDatasetTarget = ref(null);
@@ -95,23 +123,25 @@ export const useEvalDatasets = () => {
     }
   };
 
+  // 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드
+  const importEnabled = ref(false);
+  const showImportModal = ref(false);
+  const isImporting = ref(false);
+  const importError = ref('');
+  const importErrors = ref([]);     // [{row, column, reason}] — 한 건이라도 있으면 아무것도 만들어지지 않았다
+  const importSummary = ref(null);  // 업로드 결과 요약(총건수·매칭 상태별 건수·유형별 건수)
+  // 2026.12.04(sooyeon.choi) 추가 - 자동 채움(질의문으로 검색해 근거를 찾고 정답 초안을 LLM이 쓴다)
+  const importAutoFillEnabled = ref(false);
+  const emptyImportForm = () => ({
+    file: null, collection_id: null, name: '', match_threshold: '', auto_fill: true,
+  });
+  const importForm = ref(emptyImportForm());
+
   const goldsets = ref([]);
   const finalizeNote = ref('');
 
   // 2026.07.23(sychoi) 추가 - 다른 관리자 화면과 동일한 AppToast 알림 (useUserPermissions 패턴)
-  const toast = ref({ visible: false, message: '', type: 'success', action: null });
-  let toastTimer = null;
-  // 2026.11.26 수정 - action({ label, handler }): 토스트에 [실행 취소] 같은 버튼을 붙인다(누를 시간을 위해 5초 표시)
-  const showToast = (message, type = 'success', action = null) => {
-    if (toastTimer) clearTimeout(toastTimer);
-    toast.value = { visible: true, message, type, action };
-    toastTimer = setTimeout(() => { toast.value.visible = false; }, action ? 5000 : 2500);
-  };
-  const runToastAction = async () => {
-    const action = toast.value.action;
-    toast.value.visible = false;
-    if (action?.handler) await action.handler();
-  };
+  const { toast, showToast, closeToast, runToastAction } = useToast();
 
   let pollTimer = null;
 
@@ -301,6 +331,8 @@ export const useEvalDatasets = () => {
       const { data } = await evalApi.listDatasets();
       datasets.value = data.items || [];
       mergeEnabled.value = data.merge_enabled === true; // 2026.11.20(sooyeon.choi) 수정 - 합본 버튼 표시
+      importEnabled.value = data.import_enabled === true; // 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드 버튼 표시
+      importAutoFillEnabled.value = data.import_auto_fill_enabled === true; // 2026.12.04(sooyeon.choi) 추가 - 자동 채움 체크박스 표시
       mergeSelection.value = mergeSelection.value.filter((id) => datasets.value.some((d) => d.dataset_id === id && canMergeSelect(d)));
       const currentId = selectedDataset.value?.dataset_id;
       const current = datasets.value.find((dataset) => dataset.dataset_id === currentId);
@@ -471,6 +503,17 @@ export const useEvalDatasets = () => {
       if (data.status !== 'generating') {
         stopPolling();
         await Promise.all([loadQaItems(), loadDatasets(), loadReviewCounts()]);
+        // 2026.12.04(sooyeon.choi) 추가 - 자동 채움이 끝나면 등록 결과 요약을 그대로 띄운다
+        const info = importInfo(selectedDataset.value);
+        if (info.mode === 'auto_fill' && info.summary) {
+          importSummary.value = {
+            dataset_id: selectedDataset.value.dataset_id,
+            name: selectedDataset.value.name,
+            columns: info.columns || [],
+            file: { filename: info.filename, sha256: info.sha256 },
+            ...info.summary,
+          };
+        }
       }
     } catch {
       stopPolling();
@@ -526,6 +569,95 @@ export const useEvalDatasets = () => {
       await loadDatasets();
     } catch (e) {
       loadError.value = e.response?.data?.detail || '데이터셋 생성 요청에 실패했습니다.';
+    }
+  };
+
+  // 2026.12.04(sooyeon.choi) 추가 - 질의셋 파일 업로드 → 평가 데이터셋 만들기
+  const isImported = (dataset) => datasetConfig(dataset).source === 'import';
+  const importInfo = (dataset) => datasetConfig(dataset).import || {};
+
+  const setImportFile = (file) => {
+    importError.value = '';
+    importErrors.value = [];
+    if (!file) {
+      importForm.value.file = null;
+      return;
+    }
+    if (!IMPORT_FILE_PATTERN.test(file.name || '')) {
+      importForm.value.file = null;
+      importError.value = 'xlsx 또는 CSV 파일만 올릴 수 있습니다.';
+      return;
+    }
+    if (file.size > IMPORT_MAX_MB * 1024 * 1024) {
+      importForm.value.file = null;
+      importError.value = `파일은 ${IMPORT_MAX_MB}MB 이하만 올릴 수 있습니다.`;
+      return;
+    }
+    importForm.value.file = file;
+    if (!importForm.value.name) {
+      importForm.value.name = String(file.name || '').replace(IMPORT_FILE_PATTERN, '').slice(0, 100);
+    }
+  };
+
+  const openImportModal = () => {
+    importForm.value = emptyImportForm();
+    importForm.value.auto_fill = importAutoFillEnabled.value; // 끄면 기존 '근거 표기 → 청크 ID' 방식만
+    importError.value = '';
+    importErrors.value = [];
+    showImportModal.value = true;
+    loadCollections();
+  };
+  const closeImportModal = () => { if (!isImporting.value) showImportModal.value = false; };
+  const clearImportSummary = () => { importSummary.value = null; };
+  const canImport = computed(() => Boolean(importForm.value.file && importForm.value.collection_id) && !isImporting.value);
+
+  const submitImport = async () => {
+    if (!canImport.value) {
+      importError.value = '파일과 대화 주제를 고르세요.';
+      return;
+    }
+    isImporting.value = true;
+    importError.value = '';
+    importErrors.value = [];
+    try {
+      const payload = new FormData();
+      payload.append('file', importForm.value.file);
+      payload.append('collection_id', importForm.value.collection_id);
+      const name = String(importForm.value.name || '').trim();
+      if (name) payload.append('name', name);
+      // 2026.12.04(sooyeon.choi) 추가 - 자동 채움 여부. 켜면 임계값(근거 표기 대조)은 쓰지 않는다
+      const useAutoFill = importAutoFillEnabled.value && importForm.value.auto_fill === true;
+      if (useAutoFill) {
+        payload.append('auto_fill', 'true');
+      } else {
+        const threshold = String(importForm.value.match_threshold ?? '').trim();
+        if (threshold !== '') payload.append('match_threshold', threshold);
+      }
+      const { data } = await evalApi.importDataset(payload);
+      showImportModal.value = false;
+      importForm.value = emptyImportForm();
+      // 자동 채움은 검색·LLM이 오래 걸려 백그라운드로 돈다(상태 generating → 기존 진행률 폴링)
+      importSummary.value = data.status === 'generating' ? null : data;
+      await loadDatasets();
+      const created = datasets.value.find((d) => d.dataset_id === data.dataset_id);
+      if (created) await selectDataset(created);
+      if (data.status === 'generating') {
+        showToast(`질의 ${data.total}건의 근거·정답을 채우고 있습니다. 진행률이 끝나면 검수할 수 있습니다.`);
+      } else {
+        const needsReview = (data.matched_weak || 0) + (data.unmatched || 0);
+        showToast(`질의 ${data.total}건을 등록했습니다. 근거 자동 확정 ${(data.matched || 0) + (data.confirmed || 0)}건`
+          + (needsReview ? `, 근거 확인 필요 ${needsReview}건` : '') + '.');
+      }
+    } catch (e) {
+      const detail = e.response?.data?.detail;
+      if (detail && typeof detail === 'object') {
+        importError.value = detail.message || '질의셋 파일을 등록하지 못했습니다.';
+        importErrors.value = Array.isArray(detail.errors) ? detail.errors : [];
+      } else {
+        importError.value = detail || '질의셋 파일을 등록하지 못했습니다.';
+      }
+    } finally {
+      isImporting.value = false;
     }
   };
 
@@ -626,13 +758,14 @@ export const useEvalDatasets = () => {
 
   // ①축 필드까지 편집 대상에 포함 (백엔드 PATCH /eval/items/{id}가 지원)
   const startEdit = (item) => {
-    editingItem.value = {
+    originalEdit = {
       qa_id: item.qa_id,
       question: item.question,
       gold_answer: item.gold_answer,
       expected_behavior: item.expected_behavior || 'answer',
       tags: [...(item.tags_parsed || [])],
     };
+    editingItem.value = { ...originalEdit, tags: [...originalEdit.tags] };
   };
   const toggleEditTag = (tag) => {
     if (!editingItem.value) return;
@@ -640,19 +773,34 @@ export const useEvalDatasets = () => {
     if (idx >= 0) editingItem.value.tags.splice(idx, 1);
     else editingItem.value.tags.push(tag);
   };
+  const cancelEdit = () => {
+    editingItem.value = null;
+    originalEdit = null;
+  };
+  const dismissEditFromBackdrop = () => {
+    const draft = editingItem.value;
+    if (!draft || !originalEdit) return;
+
+    const unchanged = (draft.question ?? '') === (originalEdit.question ?? '')
+      && (draft.gold_answer ?? '') === (originalEdit.gold_answer ?? '')
+      && draft.expected_behavior === originalEdit.expected_behavior
+      && draft.tags.length === originalEdit.tags.length
+      && draft.tags.every((tag) => originalEdit.tags.includes(tag));
+
+    if (unchanged) cancelEdit();
+  };
   const saveEdit = async () => {
     if (!editingItem.value) return;
     const { qa_id, question, gold_answer, expected_behavior, tags } = editingItem.value;
     try {
       await evalApi.updateQaItem(qa_id, { question, gold_answer, expected_behavior, tags });
-      editingItem.value = null;
+      cancelEdit();
       await Promise.all([loadQaItems(), loadReviewCounts()]);
       showToast('QA 항목을 수정했습니다.');
     } catch (e) {
       showToast(e.response?.data?.detail || 'QA 수정에 실패했습니다.', 'error');
     }
   };
-  const cancelEdit = () => { editingItem.value = null; };
 
   // 2026.11.26 추가 - 골드셋 확정 전 확인 모달(포함·제외 문항 수 안내)
   const showFinalizeModal = ref(false);
@@ -741,7 +889,8 @@ export const useEvalDatasets = () => {
   const statusLabel = (s) => DATASET_STATUS_LABELS[s] || s;
   const typeLabel = (t) => QUESTION_TYPE_LABELS[t] || t;
   const reviewLabel = (s) => REVIEW_STATUS_LABELS[s] || s;
-  const tagLabel = (t) => AVAILABLE_TAGS.find((x) => x.value === t)?.label || t;
+  // 2026.12.04(sooyeon.choi) 수정 - 질의셋 업로드가 붙인 원본 유형 태그도 한국어로 보여준다
+  const tagLabel = (t) => AVAILABLE_TAGS.find((x) => x.value === t)?.label || IMPORT_TAG_LABELS[t] || t;
   const behaviorLabel = (b) => EXPECTED_BEHAVIOR_OPTIONS.find((x) => x.value === b)?.label || b;
   // 2026.07.23(sychoi) 수정 - 날짜/시각 전체 표시 (예: 2026-07-23 10:24:43)
   // 저장 형식이 '2026-07-23T10:24:43+09:00'(KST)이므로 앞 19자를 잘라 T를 공백으로 치환한다.
@@ -749,11 +898,10 @@ export const useEvalDatasets = () => {
 
   onBeforeUnmount(() => {
     stopPolling();
-    if (toastTimer) clearTimeout(toastTimer);
   });
 
   return {
-    isAdmin, displayName, sidebarOpen, isLoading, loadError, toast,
+    isAdmin, displayName, sidebarOpen, isLoading, loadError, toast, closeToast,
     datasets, selectedDataset, downloadingDatasetId, downloadingKind, isGenerating, generateProgress,
     qaItems, displayQaItems, qaTotal, qaPage, qaPageSize, qaTotalPages,
     statusFilter, typeFilter, undetectedOnly, undetectedCount,
@@ -764,7 +912,7 @@ export const useEvalDatasets = () => {
     loadDatasets, loadCollections, selectDataset, downloadApprovedExcel, downloadTestsetExcel, loadQaItems, applyFilters, goToPage, toggleExpand,
     createDataset, approveItem, rejectItem, bulkApprove, bulkReject,
     regeneratingQaId, canRegenerate, regenerateLabel, regenerateItem,
-    startEdit, toggleEditTag, saveEdit, cancelEdit, finalizeDataset, deleteDataset,
+    startEdit, toggleEditTag, saveEdit, cancelEdit, dismissEditFromBackdrop, finalizeDataset, deleteDataset,
     closeDeleteDatasetModal, confirmDeleteDataset, logout,
     // 2026.11.20(sooyeon.choi) 수정 - 합본 데이터셋
     mergeEnabled, mergeSelection, showMergeModal, mergeName, isMerging, mergeSelectedDatasets, mergeItemTotal,
@@ -776,5 +924,10 @@ export const useEvalDatasets = () => {
     EXPECTED_BEHAVIOR_OPTIONS, AVAILABLE_TAGS,
     // 2026.11.26 추가 - 상태별 개수·토스트 동작(실행 취소)·골드셋 확정 확인
     reviewCounts, runToastAction, showFinalizeModal, isFinalizing, openFinalizeModal, closeFinalizeModal,
+    // 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드
+    importEnabled, importAutoFillEnabled, showImportModal, isImporting, importError, importErrors,
+    importSummary, importForm,
+    canImport, setImportFile, openImportModal, closeImportModal, submitImport, clearImportSummary,
+    isImported, importInfo, IMPORT_COLUMN_LABELS,
   };
 };

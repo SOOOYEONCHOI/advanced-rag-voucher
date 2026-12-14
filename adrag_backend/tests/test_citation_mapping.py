@@ -9,7 +9,8 @@ from app.graphs.nodes.assemble_context import (
     assemble_context,
 )
 from app.graphs.nodes.format_citations import format_citations
-from app.utils.citation_parser import extract_citation_ids
+from app.prompts.templates import build_rag_messages
+from app.utils.citation_parser import compact_citations, extract_citation_ids
 
 
 # 2026.07.10(sooyeon.choi) 수정 - 공백 인용 허용과 줄 시작 번호 목록 제외 규칙 회귀 검증
@@ -295,3 +296,83 @@ async def test_spreadsheet_context_and_citation_use_display_markdown():
     assert citation["source_range"] == "A2:B2"
     assert citation["display_markdown"].startswith("| 품명 | 수량 |")
     assert citation["resource_ids"] == ["resource-1"]
+
+
+# 2026.12.09(sooyeon.choi) 추가 - 답변 [n] 인용 번호 정리(CITATION_COMPACT_ENABLED)·인용 규칙 판(CITATION_STYLE)
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("체결합니다[1][1].", "체결합니다[1]."),
+        ("체결합니다[3][1][3].", "체결합니다[1][3]."),
+        ("체결합니다 [2] [1].", "체결합니다 [1][2]."),
+        # 같은 줄(문단)에서는 마지막 묶음에만 남긴다
+        ("A입니다[1]. B입니다[1]. C입니다[1][2].", "A입니다. B입니다. C입니다[1][2]."),
+        ("A입니다 [1]. B입니다 [2].", "A입니다 [1]. B입니다 [2]."),
+        # 2026.12.10(sooyeon.choi) 수정 - 묶음(목록·표) 단위: 같은 번호는 마지막 항목·행에만
+        ("- 1단계[1][2]\n- 2단계[1][2]\n- 3단계[2]", "- 1단계\n- 2단계[1]\n- 3단계[2]"),
+        ("| 체결[1] | 확인[1] |\n| 조임[1] | 점검[1] |", "| 체결 | 확인 |\n| 조임 | 점검[1] |"),
+        # 빈 줄·제목 줄로 나뉜 묶음은 각각 유지
+        ("- 1단계[1]\n\n- 2단계[1]", "- 1단계[1]\n\n- 2단계[1]"),
+        ("개요입니다[1].\n### 절차\n- 체결[1]", "개요입니다[1].\n### 절차\n- 체결[1]"),
+        ("**1. 체결**\n* A입니다[1][IMG:x1].\n* B입니다[1][IMG:x1].", "**1. 체결**\n* A입니다[IMG:x1].\n* B입니다[1][IMG:x1]."),
+        # 사진 배지·줄 시작 번호 목록·코드 블록은 그대로
+        ("체결합니다[1][IMG:aaa111]. 확인합니다[1].", "체결합니다[IMG:aaa111]. 확인합니다[1]."),
+        ("[1] 첫 항목 설명[1]", "[1] 첫 항목 설명[1]"),
+        ("```\nx[1] y[1]\n```", "```\nx[1] y[1]\n```"),
+        ("인용 없음", "인용 없음"),
+        ("", ""),
+    ],
+)
+def test_compact_citations(answer, expected):
+    assert compact_citations(answer) == expected
+
+
+def test_compact_citations_keeps_cited_id_set():
+    answer = "가[2][1]. 나[1].\n\n| a[3] | b[3][2] |\n- 다[4][4]"
+    assert set(extract_citation_ids(compact_citations(answer))) == set(extract_citation_ids(answer))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_format_citations_compacts_answer_only_when_enabled(enabled):
+    context_chunks = [_chunk("chunk-a", "doc-a", "첫 번째", 0.9), _chunk("chunk-b", "doc-b", "두 번째", 0.8)]
+    answer = "가입니다[1]. 나입니다[1][2][2]."
+    state = {
+        "generated_answer": answer,
+        "context_chunks": context_chunks,
+        "context_chunk_count": 2,
+        "citation_limit": 2,
+        "original_query": "질문",
+        "preprocess_result": {},
+        "timing": {},
+    }
+    with (
+        patch(
+            "app.graphs.nodes.format_citations.get_settings",
+            return_value=SimpleNamespace(max_citation_results=2, citation_compact_enabled=enabled),
+        ),
+        patch("app.graphs.nodes.format_citations.ManualDisplayService"),
+    ):
+        result = await format_citations(state)
+
+    assert [c["citation_id"] for c in result["citations"]] == [1, 2]
+    if enabled:
+        assert result["generated_answer"] == "가입니다. 나입니다[1][2]."
+    else:
+        assert "generated_answer" not in result
+
+
+def test_citation_style_prompt_variants():
+    sentence = build_rag_messages("질문", "문맥", "[1], [2]")[0]["content"]
+    assert sentence == build_rag_messages("질문", "문맥", "[1], [2]", citation_style="sentence")[0]["content"]
+    assert "cite ALL of them together" in sentence and "빠짐없이 인용" in sentence
+    assert "{" not in sentence.split("### CONTEXT")[0]  # 자리표시자가 남지 않음
+
+    paragraph = build_rag_messages("질문", "문맥", "[1], [2]", citation_style="paragraph")[0]["content"]
+    assert "ONCE at the end of each paragraph" in paragraph and "Available document numbers: [1], [2]." in paragraph
+    assert "cite ALL" not in paragraph and "빠짐없이" not in paragraph and "반드시 표기" not in paragraph
+    assert "{" not in paragraph.split("### CONTEXT")[0]
+    # 알 수 없는 값은 기존 규칙으로
+    assert build_rag_messages("질문", "문맥", "[1]", citation_style="x")[0]["content"] == (
+        build_rag_messages("질문", "문맥", "[1]")[0]["content"]
+    )

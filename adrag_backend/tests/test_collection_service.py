@@ -46,13 +46,18 @@ def reset_database_singletons():
 
 
 class FakeVectorRepository:
-    def __init__(self, exists: bool):
+    # 2026.12.01(sooyeon.choi) 수정 - points: Qdrant 컬렉션에 남은 포인트 수(생성 거부 확인용)
+    def __init__(self, exists: bool, points: int = 0):
         self.exists = exists
+        self.points = points
         self.created = []
         self.deleted = []
 
     def collection_exists(self, collection_name: str) -> bool:
         return self.exists
+
+    def count_points(self, collection_name: str) -> int:
+        return self.points
 
     def create_collection(self, collection_name: str, vector_size: int) -> bool:
         self.created.append((collection_name, vector_size))
@@ -64,12 +69,12 @@ class FakeVectorRepository:
         return True
 
 
-def _service(db_path, vector_repo):
+def _service(instance_dir, vector_repo):
     service = CollectionService.__new__(CollectionService)
     service.settings = SimpleNamespace(
         max_collections=5,
         embedding_dim=3,
-        instance_dir=str(db_path),
+        instance_dir=str(instance_dir),
     )
     service.collection_repo = CollectionRepository()
     service.vector_repo = vector_repo
@@ -80,7 +85,7 @@ def _insert_user(repo, user_id="user01"):
     repo.db.execute_update(
         """
         INSERT INTO tb_users (user_id, user_pwd, user_name, department_name)
-        VALUES (?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s)
         """,
         (user_id, "hash", "User", "Dept"),
     )
@@ -94,13 +99,13 @@ def test_create_collection_reuses_name_when_rdb_row_is_missing_from_qdrant(tmp_p
         """
         INSERT INTO tb_documents
             (document_id, collection_id, source_path, security_level, status)
-        VALUES (?, ?, ?, ?, ?)
+        VALUES (%s, %s, %s, %s, %s)
         """,
         ("doc01", stale.collection_id, "/tmp/doc.pdf", "public", "ready"),
     )
 
     vector_repo = FakeVectorRepository(exists=False)
-    service = _service(tmp_path / "collections.db", vector_repo)
+    service = _service(tmp_path / "instance", vector_repo)
 
     created = service.create_collection("Topic", created_by="user01")
 
@@ -108,11 +113,11 @@ def test_create_collection_reuses_name_when_rdb_row_is_missing_from_qdrant(tmp_p
     assert created.qdrant_name == "user01_Topic"
     assert vector_repo.created == [("user01_Topic", 3)]
     assert repo.db.execute_query(
-        "SELECT COUNT(*) AS count FROM tb_documents WHERE document_id = ?",
+        "SELECT COUNT(*) AS count FROM tb_documents WHERE document_id = %s",
         ("doc01",),
     )[0]["count"] == 0
     assert repo.db.execute_query(
-        "SELECT COUNT(*) AS count FROM tb_collections WHERE qdrant_name = ?",
+        "SELECT COUNT(*) AS count FROM tb_collections WHERE qdrant_name = %s",
         ("user01_Topic",),
     )[0]["count"] == 1
 
@@ -122,21 +127,53 @@ def test_create_collection_keeps_duplicate_when_qdrant_collection_exists(tmp_pat
     _insert_user(repo)
     repo.create("Topic", created_by="user01", qdrant_name="user01_Topic")
 
-    service = _service(tmp_path / "collections.db", FakeVectorRepository(exists=True))
+    service = _service(tmp_path / "instance", FakeVectorRepository(exists=True))
 
     with pytest.raises(ValueError, match="이미 등록된 컬렉션 이름입니다"):
         service.create_collection("Topic", created_by="user01")
+
+
+# 2026.12.01(sooyeon.choi) 추가 - DB에는 없는데 Qdrant에 데이터가 남은 같은 이름 컬렉션은 생성 거부
+def test_create_collection_rejects_leftover_qdrant_data(tmp_path):
+    repo = CollectionRepository()
+    _insert_user(repo)
+    vector_repo = FakeVectorRepository(exists=True, points=486)
+    service = _service(tmp_path / "instance", vector_repo)
+
+    with pytest.raises(ValueError, match="486건이 남아 있어"):
+        service.create_collection("Topic", created_by="user01")
+
+    assert vector_repo.created == []
+    assert repo.db.execute_query("SELECT COUNT(*) AS count FROM tb_collections")[0]["count"] == 0
+
+
+def test_create_collection_reuses_empty_leftover_qdrant_collection(tmp_path):
+    repo = CollectionRepository()
+    _insert_user(repo)
+    vector_repo = FakeVectorRepository(exists=True, points=0)
+    service = _service(tmp_path / "instance", vector_repo)
+
+    assert service.create_collection("Topic", created_by="user01").qdrant_name == "user01_Topic"
+
+
+def test_create_collection_reuses_leftover_when_setting_off(tmp_path):
+    repo = CollectionRepository()
+    _insert_user(repo)
+    service = _service(tmp_path / "instance", FakeVectorRepository(exists=True, points=486))
+    service.settings.qdrant_reject_leftover_collection = False
+
+    assert service.create_collection("Topic", created_by="user01").qdrant_name == "user01_Topic"
 
 
 # 2026.06.30(sooyeon.choi) 추가 - 부서 허용 주제, 개인 차단, 타 부서 격리 검증
 def test_get_accessible_by_user_applies_department_and_blocked_topics(tmp_path):
     repo = CollectionRepository()
     repo.db.execute_update(
-        "INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES (?, ?, ?)",
+        "INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES (%s, %s, %s)",
         ("D001", "R&D", '["기타", "산업안전보건법"]'),
     )
     repo.db.execute_update(
-        "INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES (?, ?, ?)",
+        "INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES (%s, %s, %s)",
         ("D002", "지원", '["기타"]'),
     )
     for user in (
@@ -148,7 +185,7 @@ def test_get_accessible_by_user_applies_department_and_blocked_topics(tmp_path):
             """
             INSERT INTO tb_users
                 (user_id, user_pwd, user_name, department_id, department_name, blocked_topics)
-            VALUES (?, 'hash', ?, ?, ?, ?)
+            VALUES (%s, 'hash', %s, %s, %s, %s)
             """,
             (
                 user[0],
@@ -201,7 +238,7 @@ def test_require_collection_manager_rejects_other_user():
 
 
 def test_delete_collection_cleans_topic_only_after_departments_last_collection(tmp_path):
-    db_path = tmp_path / "collections.db"
+    instance_dir = tmp_path / "instance"
     repo = CollectionRepository()
     for department_id in ("D001", "D002"):
         department_name = f"Department {department_id}"
@@ -209,7 +246,7 @@ def test_delete_collection_cleans_topic_only_after_departments_last_collection(t
             """
             INSERT INTO tb_departments
                 (department_id, department_name, allowed_topics)
-            VALUES (?, ?, '["shared-topic"]')
+            VALUES (%s, %s, '["shared-topic"]')
             """,
             (department_id, department_name),
         )
@@ -218,7 +255,7 @@ def test_delete_collection_cleans_topic_only_after_departments_last_collection(t
             INSERT INTO tb_users
                 (user_id, user_pwd, user_name, department_id,
                  department_name, blocked_topics)
-            VALUES (?, 'hash', ?, ?, ?, '["shared-topic"]')
+            VALUES (%s, 'hash', %s, %s, %s, '["shared-topic"]')
             """,
             (
                 f"user-{department_id}",
@@ -252,7 +289,7 @@ def test_delete_collection_cleans_topic_only_after_departments_last_collection(t
         department_id="D002",
         department_name="Department D002",
     )
-    service = _service(db_path, FakeVectorRepository(exists=True))
+    service = _service(instance_dir, FakeVectorRepository(exists=True))
 
     service.delete_collection(first.collection_id)
 
@@ -287,17 +324,17 @@ def test_list_collections_returns_accessible_read_only_collection(tmp_path, monk
     from fastapi import HTTPException
     from app.routes import collections as collections_route
 
-    db_path = str(tmp_path / "collections.db")
+    instance_dir = str(tmp_path / "instance")
     repo = CollectionRepository()
     repo.db.execute_update(
-        "INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES (?, ?, ?)",
+        "INSERT INTO tb_departments (department_id, department_name, allowed_topics) VALUES (%s, %s, %s)",
         ("D001", "R&D", '["기타"]'),
     )
     for user_id in ("AIE", "adrag"):
         repo.db.execute_update(
             """
             INSERT INTO tb_users (user_id, user_pwd, user_name, department_id, department_name)
-            VALUES (?, 'hash', ?, 'D001', 'R&D')
+            VALUES (%s, 'hash', %s, 'D001', 'R&D')
             """,
             (user_id, user_id),
         )
@@ -321,7 +358,7 @@ def test_list_collections_returns_accessible_read_only_collection(tmp_path, monk
         collections_route,
         "get_settings",
         lambda: SimpleNamespace(
-            instance_dir=db_path,
+            instance_dir=instance_dir,
             qdrant_host="localhost",
             qdrant_port=6333,
         ),

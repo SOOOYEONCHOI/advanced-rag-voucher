@@ -80,11 +80,11 @@ class FakeVectorRepository:
 
 def ensure_collection(name: str = "documents") -> int:
     db = get_database_manager()
-    rows = db.execute_query("SELECT collection_id FROM tb_collections WHERE qdrant_name=?", (name,))
+    rows = db.execute_query("SELECT collection_id FROM tb_collections WHERE qdrant_name=%s", (name,))
     if rows:
         return rows[0][0]
     return db.execute_query(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?) RETURNING collection_id",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s) RETURNING collection_id",
         (name, name),
     )[0][0]
 

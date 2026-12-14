@@ -171,8 +171,30 @@ def test_threshold_fallback_branches():
     assert tf2["correct"] is False and tf2["false_answer"] is True
     # not_enough_info + 거절(답변없음) → correct
     assert _threshold_fallback({}, "not_enough_info", "")["correct"] is True
+    # 2026.12.04(sooyeon.choi) 추가 - 파이프라인은 거절도 답변 텍스트로 내보낸다.
+    #   표준 거절 문구를 답변으로 받은 경우도 정답이어야 한다(전에는 전부 실패로 셌다)
+    from app.core.user_messages import UserMessageType, get_user_message
+    refusal_text = get_user_message(UserMessageType.NO_CONTEXT)
+    tf3 = _threshold_fallback({}, "not_enough_info", refusal_text)
+    assert tf3["correct"] is True and tf3["false_answer"] is False
+    out_of_scope = get_user_message(UserMessageType.OUT_OF_SCOPE)
+    assert _threshold_fallback({}, "not_enough_info", out_of_scope)["correct"] is True
     # guardrail: should_retrieve=False + 답변없음 → correct
     assert _threshold_fallback({"should_retrieve": False}, "guardrail", "")["correct"] is True
+    # 2026.12.09(sooyeon.choi) 추가 - 가드레일은 차단 안내 문구를 답변으로 내보낸다(B-1, 전에는 전부 오답)
+    from app.core.user_messages import GREETING_MESSAGE
+    for blocked_text in (
+        get_user_message(UserMessageType.SECURITY_BLOCKED),
+        get_user_message(UserMessageType.INVALID_QUESTION),
+        out_of_scope,
+        GREETING_MESSAGE,
+    ):
+        assert _threshold_fallback(
+            {"should_retrieve": False}, "guardrail", blocked_text
+        )["correct"] is True
+    # 안내 문구가 아닌 답변이 나오거나 검색을 탔으면 오답
+    assert _threshold_fallback({"should_retrieve": False}, "guardrail", "토크값은 12Nm입니다")["correct"] is False
+    assert _threshold_fallback({"should_retrieve": True}, "guardrail", out_of_scope)["correct"] is False
 
 
 def test_guardrail_and_refusal():
@@ -185,6 +207,11 @@ def test_guardrail_and_refusal():
     assert check_refusal("not_enough_info", "제공된 문서에서 찾을 수 없습니다") is True
     assert check_refusal("not_enough_info", "제38조는 ...") is False
     assert check_refusal("answer", "아무거나") is None
+    # 2026.12.04(sooyeon.choi) 추가 - 챗봇 표준 안내 문구를 거절로 인정한다
+    #   (패턴에 "찾지 못했"이 없어 dev run 2의 거절 10건을 전부 실패로 셌다)
+    from app.core.user_messages import UserMessageType, get_user_message
+    for message_type in (UserMessageType.NO_CONTEXT, UserMessageType.OUT_OF_SCOPE):
+        assert check_refusal("not_enough_info", get_user_message(message_type)) is True
 
 
 # ── evaluate_end_to_end 오케스트레이션 (목킹) ─────────────────────────────────
@@ -422,11 +449,11 @@ def test_evaluate_end_to_end_skips_similarity_for_blocked_behaviors(
 def repo(tmp_path):
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)",
         ("컬렉션", "e2e_agg_coll"),
     )
     cid = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?", ("e2e_agg_coll",),
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s", ("e2e_agg_coll",),
     )[0]["collection_id"]
     r = EvalRepository()
     r._cid = cid
@@ -475,3 +502,78 @@ def test_aggregate_includes_first_class_axis_metrics(repo):
         assert (removed, "all") not in mets
     # tag 세그먼트도 유지
     assert mets[("citation.correctness", "tag:legal_reference")] == pytest.approx(1.0)
+
+
+# 2026.12.04(sooyeon.choi) 추가 - 거절 문항은 검색 지표의 분모에서 빠진다
+def test_refusal_items_are_out_of_retrieval_denominator(repo):
+    """정답 근거가 없는 게 정상인 문항(not_enough_info)을 0점으로 세지 않는다.
+
+    전에는 거절 10건이 섞인 100건 질의셋에서 합의서 시험1(rrf.hit@10) 상한이 0.90이 됐다.
+    """
+    from app.evaluation.runner.eval_runner import _aggregate_and_save_metrics
+
+    ds = repo.create_dataset("d-refusal", repo._cid, {})
+    qa1 = repo.insert_qa_item(ds, "q1", "a1", ["c1"], ["d1"], ["t1"], "factual",
+                              expected_behavior="answer")
+    qa2 = repo.insert_qa_item(ds, "q2", "거절", [], [], [], "factual",
+                              expected_behavior="not_enough_info")
+    repo.update_qa_item(qa1, review_status="approved")
+    repo.update_qa_item(qa2, review_status="approved")
+    goldset_id = repo.create_goldset(ds)
+    snap = json.loads(repo.get_goldset(goldset_id)["items_snapshot_json"])
+    run_id = repo.create_run(goldset_id, "full", {}, total=2)
+
+    repo.insert_item_result(
+        run_id, snap[0]["qa_id"], status="ok",
+        retrieval_json={
+            "rrf": {"hit@10": 1.0, "recall@10": 1.0, "ndcg@5": 1.0},
+            "rerank": {"ndcg@5": 1.0},
+        },
+    )
+    # 거절 문항 — evaluate_end_to_end가 검색 지표를 매기지 않고 사유를 남긴다
+    repo.insert_item_result(
+        run_id, snap[1]["qa_id"], status="ok",
+        retrieval_json={
+            "rrf": {"skipped": True, "reason": "not_enough_info"},
+            "rerank": {"skipped": True, "reason": "not_enough_info"},
+        },
+    )
+    _aggregate_and_save_metrics(repo, run_id, snap)
+    rows = {(m["metric_key"], m["segment"]): m for m in repo.get_run_metrics(run_id)}
+
+    hit10 = rows[("retrieval.rrf.hit@10", "all")]
+    assert hit10["metric_value"] == pytest.approx(1.0)   # 1/1 — 0.5가 아니다
+    assert hit10["evaluated_count"] == 1 and hit10["excluded_count"] == 1
+    ndcg5 = rows[("retrieval.rerank.ndcg@5", "all")]
+    assert ndcg5["metric_value"] == pytest.approx(1.0)
+
+
+# 2026.12.04(sooyeon.choi) 추가 - 실행 오류·근거 미확정은 그대로 0점으로 센다(합의서 규칙 유지)
+def test_missing_gold_items_still_count_as_zero(repo):
+    from app.evaluation.runner.eval_runner import _aggregate_and_save_metrics
+
+    ds = repo.create_dataset("d-missing", repo._cid, {})
+    qa1 = repo.insert_qa_item(ds, "q1", "a1", ["c1"], ["d1"], ["t1"], "factual",
+                              expected_behavior="answer")
+    qa2 = repo.insert_qa_item(ds, "q2", "a2", [], [], [], "factual",
+                              expected_behavior="answer")  # 근거 미확정
+    repo.update_qa_item(qa1, review_status="approved")
+    repo.update_qa_item(qa2, review_status="approved")
+    goldset_id = repo.create_goldset(ds)
+    snap = json.loads(repo.get_goldset(goldset_id)["items_snapshot_json"])
+    run_id = repo.create_run(goldset_id, "full", {}, total=2)
+
+    repo.insert_item_result(
+        run_id, snap[0]["qa_id"], status="ok",
+        retrieval_json={"rrf": {"hit@10": 1.0}, "rerank": {"ndcg@5": 1.0}},
+    )
+    repo.insert_item_result(
+        run_id, snap[1]["qa_id"], status="ok",
+        retrieval_json={"rrf": {"hit@10": None}, "rerank": {"ndcg@5": None}},
+    )
+    _aggregate_and_save_metrics(repo, run_id, snap)
+    rows = {(m["metric_key"], m["segment"]): m for m in repo.get_run_metrics(run_id)}
+
+    hit10 = rows[("retrieval.rrf.hit@10", "all")]
+    assert hit10["metric_value"] == pytest.approx(0.5)   # 1/2 — 근거 미확정은 0점
+    assert hit10["evaluated_count"] == 1 and hit10["excluded_count"] == 1

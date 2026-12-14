@@ -13,6 +13,7 @@ from typing import Dict, List, Tuple
 from app.utils.dictionary_loader import load_korean_search_dictionary
 from app.utils.kiwi_tokenizer import (
     _normalize_compound_spacing,
+    expand_abbreviations,
     extract_search_terms,
     get_kiwi,
 )
@@ -60,9 +61,12 @@ class QueryPreprocessor:
         self,
         abbreviation_dict: Dict[str, str] | None = None,
         law_notation_normalize: bool = True,
+        keyword_strip_particles: bool = False,
     ) -> None:
         # 2026.11.10(sooyeon.choi) 추가 - false면 법령 표기 변환·법령 조문 패턴 추출을 하지 않는다(SOP 전용)
         self._law_notation_normalize = law_notation_normalize
+        # 2026.12.08(sooyeon.choi) 추가 - true면 추출 키워드의 어절 끝 조사·어미 제거(QUERY_KEYWORD_STRIP_PARTICLES)
+        self._keyword_strip_particles = keyword_strip_particles
         # 2026.06.26(sooyeon.choi) 수정 - YAML 통합 사전을 QueryPreprocessor 약어 확장 원천으로 사용
         try:
             dictionary = load_korean_search_dictionary()
@@ -130,13 +134,8 @@ class QueryPreprocessor:
         한글 약어는 본문에서 정식 명칭으로 치환하고, 영문 alias는 원문 토큰을 보존한 채
         expanded_terms에 정식 명칭을 추가해 양방향 검색 후보를 유지한다.
         """
-        expanded_terms: List[str] = []
-        result = text
-        for abbr, full_name in self._abbreviations.items():
-            if abbr in result:
-                result = result.replace(abbr, full_name)
-                if full_name not in expanded_terms:
-                    expanded_terms.append(full_name)
+        # 2026.12.08(sooyeon.choi) 수정 - 순차 치환 → 긴 약어 우선 1회 치환(normalize_query와 같은 함수)
+        result, expanded_terms = expand_abbreviations(text, self._abbreviations)
         for alias, full_name in self._aliases.items():
             if alias in result and full_name not in expanded_terms:
                 expanded_terms.append(full_name)
@@ -183,4 +182,5 @@ class QueryPreprocessor:
             (Qdrant 실존 검증 단계에서 실제 없는 토큰은 자동 탈락)
         """
         # 2026.06.29(sooyeon.choi) 수정 - BM25/metadata 후보와 동일한 기능성 불용어 정책 사용
-        return extract_search_terms(text)
+        # 2026.12.08(sooyeon.choi) 수정 - 조사 제거 여부 전달(기본 false = 기존 동작)
+        return extract_search_terms(text, strip_particles=self._keyword_strip_particles)

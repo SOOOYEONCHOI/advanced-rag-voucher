@@ -1,28 +1,29 @@
 <!-- 2026.11.09(woojin.jung) 추가 - 버전 이력(B·C·F)·이전 버전 복원(D·E) 대화상자. 08_이전버전복원_목업_가이드 화면 기준 -->
 <template>
   <!-- B 버전 이력 -->
-  <div v-if="r.historyDoc" class="overlay history-overlay" @keydown="onKeydown($event, 'history')">
-    <section ref="historyDialogEl" class="dialog" role="dialog" aria-modal="true" aria-labelledby="vrHistoryTitle" tabindex="-1">
+  <div v-if="r.historyDoc" class="overlay history-overlay">
+    <section v-dialog-focus class="dialog dialog-layout" role="dialog" aria-modal="true" aria-labelledby="vrHistoryTitle" tabindex="-1">
       <header class="dialog-head">
         <div class="topline">
           <h2 id="vrHistoryTitle"><i class="fa-solid fa-clock-rotate-left title-icon"></i>버전 이력</h2>
           <button ref="historyCloseEl" type="button" class="close" aria-label="버전 이력 닫기" @click="r.closeHistory()">×</button>
         </div>
         <p class="subtitle">
-          <strong>{{ h?.product_model ?? r.historyDoc.product_model ?? '-' }}</strong>
-          <span v-if="h?.collection_display_name" class="muted topic"> · {{ h.collection_display_name }}</span>
-          <br />
-          <span class="muted">{{ h?.current_original_filename ?? r.historyDoc.filename }}</span>
+          <span class="subtitle-line">
+            <strong>{{ h?.product_model ?? r.historyDoc.product_model ?? '-' }}</strong>
+            <span v-if="h?.collection_display_name" class="muted topic"> · {{ h.collection_display_name }}</span>
+          </span>
+          <span class="muted subtitle-line" :title="h?.current_original_filename ?? r.historyDoc.filename">{{ h?.current_original_filename ?? r.historyDoc.filename }}</span>
         </p>
       </header>
 
-      <div class="dialog-body">
-        <div class="note" :class="{ warn: r.historyNotice }">{{ r.historyNoticeText }}</div>
+      <div class="dialog-body dialog-scroll">
+        <div class="note history-notice dialog-message" :class="{ warn: r.historyNotice }">{{ r.historyNoticeText }}</div>
         <div class="history-section-title">
           <span>버전 선택</span>
           <span v-if="h" class="history-count">최신순 · 총 {{ h.total_versions }}개 버전</span>
         </div>
-        <div ref="versionsEl" class="versions" aria-live="polite">
+        <div ref="versionsEl" class="versions dialog-data-region" aria-live="polite">
           <p v-if="r.historyState === 'loading'" class="muted list-message"><span class="spinner"></span>버전 이력을 불러오는 중입니다.</p>
           <div v-else-if="r.historyState === 'error'" class="note error" role="alert">
             버전 이력을 불러오지 못했습니다. <button type="button" @click="r.loadHistory()">다시 불러오기</button>
@@ -60,7 +61,7 @@
         <section class="timeline">
           <details :open="r.activations.open" @toggle="r.toggleActivations($event.target.open)">
             <summary>적용 이력 보기 <i class="fa-solid fa-chevron-down summary-icon"></i></summary>
-            <div class="activation-log">
+            <div class="activation-log dialog-data-region" tabindex="0" aria-label="버전 적용 이력">
               <p v-if="act.loading && !act.items.length"><span class="spinner"></span>적용 이력을 불러오는 중입니다.</p>
               <p v-else-if="act.error && !act.items.length" class="log-error" role="alert">
                 {{ act.error }} <button type="button" class="link-button" @click="r.loadActivations({ force: true })">다시 불러오기</button>
@@ -94,14 +95,14 @@
   </div>
 
   <!-- D 복원 확인 · E 진행/결과 -->
-  <div v-if="d" class="overlay restore-overlay" @keydown="onKeydown($event, 'restore')">
-    <section ref="restoreDialogEl" class="dialog confirm" role="dialog" aria-modal="true" aria-labelledby="vrRestoreTitle" tabindex="-1">
+  <div v-if="d" class="overlay restore-overlay">
+    <section v-dialog-focus ref="restoreDialogEl" class="dialog confirm dialog-layout" role="dialog" aria-modal="true" aria-labelledby="vrRestoreTitle" tabindex="-1">
       <header class="dialog-head">
         <h2 id="vrRestoreTitle">{{ restoreTitle }}</h2>
         <p class="muted small model-line">{{ d.productModel }}</p>
       </header>
 
-      <div class="dialog-body">
+      <div class="dialog-body dialog-scroll">
         <template v-if="d.stage === 'confirm'">
           <p>선택한 버전을 문서에 적용하시겠습니까?</p>
           <div class="comparison">
@@ -122,7 +123,6 @@
             ✓ 보관된 검색 데이터를 그대로 사용합니다.<br />✓ 적용 전후 버전 이력이 모두 유지됩니다.<br />✓ 완료 전에는 현재 v{{ d.current }}{{ josaRo(d.current) }} 서비스합니다.
           </div>
           <p class="muted small">적용 후 새 파일을 등록하면 v{{ d.nextVersionNo }}{{ josaRo(d.nextVersionNo) }} 추가됩니다.</p>
-          <div v-if="d.error" class="note error confirm-error" role="alert">{{ d.error }}</div>
         </template>
 
         <template v-else-if="d.stage === 'progress'">
@@ -134,7 +134,7 @@
               <template v-else>○ {{ line.text }}</template>
             </p>
           </div>
-          <p v-if="d.pollFailed" class="muted small poll-warning">연결이 불안정해 처리 상태를 다시 확인하고 있습니다.</p>
+          <p class="muted small poll-warning dialog-message" role="status">{{ d.pollFailed ? '연결이 불안정해 처리 상태를 다시 확인하고 있습니다.' : '' }}</p>
           <p class="muted small">창을 닫아도 처리는 계속됩니다. 버전 이력에서 결과를 확인할 수 있습니다.</p>
         </template>
 
@@ -158,8 +158,11 @@
         </template>
       </div>
 
-      <footer class="dialog-foot">
+      <footer class="dialog-foot" :class="{ 'with-feedback': d.stage === 'confirm' }">
         <template v-if="d.stage === 'confirm'">
+          <div class="confirm-feedback dialog-message dialog-action-feedback" role="status">
+            <p v-if="d.error">{{ d.error }}</p>
+          </div>
           <button type="button" :disabled="d.submitting" @click="r.closeRestoreDialog()">취소</button>
           <button type="button" class="primary" :disabled="d.submitting" @click="r.submitRestore()">
             <span v-if="d.submitting" class="spinner on-primary"></span>이 버전으로 적용
@@ -178,6 +181,7 @@
 
 <script>
 import { computed, nextTick, ref, watch } from 'vue';
+import { vDialogFocus } from '../utils/dialogKeydown';
 import { activationText, formatMegabytes, josaRo, restoreStepLines, versionStatusLabel } from '../composables/useDocumentVersionRestore';
 
 const RESTORE_TITLES = {
@@ -189,17 +193,16 @@ const RESTORE_TITLES = {
 
 export default {
   name: 'DocumentVersionHistoryDialog',
+  directives: { dialogFocus: vDialogFocus },
   props: {
     // useDocumentVersionRestore 반환값을 reactive로 감싼 객체
     restore: { type: Object, required: true },
   },
   setup(props) {
     const r = props.restore;
-    const historyDialogEl = ref(null);
     const historyCloseEl = ref(null);
     const restoreDialogEl = ref(null);
     const versionsEl = ref(null);
-    let historyReturnFocus = null;
 
     const h = computed(() => r.history);
     const d = computed(() => r.restoreDialog);
@@ -226,18 +229,6 @@ export default {
       formatMegabytes(v.file_size),
     ].filter(Boolean).join(' · ');
 
-    // 포커스: 이력을 열면 대화상자로, 닫으면 연 버튼으로 되돌린다
-    watch(() => r.historyDoc, async (doc, previous) => {
-      if (doc && !previous) {
-        historyReturnFocus = document.activeElement;
-        await nextTick();
-        historyDialogEl.value?.focus();
-      } else if (!doc && previous) {
-        if (historyReturnFocus?.isConnected) historyReturnFocus.focus();
-        historyReturnFocus = null;
-      }
-    });
-
     // 복원 창 단계가 바뀌면 창으로, 닫히면 대상 버전 행(선택 불가면 닫기 버튼)으로
     watch(() => [r.restoreDialog, r.restoreDialog?.stage], async ([dialog], [previous]) => {
       await nextTick();
@@ -249,35 +240,10 @@ export default {
       }
     });
 
-    const onKeydown = (event, which) => {
-      // 복원 창이 열려 있으면 이력 창은 키 입력을 받지 않는다
-      if (which === 'history' && r.restoreDialog) return;
-      const dialogEl = which === 'restore' ? restoreDialogEl.value : historyDialogEl.value;
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        if (which === 'history') r.closeHistory();
-        else if (r.restoreDialog?.stage === 'progress') r.continueInBackground();
-        else r.closeRestoreDialog();
-        return;
-      }
-      if (event.key !== 'Tab' || !dialogEl) return;
-      const items = [...dialogEl.querySelectorAll('button:not(:disabled), a[href], select, summary')];
-      if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogEl)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && (document.activeElement === last || !dialogEl.contains(document.activeElement))) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
     return {
       r, h, d, act, versions, selected, result, restoreTitle, progressLines,
-      historyDialogEl, historyCloseEl, restoreDialogEl, versionsEl,
-      isSelected, badgeClass, badgeLabel, versionDetails, onKeydown,
+      historyCloseEl, restoreDialogEl, versionsEl,
+      isSelected, badgeClass, badgeLabel, versionDetails,
       activationText, josaRo,
     };
   },
@@ -477,6 +443,12 @@ summary:focus-visible {
   font-size: 14px;
   line-height: 1.6;
 }
+.subtitle-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .subtitle .topic {
   font-size: 12px;
 }
@@ -514,8 +486,12 @@ summary:focus-visible {
   color: #64748b;
 }
 .versions {
+  max-block-size: min(34dvh, 16rem);
   margin-top: 14px;
+  padding: 3px;
+  scrollbar-gutter: auto;
   display: grid;
+  align-content: start;
   gap: 9px;
 }
 .list-message {
@@ -627,6 +603,7 @@ summary:focus-visible {
 }
 .selection-summary {
   flex: 1;
+  min-block-size: 2lh;
   min-width: 0;
   color: #64748b;
   font-size: 12px;
@@ -673,6 +650,11 @@ summary:focus-visible {
 .summary-icon {
   font-size: 10px;
 }
+.activation-log {
+  max-block-size: min(10rem, 24dvh);
+  padding: 3px;
+  scrollbar-gutter: auto;
+}
 .activation-log p {
   color: #64748b;
   font-size: 11.5px;
@@ -700,14 +682,14 @@ summary:focus-visible {
   width: 580px;
 }
 .restore-overlay .dialog-head {
-  padding: 24px 26px 16px;
+  padding: 18px 22px 12px;
   border-bottom: 1px solid #e2e8f0;
 }
 .restore-overlay .dialog-body {
-  padding: 22px 26px;
+  padding: 16px 22px;
 }
 .restore-overlay .dialog-foot {
-  padding: 16px 26px;
+  padding: 12px 22px;
   border-top: 1px solid #e2e8f0;
 }
 .model-line {
@@ -718,7 +700,7 @@ summary:focus-visible {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 10px;
-  margin: 20px 0;
+  margin: 14px 0;
 }
 .compare-box {
   min-width: 0;
@@ -747,12 +729,14 @@ summary:focus-visible {
   overflow-wrap: anywhere;
 }
 .checklist {
-  margin: 14px 0;
+  margin: 10px 0;
   color: #475569;
-  line-height: 1.8;
+  line-height: 1.65;
 }
-.confirm-error {
-  margin-top: 14px;
+.confirm-feedback {
+  align-self: center;
+  color: #b91c1c;
+  font-size: 12px;
 }
 .progress {
   margin: 20px 0;
@@ -793,15 +777,24 @@ summary:focus-visible {
     font-size: 12px;
   }
   .history-overlay .dialog-head {
-    padding: 18px 18px 14px;
+    padding: 14px 16px 10px;
   }
   .history-overlay .dialog-body {
-    padding: 16px 18px;
+    padding: 12px 16px;
   }
   .history-overlay .dialog-foot {
-    padding: 14px 18px;
+    padding: 12px 16px;
+    gap: 8px;
     flex-direction: column;
     align-items: stretch;
+  }
+  .history-section-title,
+  .versions {
+    margin-top: 10px;
+  }
+  .timeline {
+    margin-top: 12px;
+    padding-top: 10px;
   }
   .footer-actions {
     width: 100%;
@@ -810,7 +803,7 @@ summary:focus-visible {
     flex: 1;
   }
   .version-option {
-    padding: 13px 12px;
+    padding: 10px 12px;
     gap: 10px;
   }
   .version-reason {
@@ -822,15 +815,24 @@ summary:focus-visible {
   .restore-overlay .dialog-head,
   .restore-overlay .dialog-body,
   .restore-overlay .dialog-foot {
-    padding: 16px;
+    padding: 12px 16px;
   }
   .comparison {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 8px;
   }
-  .comparison > span {
-    text-align: center;
-    transform: rotate(90deg);
+}
+@media (max-width: 480px) {
+  .history-notice {
+    --dialog-message-lines: 3;
+  }
+}
+@media (max-width: 360px) {
+  .restore-overlay .dialog-foot.with-feedback {
+    flex-wrap: wrap;
+  }
+  .confirm-feedback {
+    flex-basis: 100%;
   }
 }
 @media (prefers-reduced-motion: reduce) {

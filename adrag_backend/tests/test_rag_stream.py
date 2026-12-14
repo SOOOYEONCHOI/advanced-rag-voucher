@@ -122,13 +122,14 @@ class _ScriptedGraph:
         }
 
 
-def _run_stream(monkeypatch, graph):
+def _run_stream(monkeypatch, graph, **extra_settings):
     settings = SimpleNamespace(
         instance_dir=":memory:",
         max_query_top_k=20,
         context_top_k=5,
         max_citation_results=5,
         relevance_threshold=0.5,
+        **extra_settings,
     )
     recorded = {}
 
@@ -201,3 +202,21 @@ def test_first_generation_has_no_reset(monkeypatch):
 
     assert {"type": "reset"} not in events
     assert _screen_text(events) == "정상"
+
+
+# 2026.12.09(sooyeon.choi) 추가 - CITATION_COMPACT_ENABLED: 정리된 답변을 reset 후 다시 보내 화면과 저장 답변을 맞춤
+@pytest.mark.parametrize("enabled", [False, True])
+def test_compacted_answer_replaces_streamed_tokens_only_when_enabled(monkeypatch, enabled):
+    graph = _ScriptedGraph(
+        [_generate_start(), _token("가[1]. "), _token("나[1][1].")],
+        {"generated_answer": "가. 나[1].", "outcome_code": "success"},
+    )
+    events, recorded = _run_stream(monkeypatch, graph, citation_compact_enabled=enabled)
+
+    assert recorded["answer"] == "가. 나[1]."
+    if enabled:
+        assert {"type": "reset"} in events
+        assert _screen_text(events) == "가. 나[1]."
+    else:
+        assert {"type": "reset"} not in events
+        assert _screen_text(events) == "가[1]. 나[1][1]."

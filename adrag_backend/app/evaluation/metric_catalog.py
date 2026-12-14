@@ -32,6 +32,10 @@ FIRST_TOKEN_KEY = "answer.first_token_ms"
 # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (③ 분모를 전체 시험 질의 수로 계산하는 지표 지정)
 # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (③ 분모를 전체 시험 질의 수로 계산하는 지표 지정)
 ALL_DENOMINATOR_KEYS = frozenset({AGREEMENT_RECALL_KEY, AGREEMENT_NDCG_KEY})
+# 2026.12.04(sooyeon.choi) 추가 - 정답 근거가 없는 게 정상인 문항의 제외 사유.
+#   이 사유로 제외된 질의는 위 분모(전체 시험 질의 수)에서도 뺀다(0점으로 세지 않는다).
+#   사유 문자열은 e2e_evaluator._SKIP_RETRIEVAL_BEHAVIORS가 넣는 expected_behavior 값이다.
+NO_GOLD_BY_DESIGN_REASONS = frozenset({"not_enough_info", "guardrail", "permission_denied"})
 RESPONSE_TIME_TARGET_MS = 15_000
 # 2026.11.19(sooyeon.choi) 수정 - 평가 화면 지표 4 판정 기준을 첫 토큰 반환 시간 평균 ≤ 5초로 변경(사용자 결정).
 #   합의서 시험 4(요청 시작 → 최종 답변 생성 완료, ≤ 15초)는 보조 지표 '전체 반환 시간'과

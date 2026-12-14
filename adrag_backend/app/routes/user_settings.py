@@ -21,7 +21,6 @@ from app.repositories.user_llm_settings_repository import UserLlmSettingsReposit
 from app.repositories.model_repository import ModelRepository
 from app.utils.encryption import encrypt_api_key
 from app.utils.security import get_current_principal
-from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 

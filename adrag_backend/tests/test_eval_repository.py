@@ -30,11 +30,11 @@ def repo(tmp_path):
     """임시 DB 초기화 + 부모 컬렉션 1건 생성 후 EvalRepository 반환."""
     db = database.get_database_manager()
     db.execute_update(
-        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (?, ?)",
+        "INSERT INTO tb_collections (display_name, qdrant_name) VALUES (%s, %s)",
         ("평가용 컬렉션", "eval_test_coll"),
     )
     rows = db.execute_query(
-        "SELECT collection_id FROM tb_collections WHERE qdrant_name = ?",
+        "SELECT collection_id FROM tb_collections WHERE qdrant_name = %s",
         ("eval_test_coll",),
     )
     collection_id = rows[0]["collection_id"]
@@ -91,7 +91,7 @@ def test_qa_review_bumps_dataset_updated_at(repo):
     with repo._db.get_connection() as conn:
         conn.execute("ALTER TABLE tb_eval_datasets DISABLE TRIGGER trg_tb_eval_datasets_touch_updated_at")
         conn.execute(
-            "UPDATE tb_eval_datasets SET updated_at = ? WHERE dataset_id = ?",
+            "UPDATE tb_eval_datasets SET updated_at = %s WHERE dataset_id = %s",
             ("2000-01-01T00:00:00+09:00", ds),
         )
         conn.execute("ALTER TABLE tb_eval_datasets ENABLE TRIGGER trg_tb_eval_datasets_touch_updated_at")

@@ -73,7 +73,7 @@ def main() -> int:
     )
     where, params = "d.deleted_at IS NULL", []
     if args.document_id:
-        where += " AND d.document_id = ?"
+        where += " AND d.document_id = %s"
         params.append(args.document_id)
     rows = db.execute_query(
         f"""SELECT v.document_id, v.version_no, v.status, v.source_path, v.vector_storage_state,
@@ -116,10 +116,10 @@ def main() -> int:
             }
         assign_profile = args.assume_current_profile and r["embedding_profile_id"] is None and complete
         db.execute_update(
-            """UPDATE tb_document_versions SET vector_storage_state = ?, restore_verified_at = now(),
-                   vector_manifest_json = coalesce(?, vector_manifest_json),
-                   embedding_profile_id = coalesce(embedding_profile_id, ?)
-               WHERE document_id = ? AND version_no = ?""",
+            """UPDATE tb_document_versions SET vector_storage_state = %s, restore_verified_at = now(),
+                   vector_manifest_json = coalesce(%s, vector_manifest_json),
+                   embedding_profile_id = coalesce(embedding_profile_id, %s)
+               WHERE document_id = %s AND version_no = %s""",
             (state, json.dumps(manifest) if manifest else None, profile_id if assign_profile else None,
              r["document_id"], r["version_no"]),
         )

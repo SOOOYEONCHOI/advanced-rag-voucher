@@ -21,10 +21,11 @@ from app.core.config import get_settings
 from app.core.container import get_container
 from app.graphs.retrieval_engine import (
     RetrievalOrchestrator,
-    RRF_WEIGHTS,
     apply_soft_boost,
     build_query_bundle,
     classify_query_type,
+    # 2026.12.08(sooyeon.choi) 추가 - 단계 번호 가산용 추출
+    extract_step_numbers,
     # 2026.11.11(sooyeon.choi) 추가 - 가중치 프로필·원문 질의 비중
     dense_query_weights,
     get_rrf_weights,
@@ -109,9 +110,17 @@ async def _search_qdrant_hybrid(
         dense_vectors = await asyncio.gather(
             *[(container.embedding if container else get_embedding_client()).embed_query(query) for query in dense_queries]
         )
+    kiwi_bm25_encoder = container.kiwi_bm25_encoder if container else get_kiwi_bm25_encoder()
     sparse_query = await asyncio.to_thread(
-        (container.kiwi_bm25_encoder if container else get_kiwi_bm25_encoder()).encode_query,
+        kiwi_bm25_encoder.encode_query,
         query_bundle.kiwi_bm25_query,
+    )
+    # 2026.12.08(sooyeon.choi) 추가 - Kiwi로 쪼갠 실제 BM25 질의 토큰(Qdrant로 넘어가는 값). 문서 쪽은 payload kiwi_text와 비교
+    logger.info(
+        "[RAG][kiwi_bm25_tokens] encoder=%s input=%r tokens=%r",
+        getattr(kiwi_bm25_encoder, "version", None),
+        query_bundle.kiwi_bm25_query,
+        getattr(sparse_query, "text", None),
     )
     # 2026.11.11(sooyeon.choi) 수정 - 가중치는 QUERY_TYPE_PROFILE 표에서, Dense는 원문 질의 비중을 반영해 질의별로 나눈다
     # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
@@ -261,7 +270,11 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
                 f"지원하지 않는 retrieval_engine입니다: {settings.retrieval_engine}"
             )
         # Task 8: 메타데이터 soft boost 적용 후 candidate_top_k로 슬라이싱
-        query_metadata = {"keywords": preprocess_result.get("extracted_keywords") or []}
+        # 2026.12.08(sooyeon.choi) 수정 - 질의 단계 번호 전달(SOFT_BOOST_STEP_NO=0이면 점수 변화 없음)
+        query_metadata = {
+            "keywords": preprocess_result.get("extracted_keywords") or [],
+            "step_numbers": extract_step_numbers(state.get("original_query", "")),
+        }
         raw_results = apply_soft_boost(merged_results, query_metadata, settings)[:top_k]
         rag_diag(
             logger,

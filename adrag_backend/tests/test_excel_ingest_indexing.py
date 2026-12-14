@@ -123,14 +123,14 @@ async def test_pipeline_indexes_excel_and_reingest_adds_no_assets(tmp_path, monk
     first = await IngestPipeline().run(service, request)
     db = get_database_manager()
     doc = db.execute_query(
-        "SELECT doc_key, model, active_version, parser_type FROM tb_documents WHERE document_id=?",
+        "SELECT doc_key, model, active_version, parser_type FROM tb_documents WHERE document_id=%s",
         (first["document_id"],),
     )[0]
     assert (doc["doc_key"], doc["model"], doc["active_version"], doc["parser_type"]) == (
         "sop", "NEOCON C2", 1, "excel_ingest"
     )
     version = db.execute_query(
-        "SELECT processing_engine, file_sha256, created_by FROM tb_document_versions WHERE document_id=?",
+        "SELECT processing_engine, file_sha256, created_by FROM tb_document_versions WHERE document_id=%s",
         (first["document_id"],),
     )[0]
     assert version["processing_engine"] == "excel_ingest"
@@ -140,7 +140,7 @@ async def test_pipeline_indexes_excel_and_reingest_adds_no_assets(tmp_path, monk
 
     points = service.vector_repo.points["documents"]
     chunk_rows = db.execute_query(
-        "SELECT chunk_id, chunk_key, location, image_ids FROM tb_chunks WHERE document_id=? ORDER BY chunk_index",
+        "SELECT chunk_id, chunk_key, location, image_ids FROM tb_chunks WHERE document_id=%s ORDER BY chunk_index",
         (first["document_id"],),
     )
     assert [r["chunk_id"] for r in chunk_rows] == [str(p.id) for p in points]
@@ -195,14 +195,14 @@ async def test_docling_path_writes_common_chunk_records(tmp_path, monkeypatch):
     })
     db = get_database_manager()
     rows = db.execute_query(
-        "SELECT chunk_id, chunk_key, page_number, location FROM tb_chunks WHERE document_id=? ORDER BY chunk_index",
+        "SELECT chunk_id, chunk_key, page_number, location FROM tb_chunks WHERE document_id=%s ORDER BY chunk_index",
         (result["document_id"],),
     )
     assert [r["chunk_key"] for r in rows] == ["c00000", "c00001"]
     assert [r["chunk_id"] for r in rows] == [point_id(result["document_id"], 1, k) for k in ("c00000", "c00001")]
     assert [r["page_number"] for r in rows] == [1, 2]
     engine = db.execute_query(
-        "SELECT processing_engine FROM tb_document_versions WHERE document_id=?", (result["document_id"],)
+        "SELECT processing_engine FROM tb_document_versions WHERE document_id=%s", (result["document_id"],)
     )[0][0]
     assert engine == "docling"
     assert "excel_ingest" not in result
@@ -237,7 +237,7 @@ def test_0002_decomposes_legacy_resources_and_downgrade_restores(postgres_schema
                 """INSERT INTO tb_spreadsheet_resources (resource_id, document_id, parse_job_id, resource_type,
                    resource_path, content_hash, mime_type, file_size, sheet_name, from_cell, to_cell,
                    linked_record_ids, surrounding_text, status)
-                   VALUES (?,?,?,?,?,?,?,10,'시트','A1','B2','["row-1"]','주변 글',?)""",
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,10,'시트','A1','B2','["row-1"]','주변 글',%s)""",
                 (rid, doc, job, rtype, path, f"sha256:{digest}",
                  "application/xml" if rtype == "shape" else "image/png", status),
             )
@@ -289,10 +289,10 @@ async def test_delete_relocates_migrated_asset_shared_by_other_document(tmp_path
     legacy_path.write_bytes(data)
     for doc in ("doc-a", "doc-b"):
         db.execute_update(
-            "INSERT INTO tb_documents (document_id, collection_id, source_path, status) VALUES (?,?,?,'ready')",
+            "INSERT INTO tb_documents (document_id, collection_id, source_path, status) VALUES (%s,%s,%s,'ready')",
             (doc, collection_id, f"p/{doc}"),
         )
-        db.execute_update("INSERT INTO tb_document_versions (document_id, version) VALUES (?, 1)", (doc,))
+        db.execute_update("INSERT INTO tb_document_versions (document_id, version) VALUES (%s, 1)", (doc,))
     service.resource_service.repository.insert_assets([{
         "image_id": digest, "storage_path": legacy, "media_type": "image/png", "format": "png", "bytes": len(data),
     }])

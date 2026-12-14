@@ -84,6 +84,36 @@ def test_validate_attaches_single_clear_query_match():
     assert validate_answer_images("품번[1].", tie, context_chunks=[{"metadata": {}}])[1] == []
 
 
+# 2026.12.09(sooyeon.choi) 추가 - 대괄호 없는 img:ref 정규화(11-04) 복원 확인, 모듈 중복 정의 재발 방지
+def test_validate_normalizes_bare_img_ref_only_for_candidates():
+    answer = "img:aaa111 이미지를 통해 확인합니다[1]. IMG: bbb222 참고. img:zzz999 는 후보 밖입니다."
+    cleaned, images = validate_answer_images(answer, CANDIDATES, auto_step_image=False)
+    assert "[IMG:aaa111] 이미지를 통해" in cleaned and "[IMG:bbb222] 참고" in cleaned
+    assert "img:zzz999" in cleaned  # 후보 밖은 일반 텍스트로 둔다
+    assert [i["ref"] for i in images] == ["aaa111", "bbb222"]
+    # 이미 대괄호가 있는 태그는 두 번 감싸지 않는다
+    assert validate_answer_images("A [IMG:aaa111]", CANDIDATES)[0] == "A [IMG:aaa111]"
+
+
+# 2026.12.10(sooyeon.choi) 추가 - 같은 사진 태그는 답변 전체에서 처음 한 번만(CITATION_COMPACT_ENABLED)
+def test_dedup_image_tags_keeps_first_occurrence_only():
+    from app.graphs.images import dedup_image_tags
+
+    answer = "A입니다[1][IMG:aaa111][IMG:bbb222].\nB입니다[1][IMG:aaa111].\nC입니다 [IMG:bbb222]. D[IMG:ccc333]"
+    assert dedup_image_tags(answer) == "A입니다[1][IMG:aaa111][IMG:bbb222].\nB입니다[1].\nC입니다. D[IMG:ccc333]"
+    assert dedup_image_tags("태그 없음") == "태그 없음"
+    assert dedup_image_tags("") == ""
+
+
+def test_images_module_defines_each_function_once():
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path(importlib.import_module("app.graphs.images").__file__).read_text(encoding="utf-8"))
+    names = [node.name for node in tree.body if isinstance(node, ast.FunctionDef)]
+    assert len(names) == len(set(names)), sorted(n for n in set(names) if names.count(n) > 1)
+
+
 def test_prompt_block_and_public_fields():
     block = image_prompt_block(CANDIDATES)
     assert block.startswith("[관련 이미지 후보]")
@@ -113,7 +143,7 @@ def _document(db, document_id: str, *, version_no: int = 1, deleted: bool = Fals
 
     db.execute_update(
         "INSERT INTO tb_documents (document_id, collection_id, source_path, original_filename, version_no, deleted_at)"
-        " VALUES (?, ?, ?, ?, ?, " + ("now()" if deleted else "NULL") + ")",
+        " VALUES (%s, %s, %s, %s, %s, " + ("now()" if deleted else "NULL") + ")",
         (document_id, ensure_collection("documents"), f"/x/{document_id}.xlsx", f"{document_id}.xlsx", version_no),
     )
 
@@ -130,7 +160,7 @@ def _resource(db, document_id: str, seq: int, **kw) -> str:
     }
     row.update(kw)
     columns = ", ".join(row)
-    db.execute_update(f"INSERT INTO tb_spreadsheet_resources ({columns}) VALUES ({', '.join('?' * len(row))})",
+    db.execute_update(f"INSERT INTO tb_spreadsheet_resources ({columns}) VALUES ({', '.join(['%s'] * len(row))})",
                       tuple(row.values()))
     return row["resource_id"]
 

@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useToast } from './useToast';
 import { onBeforeRouteLeave } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { collectionApi } from '../api/collectionApi';
@@ -28,8 +29,7 @@ export const useCollectionSettings = ({ router }) => {
   const collections = ref([]);
   const deleteTarget = ref(null);
   const sidebarOpen = ref(false);
-  const alertMessage = ref('');
-  const alertType = ref('success');
+  const { toast, showToast: showAlert, closeToast } = useToast(4000);
   // 2026.11.12(woojin.jung) 수정 - 목록 + 상세(탭) 화면: 선택한 대화 주제·탭·모바일 상세 표시 여부
   const isSavingCollection = ref(false);
   const selectedKey = ref(null);
@@ -44,14 +44,6 @@ export const useCollectionSettings = ({ router }) => {
   const savedCollectionCount = computed(() => collections.value.filter((collection) => collection.collection_id != null && !collection._isNew).length);
 
   useNavigationLock(isSavingCollection, '대화 주제를 저장하는 중에는 다른 화면으로 이동할 수 없습니다.');
-
-  const showAlert = (msg, type = 'success') => {
-    alertMessage.value = msg;
-    alertType.value = type;
-    setTimeout(() => {
-      alertMessage.value = '';
-    }, 4000);
-  };
 
   const keyOf = (col) => col.collection_id ?? col._key;
   const currentCollection = computed(() => collections.value.find((col) => keyOf(col) === selectedKey.value) || null);
@@ -334,8 +326,8 @@ export const useCollectionSettings = ({ router }) => {
     collections,
     deleteTarget,
     sidebarOpen,
-    alertMessage,
-    alertType,
+    toast,
+    closeToast,
     isSavingCollection,
     savedCollectionCount,
     maxCollections: MAX_COLLECTIONS,

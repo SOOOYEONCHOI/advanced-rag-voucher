@@ -5,7 +5,9 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from app.core.error_codes import QUERY_OUTCOME_CODES  # 2026.12.03(sooyeon.choi) 추가 - 오류 관리
 from app.repositories.metadata_repository import MetadataRepository
+from app.services.error_log_service import get_error_log_service  # 2026.12.03(sooyeon.choi) 추가 - 오류 관리
 from app.services.stats_service import StatsService
 
 
@@ -45,6 +47,8 @@ class QueryRecorder:
             usage.get("completion_tokens"),
         ) if usage else (0.0 if request.model_id == "local" else None)
 
+        # 2026.12.03(sooyeon.choi) 수정 - 오류 관리 기록에도 같은 결과 코드를 쓰도록 변수로 분리(동작 동일)
+        resolved_outcome = outcome_code or state.get("outcome_code", "unknown")
         log_id = await asyncio.to_thread(
             self._repository.log_query,
             query_text=request.query,
@@ -58,7 +62,7 @@ class QueryRecorder:
             response_time_ms=elapsed_ms,
             chunks_retrieved=len(state.get("reranked_chunks", [])),
             answer_generated=bool(state.get("generated_answer")),
-            outcome_code=outcome_code or state.get("outcome_code", "unknown"),
+            outcome_code=resolved_outcome,
             error_message=error_message or state.get("error"),
             model_id=request.model_id,
             prompt_tokens=usage.get("prompt_tokens"),
@@ -67,6 +71,11 @@ class QueryRecorder:
             extracted_keywords=(state.get("preprocess_result") or {}).get("extracted_keywords"),
             collection_name_snapshot=request.collection_name,
             input_mode=request.input_mode,  # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로
+            # 2026.12.09(sooyeon.choi) 추가 - 가드레일 판별 기록(G-8·B-2, 0017)
+            guardrail_intent=state.get("intent"),
+            guardrail_route=state.get("guardrail_route"),
+            guardrail_reason=state.get("guardrail_reason"),
+            guardrail_ms=_guardrail_ms(state),
         )
         if log_id and citations:
             rows = [
@@ -80,7 +89,20 @@ class QueryRecorder:
                 if item.get("document_id")
             ]
             await asyncio.to_thread(self._repository.store_query_citations, log_id, rows)
+        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리: 질의 장애(E03 01~03)·근거 없음(E04 01) 기록(시험용 일괄 질의 제외, 실패해도 무시)
+        if resolved_outcome in QUERY_OUTCOME_CODES:
+            await asyncio.to_thread(
+                get_error_log_service().record_query_outcome,
+                outcome_code=resolved_outcome, log_id=log_id, input_mode=request.input_mode,
+                error_message=error_message or state.get("error"),
+            )
         return log_id
+
+
+# 2026.12.09(sooyeon.choi) 추가 - 가드레일 노드 처리 시간(timing["guardrail_s"], 초) → ms
+def _guardrail_ms(state: Dict[str, Any]) -> Optional[float]:
+    seconds = (state.get("timing") or {}).get("guardrail_s")
+    return seconds * 1000.0 if isinstance(seconds, (int, float)) else None
 
 
 def _serialize_context(chunks: List[Dict[str, Any]]) -> tuple[List[str], List[Dict[str, Any]]]:

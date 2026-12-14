@@ -62,7 +62,7 @@ class ModelRepository:
 
     def get_by_id(self, model_id: str) -> Optional[LlmModel]:
         rows = self.db.execute_query(
-            "SELECT * FROM tb_llm_models WHERE model_id = ?", (model_id,)
+            "SELECT * FROM tb_llm_models WHERE model_id = %s", (model_id,)
         )
         return self._row_to_model(rows[0]) if rows else None
 
@@ -82,7 +82,7 @@ class ModelRepository:
             """
             INSERT INTO tb_llm_models
                 (model_id, model_name, provider, requires_api_key, is_enabled, sort_order, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (model_id, model_name, provider, bool(requires_api_key), bool(is_enabled), sort_order, now, now),
         )
@@ -107,13 +107,13 @@ class ModelRepository:
         self.db.execute_update(
             """
             UPDATE tb_llm_models SET
-                model_name       = ?,
-                provider         = ?,
-                requires_api_key = ?,
-                is_enabled       = ?,
-                sort_order       = ?,
-                updated_at       = ?
-            WHERE model_id = ?
+                model_name       = %s,
+                provider         = %s,
+                requires_api_key = %s,
+                is_enabled       = %s,
+                sort_order       = %s,
+                updated_at       = %s
+            WHERE model_id = %s
             """,
             (
                 model_name if model_name is not None else current.model_name,
@@ -131,6 +131,6 @@ class ModelRepository:
 
     def delete(self, model_id: str) -> bool:
         affected = self.db.execute_update(
-            "DELETE FROM tb_llm_models WHERE model_id = ?", (model_id,)
+            "DELETE FROM tb_llm_models WHERE model_id = %s", (model_id,)
         )
         return affected > 0

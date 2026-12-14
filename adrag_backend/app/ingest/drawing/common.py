@@ -37,7 +37,3 @@ def warning(code: str, message: str, count: Optional[int] = None, **extra: Any) 
     item.update({k: v for k, v in extra.items() if v is not None})
     return item
 
-
-def count_levels(warnings: list[dict[str, Any]]) -> tuple[int, int]:
-    warn = sum(1 for w in warnings if w.get("level") == "warn")
-    return warn, len(warnings) - warn

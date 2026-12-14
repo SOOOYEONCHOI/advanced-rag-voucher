@@ -48,14 +48,14 @@ def main() -> int:
     args = parser.parse_args()
 
     db = get_database_manager()
-    existing = db.execute_query("SELECT role FROM tb_users WHERE user_id = ?", (args.user_id,))
+    existing = db.execute_query("SELECT role FROM tb_users WHERE user_id = %s", (args.user_id,))
     now = now_kst_iso()
     if args.reset_password:
         if not existing or existing[0]["role"] != "admin":
             print(f"관리자 계정이 없습니다: {args.user_id}", file=sys.stderr)
             return 1
         db.execute_update(
-            "UPDATE tb_users SET user_pwd = ?, updated_at = ? WHERE user_id = ? AND role = 'admin'",
+            "UPDATE tb_users SET user_pwd = %s, updated_at = %s WHERE user_id = %s AND role = 'admin'",
             (hash_password(read_password()), now, args.user_id),
         )
         print(f"관리자 비밀번호를 변경했습니다: {args.user_id}")
@@ -66,7 +66,7 @@ def main() -> int:
         return 1
     db.execute_update(
         "INSERT INTO tb_users (user_id, user_pwd, user_name, role, is_active, created_at, updated_at) "
-        "VALUES (?, ?, ?, 'admin', TRUE, ?, ?)",
+        "VALUES (%s, %s, %s, 'admin', TRUE, %s, %s)",
         (args.user_id, hash_password(read_password()), args.name, now, now),
     )
     print(f"관리자 계정을 만들었습니다: {args.user_id}")

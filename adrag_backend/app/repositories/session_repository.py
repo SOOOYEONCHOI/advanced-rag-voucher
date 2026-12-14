@@ -53,7 +53,7 @@ class SessionRepository:
                 INSERT INTO tb_query_sessions
                     (session_id, user_id, collection_id, conversation_history,
                      created_at, updated_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(session_id) DO UPDATE SET
                     conversation_history = excluded.conversation_history,
                     updated_at           = excluded.updated_at,
@@ -82,8 +82,8 @@ class SessionRepository:
         rows = self.db.execute_query(
             """
             SELECT * FROM tb_query_sessions
-            WHERE session_id = ?
-              AND (expires_at IS NULL OR expires_at >= ?)
+            WHERE session_id = %s
+              AND (expires_at IS NULL OR expires_at >= %s)
             """,
             (session_id, now),
         )
@@ -97,8 +97,8 @@ class SessionRepository:
         rows = self.db.execute_query(
             """
             SELECT * FROM tb_query_sessions
-            WHERE user_id = ? AND collection_id = ?
-              AND (expires_at IS NULL OR expires_at >= ?)
+            WHERE user_id = %s AND collection_id = %s
+              AND (expires_at IS NULL OR expires_at >= %s)
             ORDER BY updated_at DESC
             LIMIT 1
             """,
@@ -116,9 +116,9 @@ class SessionRepository:
             """
             UPDATE tb_query_sessions
             SET conversation_history = '[]',
-                updated_at = ?,
-                expires_at = ?
-            WHERE user_id = ? AND collection_id = ?
+                updated_at = %s,
+                expires_at = %s
+            WHERE user_id = %s AND collection_id = %s
             """,
             (now.isoformat(), expires_at, user_id, collection_id),
         )
@@ -128,7 +128,7 @@ class SessionRepository:
         """만료된 세션을 일괄 삭제하고 삭제 건수를 반환한다."""
         now = now_kst_iso()
         count = self.db.execute_update(
-            "DELETE FROM tb_query_sessions WHERE expires_at IS NOT NULL AND expires_at < ?",
+            "DELETE FROM tb_query_sessions WHERE expires_at IS NOT NULL AND expires_at < %s",
             (now,),
         )
         if count:

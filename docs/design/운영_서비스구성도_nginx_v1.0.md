@@ -28,7 +28,7 @@
 │                                                       │                         │  │
 │  chatbot_backend 컨테이너 (FastAPI, systemd chatbot)  ◀┘                         │  │
 │    /app  ← /opt/yest/chatbot/backend (읽기 전용 소스, deploy.sh가 교체)           │  │
-│    /data ← /mnt/a/chatbot/data  (원본 문서·사진·청크·SQLite 메타)                 │  │
+│    /data ← /mnt/a/chatbot/data  (원본 문서·사진·청크·적재 대기)                   │  │
 │    /logs ← /mnt/a/chatbot/logs      .env ← /opt/yest/chatbot/.env              │  │
 │       │                │                                    │                   │  │
 │       │ 15020          │ 6333                               │ vLLM·docling 포트 │  │

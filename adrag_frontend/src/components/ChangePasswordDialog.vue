@@ -2,7 +2,7 @@
 <template>
   <Teleport to="body">
     <div v-if="open" class="pw-backdrop">
-      <section ref="dialogEl" class="pw-dialog" role="dialog" aria-modal="true" aria-labelledby="pwDialogTitle" tabindex="-1" @keydown="onKeydown">
+      <section v-dialog-focus="'#pwCurrent'" class="pw-dialog dialog-layout" role="dialog" aria-modal="true" aria-labelledby="pwDialogTitle" tabindex="-1">
         <header class="pw-head">
           <div>
             <h2 id="pwDialogTitle">비밀번호 변경</h2>
@@ -13,12 +13,15 @@
           </button>
         </header>
 
-        <form id="pwChangeForm" class="pw-body" novalidate @submit.prevent="submit">
+        <form id="pwChangeForm" class="pw-body dialog-scroll" novalidate @submit.prevent="submit">
           <!-- 브라우저 비밀번호 관리자가 계정을 인식하도록 숨은 아이디 필드 -->
           <input type="text" name="username" :value="userId" autocomplete="username" hidden readonly />
 
           <div class="pw-group">
-            <label for="pwCurrent">현재 비밀번호</label>
+            <div class="pw-group-head">
+              <label for="pwCurrent">현재 비밀번호</label>
+              <p id="pwCapsMsg" class="pw-msg warn dialog-message" role="status">{{ capsLock ? 'Caps Lock이 켜져 있습니다.' : '' }}</p>
+            </div>
             <div class="pw-field">
               <input
                 id="pwCurrent"
@@ -28,7 +31,9 @@
                 autocomplete="current-password"
                 :class="{ invalid: currentError }"
                 :disabled="loading"
-                aria-describedby="pwCurrentMsg pwCapsMsg"
+                aria-describedby="pwCapsMsg"
+                :aria-invalid="!!currentError"
+                :aria-errormessage="currentError ? 'pwServerMsg' : undefined"
                 @input="currentError = ''"
                 @keydown="checkCaps"
                 @keyup="checkCaps"
@@ -37,12 +42,13 @@
                 <i :class="show.current ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'"></i>
               </button>
             </div>
-            <p v-if="currentError" id="pwCurrentMsg" class="pw-msg error"><i class="fa-solid fa-circle-exclamation"></i>{{ currentError }}</p>
-            <p v-if="capsLock" id="pwCapsMsg" class="pw-msg warn"><i class="fa-solid fa-triangle-exclamation"></i>Caps Lock이 켜져 있습니다.</p>
           </div>
 
           <div class="pw-group">
-            <label for="pwNew">새 비밀번호</label>
+            <div class="pw-group-head">
+              <label for="pwNew">새 비밀번호</label>
+              <p id="pwNewMsg" class="pw-msg error dialog-message" role="status">{{ tooLong ? PASSWORD_TOO_LONG_TEXT : '' }}</p>
+            </div>
             <div class="pw-field">
               <input
                 id="pwNew"
@@ -52,6 +58,8 @@
                 :class="{ invalid: nextError || tooLong }"
                 :disabled="loading"
                 aria-describedby="pwRules pwNewMsg"
+                :aria-invalid="!!(nextError || tooLong)"
+                :aria-errormessage="nextError ? 'pwServerMsg' : undefined"
                 @input="nextError = ''"
               />
               <button class="pw-toggle" type="button" :aria-label="show.next ? '비밀번호 숨기기' : '비밀번호 표시'" @click="show.next = !show.next">
@@ -63,11 +71,13 @@
                 <i :class="rule.state === 'ok' ? 'fa-solid fa-check' : rule.state === 'fail' ? 'fa-solid fa-xmark' : 'fa-regular fa-circle'"></i>{{ rule.label }}
               </li>
             </ul>
-            <p v-if="nextError || tooLong" id="pwNewMsg" class="pw-msg error"><i class="fa-solid fa-circle-exclamation"></i>{{ nextError || PASSWORD_TOO_LONG_TEXT }}</p>
           </div>
 
           <div class="pw-group">
-            <label for="pwConfirm">새 비밀번호 확인</label>
+            <div class="pw-group-head">
+              <label for="pwConfirm">새 비밀번호 확인</label>
+              <p id="pwConfirmMsg" class="pw-msg error dialog-message" role="status">{{ confirmMismatch ? '새 비밀번호와 다릅니다.' : '' }}</p>
+            </div>
             <div class="pw-field">
               <input
                 id="pwConfirm"
@@ -77,20 +87,23 @@
                 :class="{ invalid: confirmMismatch }"
                 :disabled="loading"
                 aria-describedby="pwConfirmMsg"
+                :aria-invalid="confirmMismatch"
                 @blur="confirmTouched = true"
               />
               <button class="pw-toggle" type="button" :aria-label="show.confirm ? '비밀번호 숨기기' : '비밀번호 표시'" @click="show.confirm = !show.confirm">
                 <i :class="show.confirm ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'"></i>
               </button>
             </div>
-            <p v-if="confirmMismatch" id="pwConfirmMsg" class="pw-msg error"><i class="fa-solid fa-circle-exclamation"></i>새 비밀번호와 일치하지 않습니다.</p>
           </div>
-
-          <p v-if="formError" class="pw-msg error"><i class="fa-solid fa-circle-exclamation"></i>{{ formError }}</p>
         </form>
 
         <footer class="pw-foot">
-          <p class="pw-note">변경하면 모든 기기에서 로그아웃되며<br />새 비밀번호로 다시 로그인해야 합니다.</p>
+          <div class="pw-footer-copy dialog-message">
+            <div id="pwServerMsg" class="pw-msg error" role="alert">
+              <template v-if="serverError"><i class="fa-solid fa-circle-exclamation"></i>{{ serverError }}</template>
+            </div>
+            <p v-if="!serverError" class="pw-note">변경하면 모든 기기에서 로그아웃되며<br />새 비밀번호로 다시 로그인해야 합니다.</p>
+          </div>
           <div class="pw-actions">
             <button class="pw-btn-cancel" type="button" :disabled="loading" @click="close">취소</button>
             <!-- form 밖(하단)에 있지만 form 속성으로 연결 → 입력 칸에서 Enter로 제출 -->
@@ -111,7 +124,7 @@ import { useRouter } from 'vue-router';
 import { authApi } from '../api/authApi';
 import { PASSWORD_RULES, PASSWORD_TOO_LONG_TEXT, isPasswordTooLong } from '../constants/passwordPolicy';
 import { useAuthStore } from '../stores/authStore';
-import { handleDialogKeydown, restoreFocus } from '../utils/dialogKeydown';
+import { vDialogFocus } from '../utils/dialogKeydown';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -122,7 +135,6 @@ const emit = defineEmits(['close']);
 const router = useRouter();
 const authStore = useAuthStore();
 
-const dialogEl = ref(null);
 const currentEl = ref(null);
 const current = ref('');
 const next = ref('');
@@ -134,7 +146,7 @@ const loading = ref(false);
 const currentError = ref('');
 const nextError = ref('');
 const formError = ref('');
-let opener = null;
+const serverError = computed(() => currentError.value || nextError.value || formError.value);
 
 const ruleStates = computed(() =>
   PASSWORD_RULES.map((rule) => ({
@@ -156,25 +168,16 @@ const reset = () => {
   currentError.value = nextError.value = formError.value = '';
 };
 
-watch(
-  () => props.open,
-  async (isOpen) => {
-    if (!isOpen) return;
-    opener = document.activeElement;
-    reset();
-    await nextTick();
-    currentEl.value?.focus();
-  },
-);
+watch(() => props.open, (isOpen) => {
+  if (isOpen) reset();
+});
 
 const close = () => {
   if (loading.value) return;
   emit('close');
   reset();
-  restoreFocus(opener);
 };
 
-const onKeydown = (event) => handleDialogKeydown(event, close);
 const checkCaps = (event) => {
   if (event.getModifierState) capsLock.value = event.getModifierState('CapsLock');
 };
@@ -182,7 +185,7 @@ const checkCaps = (event) => {
 const submit = async () => {
   if (!canSubmit.value) return;
   loading.value = true;
-  formError.value = '';
+  currentError.value = nextError.value = formError.value = '';
   try {
     await authApi.changePassword({ current_password: current.value, new_password: next.value });
   } catch (err) {
@@ -239,7 +242,7 @@ const submit = async () => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1.25rem 1.5rem 1rem;
+  padding: 1rem 1.25rem 0.75rem;
   border-bottom: 1px solid #e2e8f0;
 }
 .pw-head h2 {
@@ -271,8 +274,8 @@ const submit = async () => {
 .pw-body {
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
-  padding: 1.25rem 1.5rem;
+  gap: 0.75rem;
+  padding: 0.9rem 1.25rem;
   overflow-y: auto;
 }
 .pw-group {
@@ -280,7 +283,18 @@ const submit = async () => {
   flex-direction: column;
   gap: 6px;
 }
+.pw-group-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.pw-group-head .pw-msg {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+}
 .pw-group label {
+  flex-shrink: 0;
   font-size: 0.78rem;
   font-weight: 600;
   color: #374151;
@@ -331,11 +345,13 @@ const submit = async () => {
   color: #475569;
 }
 .pw-msg {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  --dialog-message-lines: 1;
+  display: block;
   margin: 0;
   font-size: 0.76rem;
+}
+.pw-msg i {
+  margin-right: 6px;
 }
 .pw-msg.error {
   color: #dc2626;
@@ -345,8 +361,8 @@ const submit = async () => {
 }
 .pw-rules {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 3px 12px;
   margin: 2px 0 0;
   padding: 0;
   list-style: none;
@@ -373,8 +389,13 @@ const submit = async () => {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 1rem 1.5rem 1.25rem;
+  padding: 0.75rem 1.25rem;
   border-top: 1px solid #e2e8f0;
+}
+.pw-footer-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.76rem;
 }
 .pw-note {
   margin: 0;
@@ -430,7 +451,11 @@ const submit = async () => {
   .pw-foot {
     flex-direction: column;
     align-items: stretch;
-    padding: 1rem;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+  .pw-footer-copy {
+    flex: none;
   }
   .pw-actions > * {
     flex: 1;

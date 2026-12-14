@@ -3,6 +3,7 @@
 //   - admin  : 왼쪽 부서 목록 + 부서 요약 + 사용자 표. 운영관리자는 부서당 1명, 운영관리자를 먼저 등록해야 일반 사용자 등록 가능.
 //   - manager: 같은 부서 요약 + 표를 자기 부서로 고정(일반 사용자 권한 설정만).
 import { computed, onMounted, ref } from 'vue';
+import { useToast } from './useToast';
 import { adminApi } from '../api/adminApi';
 import { managerApi } from '../api/managerApi';
 import { useAuthStore } from '../stores/authStore';
@@ -51,17 +52,9 @@ export const useUserPermissions = ({ router, route, mode = 'admin' }) => {
   const departmentSearchQuery = ref('');
   const loading = ref(false);
   const loadError = ref('');
-  const toast = ref({ visible: false, message: '', type: 'success' });
+  const { toast, showToast, closeToast } = useToast();
   const savingUsers = ref(new Set());
 
-  let toastTimer = null;
-  const showToast = (message, type = 'success') => {
-    if (toastTimer) clearTimeout(toastTimer);
-    toast.value = { visible: true, message, type };
-    toastTimer = setTimeout(() => {
-      toast.value.visible = false;
-    }, 2500);
-  };
 
   // ── 부서 선택 (주소 쿼리 ?dept= 로 유지, 빈 값 = 전체) ──────────────────────
   const selectedDepartmentId = computed(() => (isAdminMode ? String(route.query.dept || '') : myDepartment.value?.id || ''));
@@ -157,7 +150,7 @@ export const useUserPermissions = ({ router, route, mode = 'admin' }) => {
   const newUserRole = computed(() => (newUserDepartment.value && !newUserDepartment.value.manager ? 'manager' : 'user'));
 
   const departmentOptionLabel = (department) =>
-    `${department.name} · ${department.manager ? `운영관리자 ${department.manager.name}` : '운영관리자 없음'}`;
+    department.manager ? department.name : `${department.name} (운영관리자 미지정)`;
 
   const addFieldErrors = computed(() => {
     const userId = newUser.value.user_id.trim();
@@ -170,7 +163,7 @@ export const useUserPermissions = ({ router, route, mode = 'admin' }) => {
     } else if (userId.length < 3 || userId.length > 50) {
       errors.user_id = '아이디는 3~50자로 입력해주세요.';
     } else if (!/^[A-Za-z0-9_.-]+$/.test(userId)) {
-      errors.user_id = '아이디는 영문, 숫자, 점, -, _만 사용할 수 있습니다.';
+      errors.user_id = '영문, 숫자, . - _만 입력하세요.';
     }
     if (userName.length > 50) errors.user_name = '이름은 50자 이하로 입력해주세요.';
     if (!newUser.value.departmentId) errors.department = '소속 부서를 선택해주세요.';
@@ -517,8 +510,7 @@ export const useUserPermissions = ({ router, route, mode = 'admin' }) => {
   };
 
   const logout = async () => {
-    if (isAdminMode) await authStore.logoutAdminOnly();
-    else await authStore.logoutAny();
+    await authStore.logoutAny();
     router.push('/login');
   };
 
@@ -533,6 +525,7 @@ export const useUserPermissions = ({ router, route, mode = 'admin' }) => {
     loadError,
     loadAll,
     toast,
+    closeToast,
     // 부서
     departments,
     panelDepartments,

@@ -9,7 +9,6 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 
-from app.core.config import get_settings
 from app.repositories.metadata_repository import MetadataRepository
 from app.utils.datetime import format_kst_datetime
 from app.utils.security import get_current_admin

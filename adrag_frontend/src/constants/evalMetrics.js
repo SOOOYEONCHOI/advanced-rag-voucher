@@ -50,3 +50,10 @@ export const metricShortLabel = (key) => {
   if (!meta) return key;
   return meta.no ? `지표 ${meta.no} ${meta.short}` : meta.label;
 };
+
+// 2026.11.26 추가 - 평가 범위 이름(실행 설정·실행 이력·대시보드 공통)
+export const EVAL_SCOPE_LABELS = Object.freeze({
+  retrieval: '검색·재정렬 평가',
+  full: '전체 RAG 평가',
+});
+export const scopeLabel = (scope) => EVAL_SCOPE_LABELS[scope] || scope || '-';

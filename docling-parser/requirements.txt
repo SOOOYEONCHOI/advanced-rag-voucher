@@ -3,7 +3,12 @@ uvicorn[standard]==0.24.0
 python-multipart==0.0.6
 pydantic>=2.7.0,<3.0.0
 pydantic-settings>=2.3.0,<3.0.0
-docling==2.61.2
+# 2026.12.11(sooyeon.choi) 수정 - docling 2.61.2 → 2.158.0 업그레이드 (호출 API 변경 없음, OCR 엔진은 EasyOCR 유지)
+docling==2.158.0
+# 2026.12.11(sooyeon.choi) 추가 - torch 버전 고정: 미지정 시 이미지 재생성마다 최신(CUDA 13.2 빌드)으로 바뀜
+#   GPU 서버 드라이버 580 / CUDA 13.0, vLLM 0.30.0과 같은 torch 2.13.0(cu130) 사용, torchvision은 짝 버전
+torch==2.13.0
+torchvision==0.28.0
 # 2026.10.27(sooyeon.choi) 수정 - Python 3.12에서는 2.0(3.11 이상 전용)이 설치되므로 상한 추가, 3.10 때와 같은 1.x 유지
 pymupdf>=1.23.0,<2.0
 easyocr>=1.7.0

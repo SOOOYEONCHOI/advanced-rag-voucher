@@ -2,7 +2,7 @@
 
 문서 수집·구조 기반 청킹·한국어 하이브리드 검색·근거와 사진이 포함된 답변을 제공하는 RAG 시스템입니다. FastAPI 백엔드, Vue 프런트엔드, PostgreSQL, Qdrant와 별도 문서 파서·모델 서버로 구성됩니다.
 
-> 현행 구현 정리 기준: 2026-11-09. 코드 기본값은 환경변수·DB 설정·요청별 지정에 따라 달라질 수 있습니다. 구현된 기능과 실측으로 검증된 성능은 구분합니다.
+> 폴더 구조·모듈 역할 확인 기준: 2026-12-02. 코드 기본값은 환경변수·DB 설정·요청별 지정에 따라 달라질 수 있습니다. 구현된 기능과 실측으로 검증된 성능은 구분합니다.
 
 ## 주요 기능
 
@@ -44,7 +44,140 @@ flowchart LR
 | vLLM | LLM·임베딩·Reranker를 별도 프로세스·포트로 서빙 |
 | Frontend | 채팅·문서 관리·설정·통계·평가 화면 |
 
-앱 DB는 PostgreSQL입니다. 일부 코드의 `sqlite_db_path` 인수와 관련 주석은 이전 구현의 호환 이름으로 남아 있으므로 현재 앱 DB가 SQLite라는 의미로 해석하지 않습니다.
+앱 DB는 PostgreSQL입니다. SQL은 psycopg 문법(자리표시자 `%s`, 리터럴 `%`는 `%%`)으로 작성합니다.
+
+## 프로젝트 구조
+
+실행 진입점은 백엔드 `adrag_backend/main.py`, 프런트엔드 `adrag_frontend/src/main.js`, 파서 서버 `docling-parser/main.py`입니다. 백엔드는 API·업무 로직·검색을 담당하고, 문서 파싱과 모델 추론은 별도 서버에 요청합니다.
+
+```text
+advanced-rag-voucher/
+├── adrag_backend/
+│   ├── main.py                   # FastAPI 라우터 등록·시작·종료
+│   ├── init_database.py          # Alembic 마이그레이션·초기화
+│   ├── app/
+│   │   ├── routes/               # 채팅·적재·도면·인증·권한·통계·평가 API
+│   │   ├── services/             # 업무 처리·적재 작업·버전 복원·자원 관리
+│   │   ├── graphs/               # LangGraph 질의 파이프라인
+│   │   │   ├── nodes/            # 검증·검색·재정렬·답변·출처·사진 노드
+│   │   │   └── preprocessing/    # 질문 분석·재작성
+│   │   ├── parsers/              # 문서 로딩·유형 판정·청킹
+│   │   │   ├── loaders/          # Docling·PDF 로더
+│   │   │   └── chunkers/         # 법령·매뉴얼·일반·스프레드시트 청커
+│   │   ├── ingest/               # 추출 결과를 청크·사진·저장 레코드로 변환
+│   │   │   ├── drawing/          # DWG/DXF 변환·정보 추출·IR·렌더링
+│   │   │   └── excel_vlm/        # Excel 흐름도 보강·렌더링·VLM 관련 도구
+│   │   ├── evaluation/
+│   │   │   ├── adapters/         # 검색·모델·RAG 파이프라인 연결
+│   │   │   ├── dataset/          # QA 생성·검증·데이터셋 병합
+│   │   │   ├── metrics/          # 검색·답변·출처 지표 계산
+│   │   │   ├── runner/           # 평가 실행·실행 상태 관리
+│   │   │   └── batch/            # 일괄 질의·골드 매칭·결과 내보내기
+│   │   ├── repositories/         # PostgreSQL·Qdrant 데이터 접근
+│   │   ├── clients/              # LLM·임베딩·Reranker·Sparse·ASR 연동
+│   │   ├── core/                 # 환경·실행 설정·객체 조립·HTTP·저장 경로
+│   │   ├── interfaces/           # 주요 구현체의 Protocol 계약
+│   │   ├── prompts/              # 답변 프롬프트 구성·템플릿
+│   │   ├── models/               # API·업무 데이터 모델
+│   │   └── utils/                # 권한·보안·인용 파싱·Kiwi·로그
+│   ├── excel_ingest/             # Excel 전용 추출기·IR·Markdown 출력·CLI
+│   ├── offline_evaluation/       # CLI 평가·비교·결과 보고서
+│   ├── migrations/               # Alembic 스키마 변경 이력
+│   ├── scripts/                  # 관리자 생성·이관·정합성 점검 도구
+│   └── tests/                    # 단위·통합·E2E 테스트
+├── adrag_frontend/
+│   ├── src/
+│   │   ├── views/                # 로그인·채팅·문서 관리·권한·통계·평가 화면
+│   │   ├── composables/          # 화면별 상태·업로드·채팅·음성·버전 처리
+│   │   ├── components/           # 출처·사진·시트·도면·버전 이력 등 UI
+│   │   ├── api/                  # HTTP·SSE·기능별 API 호출
+│   │   ├── router/               # URL 매핑·로그인·역할별 진입 제어
+│   │   ├── stores/               # 인증 상태
+│   │   ├── constants/            # 안내 문구·정책·평가 지표 상수
+│   │   ├── utils/                # 텍스트·시트·대화상자 유틸리티
+│   │   ├── styles/               # 평가·관리 화면 스타일
+│   │   └── assets/               # 브랜드 이미지
+│   └── tests/                    # 음성·버전·답변 이미지 관련 테스트
+├── docling-parser/
+│   ├── main.py                   # 독립 FastAPI 파서 서버
+│   ├── app/routes/               # 파싱 접수·작업 조회·자원 API
+│   ├── app/services/             # Docling 파싱·비동기 작업 관리
+│   ├── app/spreadsheets/         # OpenPyXL 파싱·IR·이미지·표시 형식 처리
+│   ├── app/resources/            # 추출 자원 보관·백엔드 전달
+│   ├── app/core/                 # 파서 설정
+│   └── tests/                    # 파서·Excel·자원 테스트
+├── vllm/app/                     # 개발 모델 실행 스크립트
+├── deploy/
+│   ├── webwas/                   # 웹·백엔드 서버 배포 구성
+│   ├── gpu/                      # 모델·파서 서버 배포 구성 및 준비 도구
+│   └── vector-db/                # 벡터 DB 서버 배포 구성
+├── docs/
+│   ├── design/                   # 설계·API 명세·운영 가이드·작업 보고서
+│   └── requirements/             # 요구사항 원본
+├── run_*.sh                      # ASR·TTS 등 개별 모델 실행 스크립트
+├── docker-compose.yml            # 운영 Backend·PostgreSQL·Qdrant
+├── docker-compose.dev.yml        # 개발 Backend·PostgreSQL·Qdrant
+└── .env.example                  # 환경 설정 견본
+```
+
+### 백엔드 모듈별 역할
+
+아래 경로는 `adrag_backend/app/` 기준입니다. 일반적인 API 처리는 `routes → services → repositories/clients`로 이어지며, 질의는 `graphs`, 문서 적재는 `parsers`와 `ingest`를 통해 처리합니다.
+
+| 모듈·주요 파일 | 기능과 연결 관계 |
+|---|---|
+| `routes/chat.py`, `query.py` | 채팅·질의 요청을 받아 RAG 처리와 응답을 연결합니다. |
+| `services/rag_service.py`, `graphs/rag_graph.py` | 질의 실행 진입점과 노드·조건 분기를 조립합니다. `state.py`는 요청별 상태, `dependencies.py`는 노드 의존성을 정의합니다. |
+| `graphs/nodes/`, `graphs/retrieval_engine.py` | 입력 검증, 가드레일, 질문 분석, 권한·버전 필터, 검색, 재정렬, 컨텍스트 구성, 답변·출처·사진 처리를 나눕니다. |
+| `services/ingest_service.py`, `ingest_jobs.py`, `ingest_pipeline.py` | 적재 요청·작업 실행·단계별 체크포인트·재시도·실패 보상을 관리합니다. PostgreSQL에 작업 상태를 저장하고 프로세스 내부 비동기 큐로 실행합니다. |
+| `parsers/processor.py`, `loaders/`, `chunkers/` | 파서·청커 레지스트리로 문서를 로딩하고 유형별 청크와 메타데이터를 만듭니다. |
+| `ingest/file_router.py`, `excel_runner.py`, `excel_chunks.py`, `excel_images.py`, `records.py` | 파일별 처리 경로를 고르고 Excel 추출 결과를 검색 청크·사진 연결·DB 레코드로 변환합니다. |
+| `ingest/excel_vlm/flowchart/`, `graphs/flow_intent.py` | Excel 흐름도 좌표·연결선과 공정 단계명을 보강하고 흐름 청크를 만듭니다. 질의 측에서는 흐름 관련 의도를 판별합니다. |
+| `routes/drawings.py`, `services/drawing_pipeline.py`, `ingest/drawing/` | 도면 업로드, DWG/DXF 변환, 엔티티·문자 추출, IR과 미리보기 저장을 담당합니다. |
+| `services/document_version_restore.py`, `embedding_profile.py`, `version_visibility.py` | 보존된 버전의 복원 가능 여부·검색 모델 호환성·자원 무결성을 확인하고 활성 버전과 검색 노출을 관리합니다. |
+| `services/spreadsheet_resource_service.py`, `parser_resource_puller.py`, `sheet_preview_service.py` | 추출 사진과 자원의 회수·보관·삭제·만료 정리, 시트 미리보기를 처리합니다. |
+| `routes/auth.py`, `admin_users.py`, `admin_departments.py`, `manager_members.py`, `utils/security.py` | 로그인, 사용자·부서·운영관리자 관리와 문서 접근 범위를 담당합니다. |
+| `routes/voice.py`, `clients/voice_asr_client.py` | 음성 인식·합성 API를 연결합니다. 프런트엔드의 녹음·전사 처리는 `useVoiceRecorder.js`와 연동됩니다. |
+| `services/stats_service.py`, `stats_common.py`, `query_recorder.py`, `query_outcome.py` | 질의 결과·토큰·피드백을 기록하고 관리자·사용자 통계에 사용할 데이터를 처리합니다. |
+| `evaluation/`, `routes/evaluation.py`, `routes/eval_batch.py` | 평가셋 생성·검수·병합, 검색/Full 평가, 일괄 질의, 지표 집계와 Excel 내보내기를 제공합니다. |
+| `repositories/` | 문서·작업·권한·질의·평가 데이터를 PostgreSQL에 저장하고, `vector_repository.py`로 Qdrant 검색·벡터 관리를 수행합니다. |
+| `core/config.py`, `runtime_settings.py`, `container.py`, `registry.py`, `http.py` | 환경 설정과 DB 실행 설정을 반영하고, 구현체 조립·LLM 등록·공유 HTTP 연결을 관리합니다. |
+| `interfaces/`, `clients/`, `prompts/` | 구현체의 호출 계약, 외부 모델 서버 호출, 답변 프롬프트 구성을 분리합니다. 구현체 교체 경계는 아래 **모듈화 구조**에 설명합니다. |
+
+### 프런트엔드 모듈별 역할
+
+경로는 `adrag_frontend/src/` 기준입니다. `views`가 화면을 구성하고 `composables`가 상태와 사용자 동작을 처리하며 `api`가 백엔드 호출을 담당합니다.
+
+| 기능 | 주요 모듈 |
+|---|---|
+| 로그인·역할별 화면 접근 | `views/LoginView.vue`, `stores/authStore.js`, `router/index.js`, `router/loginRedirect.js` |
+| 채팅·스트리밍·음성 질문 | `views/ChatView.vue`, `composables/useChatView.js`, `useVoiceRecorder.js`, `api/chatApi.js`, `chatStreamApi.js`, `voiceApi.js` |
+| 출처·사진·시트 보기 | `components/CitationPanel.vue`, `ChatImageGallery.vue`, `AuthenticatedImage.vue`, `ImageViewer.vue`, `SpreadsheetViewer.vue` |
+| 문서 업로드·관리·도면 결과 | `views/AdminView.vue`, `composables/useAdminDocuments.js`, `useDocumentUpload.js`, `components/DrawingResultDialog.vue`, `DrawingResultTable.vue` |
+| 문서 버전 이력·복원 | `composables/useDocumentVersions.js`, `useDocumentVersionRestore.js`, `components/DocumentVersionHistoryDialog.vue` |
+| 대화 주제·권한 관리 | `views/CollectionSettingsView.vue`, `UserPermissionsView.vue`, `composables/useCollectionSettings.js`, `useUserPermissions.js` |
+| 사용자·관리자 통계 | `views/StatisticsView.vue`, `AdminStatisticsView.vue`, `composables/useUserStatistics.js`, `useAdminStatistics.js` |
+| 평가셋·평가 실행·비교 | `views/EvalDatasetView.vue`, `EvalRunView.vue`, `EvalDashboardView.vue`, `composables/useEvalDatasets.js`, `useEvalRuns.js`, `useEvalDashboard.js`, `useEvalSettings.js`, `api/evalApi.js` |
+
+라우터는 일반 사용자·부서 운영관리자·관리자 역할에 따라 화면 진입을 제어합니다. 문서 관리·대화 주제 설정·부서 사용자 관리는 부서 운영관리자, 전체 사용자 권한·관리자 통계·평가 화면은 관리자 경로로 구성되어 있습니다. 실제 데이터 접근 권한은 백엔드에서 다시 검사합니다.
+
+### 처리 흐름과 구현 범위
+
+| 처리 | 모듈 흐름 |
+|---|---|
+| 질의·답변 | `routes/chat.py 또는 query.py → services/rag_service.py → graphs/rag_graph.py → 검색·재정렬·컨텍스트·답변·출처 → JSON/SSE 응답` |
+| 일반 문서 적재 | `routes/ingest.py → services/ingest_jobs.py → ingest_service.py → ingest_pipeline.py → parsers → 임베딩 → Qdrant·PostgreSQL 저장` |
+| Excel 전용 적재 | `ingest_pipeline.py → ingest/file_router.py → excel_runner.py → excel_ingest/ → 청크·사진·흐름도 보강 → 임베딩·저장` |
+| 별도 파서 사용 | `parsers/loaders/docling_loader.py → docling-parser API → 작업 결과·추출 자원 회수 → 백엔드 청킹·저장` |
+| 도면 적재 | `routes/drawings.py → 적재 작업 관리 → services/drawing_pipeline.py → ingest/drawing/ → 원본·IR·이미지·문서/버전 저장` |
+| 이전 버전 복원 | `복원 요청 → 작업 큐 → document_version_restore.py → 권한·보관 데이터 검증 → 활성 버전 전환·이력 저장` |
+| 평가 | `routes/evaluation.py → evaluation/dataset 또는 runner → adapters → 검색/모델/질의 그래프 → metrics → 결과 저장·내보내기` |
+
+Excel의 `EXCEL_PARSE_MODE=backend` 경로는 `adrag_backend/excel_ingest/`를 사용합니다. `docling` 경로는 별도 파서 서버를 호출하며, 서버 내부의 `app/spreadsheets/`는 OpenPyXL 기반 구조 파싱을 담당합니다. 두 추출기를 연결하는 백엔드 변환 로직은 `app/ingest/`에 있습니다.
+
+Excel 흐름도 보강은 `FLOWCHART_GEOM_ENABLED` 설정에 따라 좌표 기반 연결선 보강과 공정 단계명 매칭을 수행합니다. 이미지 생성은 `FLOWCHART_IMAGE_ENABLED`도 켜져 있을 때 수행합니다. `excel_vlm`에 VLM 클라이언트·프롬프트가 있지만, 현재 적재 파이프라인에는 VLM 호출이 연결되어 있지 않아 추가 판정이 필요한 항목은 대기 상태로 남습니다.
+
+도면 파이프라인은 임베딩·Qdrant 인덱싱·검색 청크 저장을 수행하지 않습니다. 현재 범위는 도면 정보 추출과 결과 조회이며, 도면 버전은 이전 버전 복원 대상에서도 제외됩니다. 일반 문서의 이전 버전 복원은 보존된 원본·사진·벡터 등을 검증한 뒤 활성 버전을 전환하며, 재파싱·재임베딩하지 않습니다.
 
 ## 빠른 시작
 
@@ -420,42 +553,6 @@ L40S 48GB 한 장은 **핵심 모델 3개의 입력 길이·동시성·배치를
 pgvector도 전문 검색·RRF·Cross-encoder를 결합할 수 있습니다. 2,560차원을 사용하는 경우 일반 vector HNSW의 2,000차원 한도와 halfvec 등 대안을 확인해야 합니다. 실제 컬렉션 차원은 설정·저장 데이터 기준으로 확인합니다.
 
 근거와 L40S 산정·평가 편향·비교 조건은 [검색·평가·GPU·pgvector 상세 분석](docs/design/RAG_구현현황_평가_GPU_pgvector_비교분석_20261109.md)에 정리했습니다.
-
-## 프로젝트 구조
-
-```text
-advanced-rag-voucher/
-├── adrag_backend/
-│   ├── app/
-│   │   ├── core/             # 설정·컨테이너·LLM 레지스트리·HTTP 풀
-│   │   ├── interfaces/       # 컴포넌트 계약
-│   │   ├── graphs/           # 상태·노드·분기·검색 채널·그래프
-│   │   ├── clients/          # 모델 서버·Sparse 인코더
-│   │   ├── routes/           # HTTP API
-│   │   ├── services/         # RAG·적재·문서·통계·자원 업무
-│   │   ├── repositories/     # PostgreSQL·Qdrant 저장 접근
-│   │   ├── parsers/          # 로더·판정·변환·청커
-│   │   ├── ingest/           # Excel·청크·사진·레코드 변환
-│   │   ├── evaluation/       # ports·adapters·dataset·metrics·runner
-│   │   ├── prompts/          # 프롬프트 구성
-│   │   ├── models/           # API·업무 모델
-│   │   └── utils/            # 보안·로그·Kiwi 등
-│   ├── excel_ingest/         # Excel 전용 추출
-│   ├── offline_evaluation/   # CLI 평가·골든셋·기록 결과
-│   ├── migrations/           # Alembic revision
-│   ├── scripts/              # 관리자·검증·이관 도구
-│   ├── tests/                # 단위·통합·E2E
-│   ├── main.py               # API 등록·시작·종료
-│   └── init_database.py      # 마이그레이션·초기화
-├── adrag_frontend/           # Vue 채팅·관리·통계·평가
-├── docling-parser/           # 별도 문서 파서 서버
-├── vllm/                    # 개발 모델 실행
-├── deploy/                  # 서버별 운영 배포
-├── docs/                    # 설계·분석·운영 문서
-├── docker-compose.yml       # Backend·PostgreSQL·Qdrant
-├── docker-compose.dev.yml   # 개발 Backend·PostgreSQL·Qdrant
-└── .env.example             # 환경 설정 견본
-```
 
 ## 개발 검증
 
