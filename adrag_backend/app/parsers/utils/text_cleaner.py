@@ -7,6 +7,26 @@ import html
 import re
 
 
+# 2026.12.16(sooyeon.choi) 추가 - 법령 개정 표기(<개정 …>, <신설 …>, <삭제 …>, <전문개정 …>)와
+# 부칙 공포번호(<제30256호, 2019. 12. 24.>)는 HTML 태그로 보지 않고 꺾쇠까지 그대로 둔다.
+# (기존 [개정신설삭제전부개정]은 글자 하나를 뜻하는 문자 클래스였고, 되돌릴 때 꺾쇠를 잘라냈다)
+_REVISION_MARK = re.compile(r'<\s*(?:전부개정|전문개정|일부개정|개정|신설|삭제|제\s*\d+\s*호)[^<>\n]*>')
+_TAG_EXCEPT_BR = re.compile(r'<(?!br\s*/?>)[^>]+>', re.IGNORECASE)
+_ANY_TAG = re.compile(r'<[^>]+>')
+
+
+def _remove_tags_keep_revisions(text: str, tag_pattern: re.Pattern) -> str:
+    """법령 개정 표기를 자리표시자로 빼 두고 태그를 지운 뒤 원문 그대로 되돌린다."""
+    kept: list = []
+
+    def keep(match):
+        kept.append(match.group(0))
+        return f"\x00REV{len(kept) - 1}\x00"
+
+    t = tag_pattern.sub("", _REVISION_MARK.sub(keep, text))
+    return re.sub(r"\x00REV(\d+)\x00", lambda m: kept[int(m.group(1))], t)
+
+
 def rm_unnecessary_char(text: str) -> str:
     """불필요 공백/개행 정리 + 특수문자 정규화 (헤더 패턴 보존)"""
     t = text
@@ -16,26 +36,8 @@ def rm_unnecessary_char(text: str) -> str:
     # 디코딩 후 기존 법령 개정 패턴(<개정...>) 보존 로직이 정상 동작한다.
     t = html.unescape(t)
 
-    # 법령 개정 정보 보존 (임시 플레이스홀더로 교체)
-    revision_placeholders = {}
-    revision_pattern = re.compile(r'<([개정신설삭제전부개정][^>]+)>')
-    placeholder_idx = 0
-
-    def replace_revision(match):
-        nonlocal placeholder_idx
-        placeholder = f'__REVISION_PLACEHOLDER_{placeholder_idx}__'
-        revision_placeholders[placeholder] = match.group(0)
-        placeholder_idx += 1
-        return placeholder
-
-    t = revision_pattern.sub(replace_revision, t)
-
-    # HTML 태그 제거 (<br> 제외)
-    t = re.sub(r'<(?!br\s*/?>)[^>]+>', '', t, flags=re.IGNORECASE)
-
-    # 법령 개정 정보 복원 (각도 괄호 제거: <개정 2022. 8. 18.> → 개정 2022. 8. 18.)
-    for placeholder, original in revision_placeholders.items():
-        t = t.replace(placeholder, original[1:-1])
+    # HTML 태그 제거 (<br> 제외). 2026.12.16(sooyeon.choi) 수정 - 법령 개정 표기는 꺾쇠까지 보존
+    t = _remove_tags_keep_revisions(t, _TAG_EXCEPT_BR)
 
     # NBSP, Zero-width 문자 제거
     t = t.replace("\u00a0", " ")
@@ -115,25 +117,8 @@ def preserve_line_breaks_in_text(text: str) -> str:
     t = text.replace('<br>', '\n').replace('<br/>', '\n').replace('<br />', '\n')
     t = t.replace('<BR>', '\n').replace('<BR/>', '\n').replace('<BR />', '\n')
 
-    # 법령 개정 정보 보존
-    revision_placeholders = {}
-    revision_pattern = re.compile(r'<([개정신설삭제전부개정][^>]+)>')
-    placeholder_idx = 0
-
-    def replace_revision(match):
-        nonlocal placeholder_idx
-        placeholder = f'__REVISION_PLACEHOLDER_SUB_{placeholder_idx}__'
-        revision_placeholders[placeholder] = match.group(0)
-        placeholder_idx += 1
-        return placeholder
-
-    t = revision_pattern.sub(replace_revision, t)
-    t = re.sub(r'<[^>]+>', '', t)
-
-    for placeholder, original in revision_placeholders.items():
-        t = t.replace(placeholder, original[1:-1])
-
-    return t
+    # 2026.12.16(sooyeon.choi) 수정 - 법령 개정 표기는 꺾쇠까지 보존하고 나머지 태그만 제거
+    return _remove_tags_keep_revisions(t, _ANY_TAG)
 
 
 # 볼드 처리된 법령 구조 마커 정규식 (** 제N조(제목) ** 형태)
@@ -167,13 +152,14 @@ def format_table_with_line_breaks(text: str) -> str:
         is_table_line = bool(re.match(r'^\s*\|', stripped))
 
         if is_table_line:
-            processed_line = re.sub(r'<(?!br\s*/?>)[^>]+>', '', line, flags=re.IGNORECASE)
+            # 2026.12.16(sooyeon.choi) 수정 - 표 칸 안의 법령 개정 표기도 보존
+            processed_line = _remove_tags_keep_revisions(line, _TAG_EXCEPT_BR)
             processed_line = re.sub(r' {2,}', ' ', processed_line)
             result_lines.append(processed_line)
         else:
             result_lines.append(preserve_line_breaks_in_text(line))
 
     result = "\n".join(result_lines)
-    result = re.sub(r'\n{2}', '\n', result)
+    # 2026.12.14(sooyeon.choi) 수정 - 문단 경계 빈 줄(\n\n)을 \n으로 줄이던 치환 삭제. 3줄 이상 빈 줄만 축약
     result = re.sub(r'\n{3,}', '\n\n', result)
     return result

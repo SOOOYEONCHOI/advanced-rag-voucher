@@ -23,11 +23,12 @@ _MIME_BY_EXT = {
 }
 
 
+# 2026.12.16(sooyeon.choi) 삭제 - (시트, image_id) → resource_id 조회(by_sheet_image·resource_ids_for): 사진 연결은
+#   항상 셀 위치 기준(link_excel_images)이라 Step image_ids로 찾던 경로는 실행되지 않았다(EXCEL_IMAGE_LINK_ALL 삭제)
 @dataclass
 class ExcelImagePlan:
-    """배치별 리소스 행과, 청크 연결용 (시트, image_id) → resource_id 목록."""
+    """배치별 리소스 행과 원본 바이트."""
     rows: list[dict[str, Any]] = field(default_factory=list)
-    by_sheet_image: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     _data: dict[str, bytes] = field(default_factory=dict)   # resource_id → 원본 바이트
     # 2026.10.22(sooyeon.choi) 추가 - 사진 전부 자동 연결: 배치 순서대로 (시트, placement, resource_id)
     items: list[tuple[str, dict[str, Any], str]] = field(default_factory=list)
@@ -89,7 +90,6 @@ def plan_excel_images(result, document_id: str, version_no: int, parse_job_id: s
                 "review_status": "needs_review" if placement.get("review_status") == "needs_review" else "auto",
             })
             plan._data[resource_id] = asset["data"]
-            plan.by_sheet_image.setdefault((sheet, placement.get("image_id")), []).append(resource_id)
             plan.items.append((sheet, placement, resource_id))
     return plan
 
@@ -130,25 +130,15 @@ def write_excel_images(plan: ExcelImagePlan, resource_service) -> int:
     for row in plan.rows:
         destination: Path = resource_service.resolve_relative_path(row["resource_path"])
         destination.parent.mkdir(parents=True, exist_ok=True)
-        for sub in ("renditions", "analyses"):
-            (destination.parent.parent / sub).mkdir(exist_ok=True)
+        # 2026.12.16(sooyeon.choi) 수정 - 분석 결과 폴더(analyses)는 만들지 않는다(분석 등록 API 삭제)
+        (destination.parent.parent / "renditions").mkdir(exist_ok=True)
         temporary = destination.with_suffix(destination.suffix + ".writing")
         temporary.write_bytes(plan._data[row["resource_id"]])
         os.replace(temporary, destination)
     return len(plan.rows)
 
 
-def resource_ids_for(plan: ExcelImagePlan, sheet: str | None, image_ids: list[str] | None) -> list[str]:
-    """Step 청크의 image_ids(sha256 앞 16자리)를 같은 시트의 배치 resource_id로 바꾼다(순서 유지, 중복 제거)."""
-    found: list[str] = []
-    for image_id in image_ids or []:
-        for resource_id in plan.by_sheet_image.get((sheet, image_id), []):
-            if resource_id not in found:
-                found.append(resource_id)
-    return found
-
-
-# ── 2026.10.22 추가(sooyeon.choi) - 사진 전부 자동 연결(EXCEL_IMAGE_LINK_ALL, R3-2) ──────────────────────────
+# ── 2026.10.22 추가(sooyeon.choi) - 사진 전부 자동 연결(R3-2, 2026.12.16 EXCEL_IMAGE_LINK_ALL 삭제로 항상 적용) ──────────────────────────
 # 장식·양식 머리글을 뺀 모든 사진을, 청크 내용이 놓인 셀 위치 기준으로 청크에 연결한다(검수 화면 없음, UI-15 1차 제외).
 #   1. step       : 파서가 Step을 정한 사진 → 같은 Step 번호 청크(행 범위에 사진 시작 행이 드는 청크 우선)
 #   2. row_overlap: 사진 행 범위와 겹치는 청크 전부

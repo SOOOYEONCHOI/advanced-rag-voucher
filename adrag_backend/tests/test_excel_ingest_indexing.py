@@ -54,10 +54,9 @@ def make_sop_workbook(path: Path, tmp_path: Path) -> Path:
 
 
 def backend_settings(md_dir: Path):
-    return SimpleNamespace(
-        excel_parse_mode="backend", md_save_dir=str(md_dir), excel_md_keep_last=5,
-        excel_xls_convert_timeout=120, resource_delivery="pull", max_chunk_size=300,
-    )
+    from excel_ingest_fakes import EXCEL_SETTINGS
+
+    return SimpleNamespace(**EXCEL_SETTINGS, md_save_dir=str(md_dir), max_chunk_size=300)
 
 
 # ── 청크 변환 ────────────────────────────────────────────────────────────────
@@ -176,7 +175,7 @@ async def test_docling_path_writes_common_chunk_records(tmp_path, monkeypatch):
     """A-2: docling 결과(PDF)도 같은 청크 레코드·결정적 ID로 기록된다."""
     monkeypatch.setattr(
         ingest_pipeline, "get_settings",
-        lambda: SimpleNamespace(excel_parse_mode="docling", resource_delivery="pull"),
+        lambda: SimpleNamespace(),
     )
     pdf = tmp_path / "manual.pdf"
     pdf.write_bytes(b"%PDF-1.7 fixture")

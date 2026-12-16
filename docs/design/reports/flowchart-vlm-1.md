@@ -15,7 +15,7 @@
 | 신규 | `adrag_backend/tests/test_excel_vlm_flowchart_geometry.py` | 합성 drawing XML 단위 테스트 13개 |
 | 수정 | `docs/design/01_결정사항_변경로그.md` | D-24 추가 |
 | 수정 | `docs/design/흐름도_VLM_보강_설계_v0.2.md` | 허용 오차 실측(§5.1), 앵커 보정, 라벨 규칙, 결정 1·4·6·8 반영 |
-| 이동 | `docs/design/backup/` | 이전 설계 2개(`흐름도_VLM_보강_설계_v0.1.md`, `엑셀_흐름도_VLM_분기처리_설계_v0.1.md`) |
+| 이동(당시) | `docs/design/backup/` | 이전 설계 2개(흐름도 VLM 보강 v0.1, 엑셀 흐름도 VLM 분기처리 v0.1). v0.2 통합 후 2026-12-15 정리했으며 형상관리 이력에서 확인한다. |
 
 - **적재 파이프라인·설정·DB는 바꾸지 않았다.** `excel_ingest/`도 그대로다(가져다 쓰기만). 현재 등록 동작은 이전과 같다.
 
@@ -52,7 +52,7 @@ pytest -q tests/test_excel_vlm_flowchart_geometry.py tests/test_excel_ingest_rou
 없음.
 
 ## 5. 되돌리는 방법
-신규 파일 7개(`app/ingest/excel_vlm/`, `scripts/try_excel_vlm.py`, `tests/test_excel_vlm_flowchart_geometry.py`)를 지우면 된다. 다른 코드가 이 모듈을 부르지 않는다. 문서는 변경로그 D-24 절·표 행·이력 행을 지우고 `backup/`의 v0.1 두 개를 원래 위치로 옮긴다.
+신규 파일 7개(`app/ingest/excel_vlm/`, `scripts/try_excel_vlm.py`, `tests/test_excel_vlm_flowchart_geometry.py`)를 지우면 된다. 다른 코드가 이 모듈을 부르지 않는다. 문서는 변경로그 D-24 절·표 행·이력 행을 지우고 통합 전 v0.1 두 개를 형상관리 이력에서 복원한다(2026-12-15 문서 정리로 backup 사본 삭제).
 
 ## 6. 남은 이슈
 1. **다음 단계(설계 §12.5-2)**: L3 렌더링 사전 실험. 로컬 Windows에는 LibreOffice가 없어 WSL dev 컨테이너(`sheet_preview_worker.py`)에서 해야 한다. 확인할 것: 도형·연결선·`[N..]` ID가 PNG에 보이는지, ID를 붙여 줄바꿈이 바뀌는지, 미리보기 강조 표시가 들어가는지.

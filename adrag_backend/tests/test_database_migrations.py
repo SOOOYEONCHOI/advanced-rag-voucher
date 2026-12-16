@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from app.repositories import database
 from app.repositories.database import Row, get_database_manager
 
-# 2026.10.16 수정 - Phase 1.5 재구현(설계 docs/design/phase-1_5_PostgreSQL_전환_설계.md 3.5):
+# 2026.10.16 수정 - Phase 1.5 재구현(전환 기록 docs/design/reports/phase-1_5.md):
 #   현재 소스 기준 0001_baseline = 24테이블
 # 2026.10.16 수정 - 0002_schema_hardening(테이블 추가 없음), 0003(Phase 2): 버전·청크·청크↔사진·흐름도·staging +5
 # 2026.10.19 수정 - 0004(UI-12 모델명)·0005(최신본 변경): 테이블 추가 없음

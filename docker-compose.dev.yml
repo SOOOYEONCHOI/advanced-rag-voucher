@@ -30,40 +30,19 @@ services:
       - "8081:8081"
     env_file:
       - .env                              # .env 기본값 로드
+    # 2026.12.16(sooyeon.choi) 수정 - 설정값 정비: 앱 설정은 env_file(.env)로만 넘긴다.
+    #   environment에는 컨테이너 안에서만 달라지는 값(서비스 이름 주소·포트, TZ)과 dev 전용 값만 둔다.
+    #   (.env 키를 ${X}로 다시 나열하던 줄 삭제 — 값이 없으면 빈 문자열로 덮여 숫자 설정이 기동 오류를 냈다)
     environment:
       - TZ=Asia/Seoul
-      # ── vLLM: 외부 서버 고정 (environment가 env_file보다 우선 적용) ──────
-      - VLLM_API_URL=${VLLM_API_URL}
-      - EMBEDDING_API_URL=${EMBEDDING_API_URL}
-      - RERANKER_API_URL=${RERANKER_API_URL}
       # ── Qdrant: 로컬 컨테이너 서비스명 ──────────────────────────────────
       - QDRANT_HOST=qdrant-dev
       - QDRANT_PORT=6333
       # ── PostgreSQL: 로컬 컨테이너 서비스명 (2026.09.29 파일 DB → PostgreSQL 전환) ──
       - POSTGRES_HOST=postgres-dev
       - POSTGRES_PORT=5432
-      # ── 모델 캐시: 컨테이너 내부 경로로 고정 (named volume 사용) ─────────
-      - HF_CACHE_DIR=/root/.cache/huggingface
-      # ── spreadsheet resource 저장 (2026.08.27 sooyeon.choi 추가) ─────────
-      # 값은 .env에서 관리한다.
-      - RESOURCE_STORAGE_ROOT=${RESOURCE_STORAGE_ROOT}
-      - RESOURCE_INTERNAL_API_KEY=${RESOURCE_INTERNAL_API_KEY}
-      # 2026.08.28(sooyeon.choi) 추가 - 파서가 resource를 회신할 이 백엔드 주소
-      - BACKEND_CALLBACK_URL=${BACKEND_CALLBACK_URL}
-      - RESOURCE_DELIVERY=${RESOURCE_DELIVERY:-pull}
-      - RESOURCE_MAX_UPLOAD_BYTES=${RESOURCE_MAX_UPLOAD_BYTES}
-      - RESOURCE_STAGING_TTL_HOURS=${RESOURCE_STAGING_TTL_HOURS}
-      # 2026.10.12 추가 - Phasdev는 엑셀을 excel_ingest(backend)로 처리 — 역할·Step 기반 이미지 답변 확인용
-      #   (.env에 EXCEL_PARSE_MODE가 있으면 그 값. 컨테이너에 LibreOffice가 없어 .xls 업로드는 "LibreOffice 필요" 오류)
-      - EXCEL_PARSE_MODE=${EXCEL_PARSE_MODE}
-      - LOG_LEVEL=${LOG_LEVEL}
-      - LOG_RETENTION_DAYS=${LOG_RETENTION_DAYS}
-      - LOG_ERROR_RETENTION_DAYS=${LOG_ERROR_RETENTION_DAYS}
       # 2026.10.20 추가 - D-19: 기동 시 활성 관리자가 없으면 .env의 ADMIN_PASSWORD로 관리자 자동 생성
-      #   (아이디는 DEV_BOOTSTRAP_ADMIN_ID, 기본 admin. ADMIN_PASSWORD는 env_file로 전달. dev compose에서만 켠다)
-      - DEV_BOOTSTRAP_ADMIN=${DEV_BOOTSTRAP_ADMIN}
-      - DEV_BOOTSTRAP_ADMIN_ID=${DEV_BOOTSTRAP_ADMIN_ID}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      #   (DEV_BOOTSTRAP_ADMIN·DEV_BOOTSTRAP_ADMIN_ID·ADMIN_PASSWORD는 env_file로 전달. dev compose에서만 켠다)
       # 2026.12.01(sooyeon.choi) 추가 - 빈 DB(postgres 볼륨 새로 만듦)로 기동하면 DB에 등록되지 않은 Qdrant 데이터(컬렉션·문서 포인트)를
       #   지운다. Qdrant 볼륨은 남아 예전 포인트가 검색에 섞이기 때문. 끄려면 .env에 DEV_RESET_QDRANT_ON_FRESH_DB=false
       - DEV_RESET_QDRANT_ON_FRESH_DB=${DEV_RESET_QDRANT_ON_FRESH_DB:-true}

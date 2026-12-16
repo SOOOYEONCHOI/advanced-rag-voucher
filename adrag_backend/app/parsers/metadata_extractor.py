@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .config import DEFAULT_CONFIG
 from .metadata_schema import (
     ChunkMeta,
     DocumentMeta,
@@ -95,8 +96,15 @@ def extract_doc_title(text: str, doc_type: str) -> str:
         if re.match(r"^\d+\.\s+", first):
             return first
 
+    # 2026.12.14(sooyeon.choi) 수정 - 일반 청크의 목차 접두어("[목차: …]")는 건너뛰고, docling 헤더("## ")도 제목 후보로 본다
+    # 2026.12.16(sooyeon.choi) 수정 - 접두어 판정은 설정 header_path_format의 앞뒤 문자열로 한다
+    head, _, tail = DEFAULT_CONFIG.header_path_format.partition("{path}")
+    first = lines[0].strip()
+    if head.strip() and first.startswith(head.strip()) and first.endswith(tail.strip()):
+        lines = [l for l in lines[1:] if l.strip()] or lines
+
     for line in lines[:10]:
-        if line.startswith("# "):
+        if re.match(r"^#{1,6}\s", line):
             return line.lstrip("# ").strip()
 
     return lines[0].strip()[:80]

@@ -3,7 +3,8 @@
 
 레퍼런스: reference_code/Chatbot_Backend_v1/app/services/pdf_chunking/pipeline/processor.py
 
-PDF뿐 아니라 DOCX/PPTX/XLSX/이미지 등 다양한 포맷을 지원합니다.
+PDF뿐 아니라 DOCX/PPTX/이미지 등 다양한 포맷을 지원합니다.
+2026.12.16(sooyeon.choi) 수정 - 엑셀은 엑셀 전용 처리기(app/ingest/excel_*)에서만 처리한다(스프레드시트 청커·변환기 삭제).
 파일 확장자에 따라 적절한 로더를 선택하고, 문서 유형(법령/매뉴얼/일반)을
 자동 판정하여 최적의 청킹 전략을 적용합니다.
 """
@@ -16,14 +17,12 @@ from .models import LCDocument, MdMeta, DocumentTypeDecision
 from .config import ChunkingConfig
 from app.core.config import get_settings
 from .utils.converter import markdown_to_langchain
-from .utils.spreadsheet_converter import spreadsheet_to_documents
+from .utils.header_promoter import strip_docling_heading_marks
 from .detectors.law import is_law_like, count_law_signals
 from .detectors.manual import count_manual_signals, is_manual_like, manual_score
 from .chunkers.general import split_general_markdown
 from .chunkers.law import split_law_markdown
 from .chunkers.manual import split_manual_markdown
-from .chunkers.spreadsheet import split_spreadsheet_documents
-from .spreadsheet_contract import OOXML_SPREADSHEET_EXTENSIONS
 from .document_types import (
     DocumentTypeSource,
     normalize_requested_doc_type,
@@ -134,10 +133,7 @@ def _chunk_manual(docs: List[LCDocument], config: ChunkingConfig) -> List[LCDocu
 
 
 def _chunk_general(docs: List[LCDocument], config: ChunkingConfig) -> List[LCDocument]:
-    # 일반 문서는 header_path 불필요
-    for doc in docs:
-        if doc.metadata and "header_path" in doc.metadata:
-            doc.metadata["header_path"] = None
+    # 2026.12.14(sooyeon.choi) 수정 - header_path None 초기화 제거. 일반 청커가 docling 헤더로 경로를 만든다
     return split_general_markdown(
         docs,
         chunk_size=config.general_chunk_size,
@@ -147,19 +143,11 @@ def _chunk_general(docs: List[LCDocument], config: ChunkingConfig) -> List[LCDoc
     )
 
 
-def _chunk_spreadsheet(
-    docs: List[LCDocument], config: ChunkingConfig
-) -> List[LCDocument]:
-    # 2026.08.27(sooyeon.choi) 수정 - IR block/record 기반 Excel 전용 청킹
-    return split_spreadsheet_documents(docs, config)
-
-
 # 문서 유형 → 청커 (Chunker 계약: (docs, config) → chunks)
 CHUNKER_REGISTRY: Dict[str, Any] = {
     "law": _chunk_law,
     "manual": _chunk_manual,
     "general": _chunk_general,
-    "spreadsheet": _chunk_spreadsheet,
 }
 
 
@@ -178,7 +166,6 @@ class DocumentChunkingProcessor:
     - DOCX : Docling API (Phase 2)
     - PPTX : Docling API (Phase 3)
     - 이미지: Docling API (Phase 4)
-    - XLSX : Docling API (Phase 5)
     """
 
     def __init__(self, config: Optional[ChunkingConfig] = None):
@@ -192,7 +179,6 @@ class DocumentChunkingProcessor:
         self,
         file_path: str,
         md_meta: Optional[MdMeta] = None,
-        document_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         파일을 처리하여 청킹 결과를 반환합니다.
@@ -222,11 +208,7 @@ class DocumentChunkingProcessor:
             loader = _get_loader(file_path, self.config)
             load_start = time.perf_counter()
             logger.info("[PARSE][step=load] 시작 loader=%s", type(loader).__name__)
-            # 2026.08.27(sooyeon.choi) 추가 - Excel IR document_id 계약 전달
-            if ext in OOXML_SPREADSHEET_EXTENSIONS:
-                md_meta = loader.load(file_path, document_id=document_id)
-            else:
-                md_meta = loader.load(file_path)
+            md_meta = loader.load(file_path)
             logger.info(
                 "[PARSE][step=load] 완료loader=%s pages=%s elapsed=%.2fs",
                 type(loader).__name__,
@@ -242,27 +224,14 @@ class DocumentChunkingProcessor:
 
         total_pages = len(md_meta)
 
-        if ext in OOXML_SPREADSHEET_EXTENSIONS:
-            # 2026.08.27(sooyeon.choi) 수정 - backend에서도 IR 단일 처리 경로 식별
-            spreadsheet_meta = md_meta[0].get("metadata", {}) if md_meta else {}
-            logger.info(
-                "[PARSE][step=spreadsheet_engine] processing_engine=%s processing_path=%s",
-                spreadsheet_meta.get("processing_engine") or "ir",
-                spreadsheet_meta.get("processing_path") or "structured_ir",
-            )
-
         # 2. LCDocument 변환 (헤더 승격, 텍스트 정제 포함)
         convert_start = time.perf_counter()
-        # 2026.08.27(sooyeon.choi) 추가 - Excel은 IR converter로 보내고 Markdown 재파싱 금지
-        if ext in OOXML_SPREADSHEET_EXTENSIONS:
-            docs = spreadsheet_to_documents(md_meta, source_path=file_path)
-        else:
-            docs = markdown_to_langchain(
-                md_meta,
-                flatten_tables=self.config.flatten_tables,
-                source_path=file_path,
-                extract_header_path=True,
-            )
+        docs = markdown_to_langchain(
+            md_meta,
+            flatten_tables=self.config.flatten_tables,
+            source_path=file_path,
+            extract_header_path=True,
+        )
         logger.info(
             "[PARSE][step=preprocess] 완료 docs=%s elapsed=%.2fs",
             len(docs),
@@ -270,12 +239,12 @@ class DocumentChunkingProcessor:
         )
 
         # 3. 문서 유형 판정
-        first_page_text = docs[0].page_content if docs else ""
-        sample_text = "\n".join(
+        # 2026.12.14(sooyeon.choi) 수정 - docling 헤더 표시를 뗀 텍스트로 판정(헤더를 지우던 수정 전과 같은 입력)
+        first_page_text = strip_docling_heading_marks(docs[0].page_content) if docs else ""
+        sample_text = strip_docling_heading_marks("\n".join(
             d.page_content for d in docs[:min(self.config.sample_pages, len(docs))]
-        )
+        ))
 
-        is_spreadsheet = ext in OOXML_SPREADSHEET_EXTENSIONS
         requested_doc_type = normalize_requested_doc_type(self.config.requested_doc_type)
         validate_document_type_compatibility(ext, requested_doc_type)
         decision = self._resolve_document_type(
@@ -283,7 +252,6 @@ class DocumentChunkingProcessor:
             extension=ext,
             sample_text=sample_text,
             first_page_text=first_page_text,
-            is_spreadsheet=is_spreadsheet,
             sample_document_count=min(self.config.sample_pages, len(docs)),
         )
         law_flag = decision.effective_doc_type == "law"
@@ -333,7 +301,6 @@ class DocumentChunkingProcessor:
         extension: str,
         sample_text: str,
         first_page_text: str,
-        is_spreadsheet: bool,
         sample_document_count: int,
     ) -> DocumentTypeDecision:
         if requested_doc_type != "auto":
@@ -344,17 +311,6 @@ class DocumentChunkingProcessor:
                 law_detected=requested_doc_type == "law",
                 manual_detected=requested_doc_type == "manual",
                 detector_details=None,
-            )
-
-        if is_spreadsheet:
-            return DocumentTypeDecision(
-                requested_doc_type="auto",
-                effective_doc_type="spreadsheet",
-                source=DocumentTypeSource.FILE_EXTENSION.value,
-                detector_details={
-                    "detector_skipped": True,
-                    "reason": "ooxml_spreadsheet_extension",
-                },
             )
 
         detect_start = time.perf_counter()

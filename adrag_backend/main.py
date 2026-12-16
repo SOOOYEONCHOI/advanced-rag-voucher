@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.config import get_settings
+from app.core.config import find_ignored_env_keys, get_settings
 # 2026.07.16(sooyeon.choi) 추가 - 공유 httpx.AsyncClient 종료 훅 (B6)
 from app.core.http import close_shared_async_client
 from app.routes.chat import router as chat_router
@@ -61,30 +61,19 @@ _SESSION_CLEANUP_INTERVAL_SECONDS = 60 * 60 * 24
 
 
 def _cleanup_spreadsheet_resources() -> None:
-    """만료 staging 정리와 resource 저장소 사용량 기록."""
+    """삭제 실패 resource 재시도와 resource 저장소 사용량 기록."""
     started = time.perf_counter()
     # 2026.08.27(sooyeon.choi) 추가 - 운영 cleanup/metric
     root = Path(settings.resource_storage_root)
     if not root.is_absolute():
         root = Path(__file__).resolve().parent / root
-    service = SpreadsheetResourceService(
-        root,
-        SpreadsheetResourceRepository(),
-        settings.resource_max_upload_bytes,
-    )
-    # 2026.08.27(sooyeon.choi) 수정 - 실행 중 job 제외와 삭제 실패 재시도를 함께 수행
-    removed = service.cleanup_expired_staging(
-        settings.resource_staging_ttl_hours,
-        active_parse_job_ids=SpreadsheetResourceService.active_parse_job_ids(
-            settings.resource_staging_ttl_hours
-        ),
-    )
+    # 2026.12.16(sooyeon.choi) 수정 - 파서 staging 만료 정리 삭제(docling 스프레드시트 경로 삭제로 staging이 생기지 않음)
+    service = SpreadsheetResourceService(root, SpreadsheetResourceRepository())
     deletion = service.retry_pending_deletions()
     usage = service.usage()
     logger.info(
-        "event=resource_cleanup status=completed removed_staging=%s retried_deletions=%s "
+        "event=resource_cleanup status=completed retried_deletions=%s "
         "removed_orphan_dirs=%s resource_count=%s disk_bytes=%s elapsed_ms=%s",
-        removed,
         deletion["retried_documents"],
         deletion["removed_orphan_dirs"],
         usage["resource_count"],
@@ -194,6 +183,13 @@ async def lifespan(app: FastAPI):
     # 2026.10.16 추가 - Phase 1.5: DB 스키마가 Alembic head가 아니면 기동하지 않는다(자동 변경 없음, N-10)
     revision = await asyncio.to_thread(ensure_schema_ready)
     logger.info(f"[DB] PostgreSQL 스키마 확인 완료 (revision={revision})")
+    # 2026.12.16(sooyeon.choi) 추가 - 읽지 않는 설정 키(내부 기본값·삭제 키)가 환경 변수·.env 에 남아 있으면 키 이름만 경고
+    ignored_keys = find_ignored_env_keys()
+    if ignored_keys:
+        logger.warning(
+            "event=config_ignored_keys count=%d keys=%s (.env 에서 지워도 됨, 설정값 정비 보고서 config-refactoring.md)",
+            len(ignored_keys), ",".join(ignored_keys),
+        )
     # 2026.04.21(sooyeon.choi) 추가 - Kiwi 워밍업: 첫 요청 시 초기화로 발생하는 ~2100ms 지연 방지
     await asyncio.to_thread(get_kiwi)
     logger.info("[워밍업] Kiwi 형태소 분석기 초기화 완료")

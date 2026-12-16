@@ -60,8 +60,7 @@ def env(tmp_path, monkeypatch):
     from excel_ingest_fakes import make_ingest_service
 
     monkeypatch.setattr(ingest_pipeline, "get_settings", lambda: SimpleNamespace(
-        excel_parse_mode="docling", md_save_dir="", excel_md_keep_last=5, excel_xls_convert_timeout=120,
-        resource_delivery="pull", max_chunk_size=800,
+        md_save_dir="", excel_md_keep_last=5, excel_xls_convert_timeout=120, max_chunk_size=800,
     ))
     service = make_ingest_service(tmp_path / "xl_res", tmp_path / "chunk", vector_repo=_fake_vectors())
     service._parse_and_chunk = lambda *a, **k: _parse_result(2, 3, "v1")
@@ -77,7 +76,7 @@ def env(tmp_path, monkeypatch):
     principal = dict(user_id="owner", is_admin=False)
     permissions = {"owner": ["documents"], "other": ["documents"]}
     monkeypatch.setattr(ingest, "get_settings", lambda: SimpleNamespace(
-        uploaded_files_base_dir=str(tmp_path / "instance" / "data"), excel_parse_mode="docling",
+        uploaded_files_base_dir=str(tmp_path / "instance" / "data"),
         document_version_replace_enabled=True,
     ))
     monkeypatch.setattr(ingest, "MetadataRepository", lambda *_: SimpleNamespace(

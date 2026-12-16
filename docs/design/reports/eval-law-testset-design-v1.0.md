@@ -8,7 +8,7 @@
 
 - 작성일: 2026-11-19 (sooyeon.choi)
 - 근거: AI+ 인증 시험 합의서(시험 1~4), 2026-11-19 사용자 결정
-- 관련: `eval-batch-query-design-v1.0.md`(일괄 질의·정답 대조), `eval-llm-judge-design-v1.0.md`(3종 심사)
+- 관련: `eval-batch-query-design-v1.0.md`(일괄 질의·정답 대조), `eval-llm-judge-design-v2.0.md`(심사 모델 1종 선택·PASS/FAIL)
 
 ## 1. 목적과 결정 사항
 

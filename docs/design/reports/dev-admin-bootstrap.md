@@ -19,7 +19,7 @@
 | `adrag_backend/tests/test_dev_admin_bootstrap.py` (신규) | 7건: 생성 / 관리자 있음 / 비밀번호 없음·빈 값·짧음 / 일반 사용자 승격 안 함 / 운영 DB 거부 |
 | `.env.example` (신규) | `.env`의 변수 이름 전부 + `ADMIN_PASSWORD`·`DEV_BOOTSTRAP_ADMIN_ID`·`EXCEL_PARSE_MODE`. 실제 값 없음(필수/선택 표시) |
 | `README.md` | 빠른 시작 2~4절, 접속 정보 표 |
-| `docs/design/phase-1_5_PostgreSQL_전환_설계.md` | 4.4 시드 보충, 6.2 이관 절차 6-1단계 |
+| PostgreSQL 전환 설계(2026-12-15 삭제, 형상관리 이력 참조) | 4.4 시드 보충, 6.2 이관 절차 6-1단계 |
 | `docs/design/01_결정사항_변경로그.md` | D-19 |
 | `CLAUDE.md` §5 | `create_admin.py` 줄 보충 |
 

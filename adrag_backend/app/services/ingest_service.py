@@ -241,13 +241,13 @@ class IngestService:
         # 2026.10.30(sooyeon.choi) 수정 - 저장소 생성을 get_original_file_storage()로 통일
         self._file_manager = get_original_file_storage(self.settings)
         # 2026.08.27(sooyeon.choi) 추가 - parser resource staging/commit/delete 연결
+        # 2026.12.16(sooyeon.choi) 수정 - 엑셀·도면 사진 저장과 문서 삭제에만 쓴다(파서 staging 삭제)
         resource_root = Path(self.settings.resource_storage_root)
         if not resource_root.is_absolute():
             resource_root = Path(__file__).resolve().parents[2] / resource_root
         self.resource_service = SpreadsheetResourceService(
             root=resource_root,
             repository=SpreadsheetResourceRepository(db=self.db),
-            max_upload_bytes=self.settings.resource_max_upload_bytes,
         )
 
     # ── 유효성 검증 ────────────────────────────────────────────────────────
@@ -276,7 +276,6 @@ class IngestService:
         filename: str,
         parser_type: str,
         chunk_size: Optional[int],
-        document_id: Optional[str] = None,
         requested_doc_type: str = "auto",
     ) -> Dict[str, Any]:
         """문서를 파싱하고 청킹한다. 결과가 없으면 ValueError를 발생시킨다."""
@@ -292,7 +291,7 @@ class IngestService:
         processor = DocumentChunkingProcessor(ChunkingConfig(**config_kwargs))
         parse_start = time.perf_counter()
         logger.info("[PARSE][step=process] 시작 filename=%s parser=%s", filename, parser_type)
-        parse_result = processor.process(file_path, document_id=document_id)
+        parse_result = processor.process(file_path)
 
         if not parse_result["chunks"]:
             if requested_doc_type != "auto":

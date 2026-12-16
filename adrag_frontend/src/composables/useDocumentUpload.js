@@ -1,8 +1,10 @@
 import { computed, onScopeDispose, ref, watch } from 'vue';
 
 export const MAX_UPLOAD_FILES = 10;
-const OOXML_EXTENSIONS = new Set(['xlsx', 'xlsm', 'xltx', 'xltm']);
-const SUPPORTED_EXTENSIONS = new Set(['pdf', 'docx', 'doc', 'pptx', 'ppt', ...OOXML_EXTENSIONS, 'png', 'jpg', 'jpeg', 'tiff', 'bmp', 'webp']);
+// 2026.12.16(sooyeon.choi) 수정 - 엑셀 확장자는 서버(/ingest/options의 excel_ingest_extensions)에서 받는다.
+//   엑셀은 .xls·서식 파일까지 모두 엑셀 전용 처리기로 처리되며 문서 유형·파서 선택과 관계없다.
+const SUPPORTED_EXTENSIONS = new Set(['pdf', 'docx', 'doc', 'pptx', 'ppt', 'png', 'jpg', 'jpeg', 'tiff', 'bmp', 'webp']);
+const EXCEL_MAX_BYTES = 100 * 1024 * 1024;
 // 2026.10.02(woojin.jung) 수정 - 문서별 진행 막대를 처리 단계 스텝 인디케이터로 변경
 export const UPLOAD_STEPS = [
   { key: 'prepare', label: '파일 준비', jobSteps: ['validate', 'parse'] },
@@ -70,8 +72,7 @@ export const useDocumentUpload = ({ form, api, onCompleted, onSettled }) => {
   const pendingItems = computed(() => uploadItems.value.filter(isPending));
   const submissionItems = computed(() => uploadItems.value.filter(canSubmit));
 
-  // 2026.10.16(sooyeon.choi) 추가 - 서버가 엑셀 전용 처리기(backend 모드)를 쓰면 해당 확장자는
-  //   문서 유형·파서 선택과 관계없이 전용 처리기로 처리된다. 조회 실패 시 기존 동작(docling) 유지.
+  // 2026.10.16(sooyeon.choi) 추가 - 엑셀 전용 처리기가 받는 확장자는 문서 유형·파서 선택과 관계없이 전용 처리기로 처리된다.
   const excelIngestExtensions = ref([]);
   const drawingIngestExtensions = ref([]);
   const drawingMaxUploadMb = ref(100);
@@ -181,19 +182,11 @@ export const useDocumentUpload = ({ form, api, onCompleted, onSettled }) => {
     }
     // 2026.10.16(sooyeon.choi) 추가 - 엑셀 전용 처리기 대상은 문서 유형·파서 조건을 보지 않는다.
     if (isExcelIngestFile(item)) {
-      return item.size > 100 * 1024 * 1024 ? 'Excel 파일은 100 MiB 이하여야 합니다.' : '';
+      return item.size > EXCEL_MAX_BYTES ? 'Excel 파일은 100 MiB 이하여야 합니다.' : '';
     }
-    if (ext === 'xls') return 'XLS 파일은 XLSX 형식으로 변환한 뒤 업로드하세요.';
     if (!SUPPORTED_EXTENSIONS.has(ext)) return `지원하지 않는 파일 형식: .${ext}`;
     if (form.parserType === 'pdfplumber' && ext !== 'pdf') return 'pdfplumber는 PDF 파일만 지원합니다.';
-    if (OOXML_EXTENSIONS.has(ext)) {
-      if (item.size > 100 * 1024 * 1024) return 'Excel 파일은 100 MiB 이하여야 합니다.';
-      if (['law', 'manual', 'general'].includes(form.documentType)) {
-        return "Excel 파일은 문서 유형을 '자동' 또는 '스프레드시트'로 선택하세요.";
-      }
-    } else if (form.documentType === 'spreadsheet') {
-      return '스프레드시트 유형은 XLSX, XLSM, XLTX, XLTM 파일만 지원합니다.';
-    }
+    if (form.documentType === 'spreadsheet') return '스프레드시트 유형은 Excel 파일만 지원합니다.';
     return '';
   };
   // 2026.11.09(woojin.jung) 추가 - [최신본 변경] 새 파일 검사(전송 전에 막을 수 있는 것만).
@@ -201,14 +194,12 @@ export const useDocumentUpload = ({ form, api, onCompleted, onSettled }) => {
   const replacementFileError = (file) => {
     if (!file) return '';
     const ext = fileExtension(file.name);
-    const tooLarge = file.size > 100 * 1024 * 1024 ? 'Excel 파일은 100 MiB 이하여야 합니다.' : '';
     if (drawingIngestExtensions.value.includes(ext)) {
       return file.size > drawingMaxUploadMb.value * 1024 * 1024 ? `도면 파일은 ${drawingMaxUploadMb.value} MiB 이하여야 합니다.` : '';
     }
-    if (excelIngestExtensions.value.includes(ext)) return tooLarge;
-    if (ext === 'xls') return 'XLS 파일은 XLSX 형식으로 변환한 뒤 업로드하세요.';
+    if (excelIngestExtensions.value.includes(ext)) return file.size > EXCEL_MAX_BYTES ? 'Excel 파일은 100 MiB 이하여야 합니다.' : '';
     if (!SUPPORTED_EXTENSIONS.has(ext)) return `지원하지 않는 파일 형식: .${ext}`;
-    return OOXML_EXTENSIONS.has(ext) ? tooLarge : '';
+    return '';
   };
   const documentTypeCompatibilityError = computed(() => (submissionItems.value.some((item) => validationError(item)) ? '파일별 오류를 확인하고 파일 또는 공통 옵션을 수정하세요.' : ''));
   // 2026.10.19(sooyeon.choi) 추가 - 파일별 모델명 검증(전송 전·접수 거절 행만 수정·검증, 처리 중 행은 잠금)

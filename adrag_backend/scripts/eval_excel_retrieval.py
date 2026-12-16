@@ -66,7 +66,6 @@ def _prepare_environment(work: Path) -> str:
     ).render_as_string(hide_password=False)
     os.environ.update(
         DATABASE_URL=str(url),
-        EXCEL_PARSE_MODE="backend",
         RESOURCE_STORAGE_ROOT=str(work / "xl_res"),
         MD_SAVE_DIR=str(work / "parsed_md"),
         INSTANCE_DIR=str(work / "instance"),

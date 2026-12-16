@@ -13,22 +13,18 @@ from typing import Any, Dict, Optional
 from uuid import uuid4
 
 from app.parsers.metadata_extractor import detect_file_format, extract_doc_title
-# 2026.08.28(sooyeon.choi) 추가 - pull 방식 resource 회수
 from app.core.config import get_settings
-from app.services.parser_resource_puller import pull_parser_resources
 # 2026.10.16 추가 - Phase 1 엑셀 전용 처리기 분기
-from app.ingest.excel_chunks import EXCEL_ENGINE, excel_chunks_to_documents
-from app.ingest.excel_images import (
-    add_flow_images, link_excel_images, plan_excel_images, resource_ids_for, write_excel_images,
-)
-from app.ingest.excel_vlm.pipeline import FlowchartImageOptions
-from app.ingest.excel_runner import doc_key_for, run_excel_ingest
+# 2026.12.16(sooyeon.choi) 수정 - 엑셀 조립 로직은 app/ingest/excel_pipeline.py로 옮김, 파서 resource 회수(pull) 삭제
+from app.ingest.excel_chunks import EXCEL_ENGINE
+from app.ingest.excel_images import write_excel_images
+from app.ingest.excel_pipeline import build_excel_parse_result
+from app.ingest.excel_runner import doc_key_for
 from app.ingest.records import (
     INITIAL_VERSION,
     assign_chunk_identity,
     chunk_resource_links,
     chunk_rows,
-    flow_graph_rows,
 )
 from app.repositories.database import get_database_manager
 from app.repositories.ingest_record_repository import IngestRecordRepository
@@ -69,19 +65,6 @@ def _version_of(request: Dict[str, Any]) -> int:
     return int(request.get("version_no") or INITIAL_VERSION)
 
 
-# 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림은 흐름도 보강(FLOWCHART_GEOM_ENABLED)이 켜져 있을 때만
-def _flowchart_image_options(settings) -> FlowchartImageOptions | None:
-    if not (getattr(settings, "flowchart_geom_enabled", False) and getattr(settings, "flowchart_image_enabled", False)):
-        return None
-    return FlowchartImageOptions(
-        work_root=settings.sheet_preview_work_root,
-        python_executable=settings.sheet_preview_python,
-        soffice_executable=settings.sheet_preview_soffice,
-        timeout_seconds=settings.sheet_preview_timeout_seconds,
-        dpi=getattr(settings, "flowchart_image_dpi", 150),
-    )
-
-
 def _is_new_version(request: Dict[str, Any]) -> bool:
     return bool(request.get("target_document_id"))
 
@@ -115,7 +98,7 @@ def _record_repo(service) -> IngestRecordRepository:
     )
 
 
-# 2026.08.27(sooyeon.choi) 추가 - resource service가 없는 stub service에서도 rollback이 원인 예외를 가리지 않는다.
+# 2026.08.27(sooyeon.choi) 추가 - resource service가 없는 stub service에서도 보상 단계가 원인 예외를 가리지 않는다.
 def _resource_service(service):
     return getattr(service, "resource_service", None)
 
@@ -155,114 +138,45 @@ class ChunkStep:
 
     async def run(self, service, context: IngestContext) -> None:
         request = context.request
-        # 2026.10.16 추가 - Phase 1: EXCEL_PARSE_MODE=backend이면 엑셀은 excel_ingest로 처리(docling 미호출, D-16)
-        settings = get_settings()
-        route = resolve_parse_route(request["file_path"], settings.excel_parse_mode, request["filename"])
+        # 2026.10.16 추가 - Phase 1: 엑셀은 excel_ingest로 처리(docling 미호출, D-16)
+        # 2026.12.16(sooyeon.choi) 수정 - EXCEL_PARSE_MODE 삭제(서식 파일·.xls 포함 엑셀은 모두 excel_ingest).
+        #   docling 결과의 파서 resource(parse_job_id) 회수·staging 표시 삭제: resource를 만드는 것은 파서의 스프레드시트 경로뿐이었다
+        route = resolve_parse_route(request["file_path"], request["filename"])
         if route.handler == ROUTE_EXCEL_INGEST:
-            await self._run_excel_ingest(request, context, settings)
+            await self._run_excel_ingest(request, context)
             return
-        result = await asyncio.to_thread(
+        context.data["parse_result"] = await asyncio.to_thread(
             service._parse_and_chunk,
             request["file_path"],
             request["filename"],
             request.get("parser_type", "docling"),
             request.get("chunk_size"),
-            context.document_id,
-            request.get("document_type", "auto"),
+            requested_doc_type=request.get("document_type", "auto"),
         )
-        context.data["parse_result"] = result
-        # 2026.08.27(sooyeon.choi) 추가 - resource commit/rollback 대상 job을 실행 중으로 표시
-        parse_job_ids = sorted({
-            chunk.metadata.get("parse_job_id")
-            for chunk in result.get("chunks", [])
-            if chunk.metadata.get("parse_job_id")
-        })
-        context.data["parse_job_ids"] = parse_job_ids
-        resource_service = _resource_service(service)
-        for parse_job_id in parse_job_ids if resource_service else []:
-            resource_service.mark_job_active(parse_job_id)
-            # 2026.08.28(sooyeon.choi) 추가 - pull 모드에서는 파서 보관본을 직접 회수한다.
-            #   백엔드가 사설망/루프백이라 파서가 push할 수 없는 토폴로지를 지원한다.
-            if get_settings().resource_delivery == "pull":
-                await pull_parser_resources(
-                    resource_service, parse_job_id, context.document_id
-                )
-        # parsing과 resource 전송이 끝난 뒤의 embed/vector 실패는 staging을 보존한다.
-        # 재시도 시 ChunkStep을 건너뛰어도 IndexStep이 기존 resource를 commit할 수 있다.
-        context.data["resource_transfer_completed"] = True
 
     # 2026.10.16 추가 - Phase 1: excel_ingest 결과를 기존 임베딩·적재 단계가 쓰는 parse_result 형식으로 바꾼다.
-    async def _run_excel_ingest(self, request, context: IngestContext, settings) -> None:
-        output = await asyncio.to_thread(
-            run_excel_ingest,
+    # 2026.12.16(sooyeon.choi) 수정 - 조립 로직을 app/ingest/excel_pipeline.build_excel_parse_result로 옮김(동작 동일)
+    @staticmethod
+    async def _run_excel_ingest(request, context: IngestContext) -> None:
+        excel = await asyncio.to_thread(
+            build_excel_parse_result,
             request["file_path"],
             request["filename"],
-            request.get("job_id") or context.document_id,
-            settings.md_save_dir,
-            keep_last=settings.excel_md_keep_last,
-            convert_timeout=settings.excel_xls_convert_timeout,
-            model=request.get("product_model"),
-            # 2026.11.26(sooyeon.choi) 추가 - 흐름도 좌표 보강 + 이름 매칭(D-24 A안, 기본 꺼짐)
-            flowchart_geom=getattr(settings, "flowchart_geom_enabled", False),
-            flowchart_append_stage_flow=getattr(settings, "flowchart_append_stage_flow", True),
-            excel_vlm_enabled=getattr(settings, "excel_vlm_enabled", False),
-            # 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED, 기본 꺼짐)
-            flowchart_image=_flowchart_image_options(settings),
-            # 2026.12.10(sooyeon.choi) 추가 - 일반 엑셀 자동 분기(EXCEL_GENERAL_MODE, 기본 off)
-            general_mode=getattr(settings, "excel_general_mode", "off"),
-            general_chunk_chars=getattr(settings, "excel_general_chunk_chars", 800),
+            document_id=context.document_id,
+            version_no=_version_of(request),
+            job_id=request.get("job_id") or context.document_id,
+            settings=get_settings(),
+            product_model=request.get("product_model"),
+            requested_doc_type=request.get("document_type", "auto"),
         )
-        # 2026.10.16 추가 - Phase 2: 사진 배치(resource_id 발급)·청크↔사진 연결·긴 청크 분할
-        # 2026.10.19 수정 - 사진 ID·청크 ID에 실제 버전 사용(최신본 변경)
-        image_plan = plan_excel_images(
-            output.result, context.document_id, _version_of(request),
-            parse_job_id=f"excel-{request.get('job_id') or context.document_id}",
+        context.data.update(
+            parse_result=excel.parse_result,
+            excel_image_plan=excel.image_plan,
+            excel_flow_graphs=excel.flow_graphs,
+            doc_key=excel.doc_key,
+            processing_engine=EXCEL_ENGINE,
+            excel_ingest=excel.summary,
         )
-        # 2026.10.22(sooyeon.choi) 추가 - EXCEL_IMAGE_LINK_ALL: 장식·양식 머리글을 뺀 모든 사진을 셀 위치 기준으로 청크에 연결
-        # 2026.11.26(sooyeon.choi) 추가 - 흐름도 구역 그림을 사진 자원 행으로(흐름 청크에만 연결)
-        flow_image_resources = add_flow_images(
-            image_plan, getattr(output, "flow_images", None) or [], context.document_id, _version_of(request),
-            parse_job_id=f"excel-{request.get('job_id') or context.document_id}",
-        )
-        image_links = (
-            link_excel_images(output.result, image_plan)
-            if getattr(settings, "excel_image_link_all", False) else None
-        )
-        if image_links and image_links.summary["unlinked"]:
-            logger.warning("[INGEST][excel] 청크에 연결하지 못한 사진 %d건: %s",
-                           image_links.summary["unlinked"], image_links.summary["unlinked_resource_ids"])
-        chunks = excel_chunks_to_documents(
-            output.result.chunks,
-            max_chunk_size=getattr(settings, "max_chunk_size", 0) or 0,
-            resource_lookup=lambda sheet, image_ids: resource_ids_for(image_plan, sheet, image_ids),
-            resource_ids_by_index=image_links.by_chunk if image_links else None,
-            keep_indexes=image_links.keep_image_chunks if image_links else (),
-            flow_image_resources=flow_image_resources,
-        )
-        context.data["excel_image_plan"] = image_plan
-        # 2026.11.26(sooyeon.choi) 수정 - 흐름도 보강본이 있으면 그 그래프를 저장
-        context.data["excel_flow_graphs"] = flow_graph_rows(output.result.ir, getattr(output, "flow_graphs", None))
-        context.data["doc_key"] = output.doc_key
-        if not chunks:
-            raise ValueError("엑셀에서 적재할 내용을 찾지 못했습니다. 시트 내용을 확인해 주세요.")
-        summary = output.summary()
-        if image_links:
-            summary["image_links"] = image_links.summary
-        context.data["parse_result"] = {
-            "chunks": chunks,
-            "doc_type": "spreadsheet",
-            "requested_doc_type": request.get("document_type", "auto"),
-            "doc_type_source": EXCEL_ENGINE,
-            "detection_details": None,
-            "is_law": False,
-            "is_manual": False,
-            "total_pages": summary["sheet_count"],
-            "chunk_count": len(chunks),
-        }
-        context.data["processing_engine"] = EXCEL_ENGINE
-        context.data["excel_ingest"] = summary
-        context.data["parse_job_ids"] = []
-        context.data["resource_transfer_completed"] = True
 
 
 class EmbedStep:
@@ -456,18 +370,11 @@ class IndexStep:
 
     @staticmethod
     def _commit_resources(service, resource_service, record_repo, data, context, new_version: bool) -> None:
-        """파서 staging 리소스 확정·엑셀 사진 저장. 최신본 변경이면 이 버전 리소스 ID를 기록(실패 시 이것만 삭제)."""
+        """엑셀 사진 저장. 최신본 변경이면 이 버전 리소스 ID를 기록(실패 시 이것만 삭제)."""
         if not resource_service:
             return
         new_resource_ids = data.setdefault("new_resource_ids", [])
-        # 2026.08.27(sooyeon.choi) 추가 - ingest 성공 후 parser staging resource commit
-        for parse_job_id in data.get("parse_job_ids") or []:
-            data["resource_commit_started"] = True
-            if new_version:
-                new_resource_ids.extend(
-                    item["resource_id"] for item in resource_service.repository.list_by_parse_job(parse_job_id)
-                )
-            resource_service.commit_parse_job(parse_job_id, context.document_id)
+        # 2026.12.16(sooyeon.choi) 삭제 - 파서 staging resource commit(docling 스프레드시트 경로 삭제)
         image_plan = data.get("excel_image_plan")
         if image_plan and image_plan.rows:
             data["resource_commit_started"] = True  # 실패 시 보상 단계가 리소스 파일을 지운다
@@ -512,11 +419,9 @@ class IngestPipeline:
                 await step.run(service, context)
                 self._save(checkpoint_path, context)
                 logger.info(
-                    "event=ingest_step step=%s status=completed document_id=%s "
-                    "parse_job_ids=%s elapsed_ms=%s",
+                    "event=ingest_step step=%s status=completed document_id=%s elapsed_ms=%s",
                     log_step,
                     context.document_id,
-                    ",".join(context.data.get("parse_job_ids") or []),
                     int((time.perf_counter() - started) * 1000),
                 )
             self._remove_checkpoint(checkpoint_path)
@@ -530,18 +435,10 @@ class IngestPipeline:
                 raise
             resource_service = _resource_service(service)
             compensation_status = "not_required"
-            if resource_service:
-                if not data.get("resource_transfer_completed"):
-                    compensation_status = "rolled_back"
-                    for parse_job_id in data.get("parse_job_ids") or []:
-                        resource_service.rollback_parse_job(parse_job_id)
-                elif data.get("resource_commit_started"):
-                    compensation_status = "rolled_back"
-                    for parse_job_id in data.get("parse_job_ids") or []:
-                        resource_service.rollback_parse_job(parse_job_id)
-                    resource_service.delete_document_resources(context.document_id)
-                else:
-                    compensation_status = "preserved_for_retry"
+            # 2026.12.16(sooyeon.choi) 수정 - 파서 staging rollback 삭제. 사진 파일 저장을 시작했으면 문서 resource를 지운다
+            if resource_service and data.get("resource_commit_started"):
+                compensation_status = "rolled_back"
+                resource_service.delete_document_resources(context.document_id)
             if data.get("vector_stored"):
                 config = data.get("collection_config")
                 # 2026.12.01(sooyeon.choi) 수정 - 삭제 결과를 확인한다. 실패하면 재시도 때 다시 지우도록 표시를 남기고,
@@ -556,11 +453,9 @@ class IngestPipeline:
                     )
             self._save(checkpoint_path, context)
             logger.exception(
-                "event=ingest_step step=compensation status=%s document_id=%s "
-                "parse_job_ids=%s",
+                "event=ingest_step step=compensation status=%s document_id=%s",
                 compensation_status,
                 context.document_id,
-                ",".join(data.get("parse_job_ids") or []),
             )
             raise
 
@@ -573,8 +468,6 @@ class IngestPipeline:
             return  # 전환 이후 단계의 실패는 되돌리지 않는다(새 버전이 이미 최신본)
         resource_service = _resource_service(service)
         if resource_service:
-            for parse_job_id in data.get("parse_job_ids") or []:
-                resource_service.rollback_parse_job(parse_job_id)
             for resource_id in data.get("new_resource_ids") or []:
                 shutil.rmtree(
                     resource_service.resolve_relative_path(f"documents/{document_id}/resources/{resource_id}"),

@@ -9,7 +9,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from app.core.config import LOG_PATH
+from app.core.config import LOG_ERROR_RETENTION_DAYS, LOG_PATH, LOG_RETENTION_DAYS
 
 
 class DailyFileHandler(logging.Handler):
@@ -93,14 +93,7 @@ class LoggingLogger:
         self._configure()
         type(self)._initialized = True
 
-    @staticmethod
-    def _positive_int(name: str, default: int) -> int:
-        value = int(os.getenv(name, str(default)))
-        if value <= 0:
-            raise ValueError(f"{name} must be positive")
-        return value
-
-    def _configure(self) -> None:
+    def _configure(self) -> None:        
         try:
             level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
             if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
@@ -109,15 +102,10 @@ class LoggingLogger:
                 config = json.load(handle)
             for name in ("file_debug", "file_info", "file_error"):
                 config["handlers"][name]["directory"] = LOG_PATH
-            config["handlers"]["file_debug"]["retention_days"] = self._positive_int(
-                "LOG_RETENTION_DAYS", 30
-            )
-            config["handlers"]["file_info"]["retention_days"] = self._positive_int(
-                "LOG_RETENTION_DAYS", 30
-            )
-            config["handlers"]["file_error"]["retention_days"] = self._positive_int(
-                "LOG_ERROR_RETENTION_DAYS", 90
-            )
+
+            config["handlers"]["file_debug"]["retention_days"] = LOG_RETENTION_DAYS
+            config["handlers"]["file_info"]["retention_days"] = LOG_RETENTION_DAYS
+            config["handlers"]["file_error"]["retention_days"] = LOG_ERROR_RETENTION_DAYS
             config["handlers"]["console"]["level"] = level
             config["root"]["level"] = level
             logging.config.dictConfig(config)

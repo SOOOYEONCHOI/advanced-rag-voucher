@@ -1,7 +1,7 @@
 # 흐름도 VLM 보강 설계 v0.2 — 제조공정도(Gemma-4-12B-it)
 
 > 작성 2026-11-26 · 상태: **설계안(승인 전, 구현 없음)**
-> 통합 이력: `backup/흐름도_VLM_보강_설계_v0.1.md`(2026-11-16, 좌표 보강·노드 ID 표시·검증 규칙) + `backup/엑셀_흐름도_VLM_분기처리_설계_v0.1.md`(2026-11-26, 처리 종류 등록식·처리 시간 로그·실패 정책)를 이 문서 하나로 합쳤다. 두 문서는 참고용이며 **이 문서를 따른다**.
+> 통합 이력: 흐름도 VLM 보강 v0.1(좌표 보강·노드 ID 표시·검증 규칙)과 엑셀 흐름도 VLM 분기처리 v0.1(처리 종류 등록식·처리 시간 로그·실패 정책)을 이 문서 하나로 합쳤다. 통합 전 초안은 정리했으며 **이 문서를 따른다**. 이전 내용은 형상관리 이력에서 확인한다.
 > 관련 ID: R3-4(공정 흐름도 인식 / 2차 "흐름도 분기 해석"), R3-5(연결 검수), R7-1·N-7(용도별 모델 교체), D-08(흐름도 범위), F-3-01(엑셀 처리기)
 > 기준 코드: `excel_ingest/parser.py`(`_flow_graph`, `build_chunks`), `excel_ingest/ooxml.py`(`_xfrm`, `_group_positions`), `app/services/ingest_pipeline.py`(`ChunkStep._run_excel_ingest`), `app/ingest/records.py`(`flow_graph_rows`), `app/services/sheet_preview_service.py`
 > 원본 문서 내용(도형 문구·셀 값)은 이 문서에 옮기지 않고 구조·건수만 적는다(절대 규칙 3).

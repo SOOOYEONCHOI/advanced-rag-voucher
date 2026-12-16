@@ -9,7 +9,8 @@ from __future__ import annotations
 from enum import Enum
 from pathlib import Path
 
-from .spreadsheet_contract import OOXML_SPREADSHEET_EXTENSIONS
+# 2026.12.16(sooyeon.choi) 수정 - 엑셀 확장자는 file_router 한 곳에 정의(spreadsheet_contract 삭제, .xls 포함)
+from app.ingest.file_router import EXCEL_EXTENSIONS
 
 
 class RequestedDocumentType(str, Enum):
@@ -65,7 +66,7 @@ def validate_document_type_compatibility(
     """
     ext = Path(extension or "").suffix.lstrip(".").lower() or extension.lower().lstrip(".")
     requested = normalize_requested_doc_type(requested_doc_type)
-    is_spreadsheet = ext in OOXML_SPREADSHEET_EXTENSIONS
+    is_spreadsheet = ext in EXCEL_EXTENSIONS
 
     if is_spreadsheet and requested in {"law", "manual", "general"}:
         raise ValueError(
@@ -73,7 +74,7 @@ def validate_document_type_compatibility(
         )
     if not is_spreadsheet and requested == "spreadsheet":
         raise ValueError(
-            "스프레드시트 유형은 XLSX, XLSM, XLTX, XLTM 파일에만 사용할 수 있습니다."
+            "스프레드시트 유형은 XLSX, XLSM, XLTX, XLTM, XLS 파일에만 사용할 수 있습니다."
         )
     # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - 도면 유형은 DWG·DXF만, DWG·DXF는 도면 유형만
     is_drawing = ext in ("dwg", "dxf")

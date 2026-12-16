@@ -30,7 +30,8 @@ def test_duplicate_source_keys_become_unique_and_images_skipped():
         {"chunk_id": "doc:09:step:0", "sheet": "S", "content_type": "step", "text": "b", "meta": {}},
         {"chunk_id": "doc:09:image:x", "sheet": "S", "content_type": "image", "text": "img", "meta": {}},
     ]
-    docs = excel_chunks_to_documents(chunks, resource_lookup=lambda sheet, ids: ["r1"])
+    # 2026.12.16(sooyeon.choi) 수정 - resource_lookup 삭제: 사진은 청크 순번 기준 연결(resource_ids_by_index)
+    docs = excel_chunks_to_documents(chunks, resource_ids_by_index={0: ["r1"], 1: ["r1"]})
     assert [d.metadata["source_key"] for d in docs] == ["09:step:0", "09:step:0~2"]
     assert all(d.metadata["resource_ids"] == ["r1"] for d in docs)
 
@@ -50,8 +51,7 @@ async def test_docling_path_records_version_and_chunks(tmp_path, monkeypatch):
     from excel_ingest_fakes import make_ingest_service
 
     monkeypatch.setattr(ingest_pipeline, "get_settings", lambda: SimpleNamespace(
-        excel_parse_mode="docling", md_save_dir="", excel_md_keep_last=5, excel_xls_convert_timeout=120,
-        resource_delivery="pull", max_chunk_size=800,
+        md_save_dir="", excel_md_keep_last=5, excel_xls_convert_timeout=120, max_chunk_size=800,
     ))
     service = make_ingest_service(tmp_path / "xl_res", tmp_path / "chunk")
     service._parse_and_chunk = lambda *a, **k: {

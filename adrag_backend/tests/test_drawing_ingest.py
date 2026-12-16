@@ -46,8 +46,8 @@ def env(tmp_path, monkeypatch):
         md_save_dir=str(tmp_path / "md"), drawing_md_keep_last=5, drawing_render_max_px=800,
         drawing_render_timeout_sec=120, libredwg_bin=str(fake_converter_script(tmp_path / "dwg2dxf", dxf_source=dxf)),
         dwg_convert_timeout_sec=30, dwg_convert_max_mem_mb=2048, drawing_parse_mode="backend",
-        drawing_max_upload_mb=1, excel_parse_mode="docling", document_version_replace_enabled=True,
-        document_version_restore_enabled=False, resource_delivery="pull", max_chunk_size=800,
+        drawing_max_upload_mb=1, document_version_replace_enabled=True,
+        document_version_restore_enabled=False, max_chunk_size=800,
     )
     monkeypatch.setattr(drawing_pipeline, "get_settings", lambda: settings)
     monkeypatch.setattr(ingest_pipeline, "get_settings", lambda: settings)

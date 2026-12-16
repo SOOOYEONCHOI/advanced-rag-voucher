@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.parsers import processor
+from excel_ingest_fakes import EXCEL_SETTINGS
 from app.parsers.loaders import docling_loader
 from app.repositories.database import get_database_manager
 from app.services import ingest_pipeline
@@ -73,14 +74,7 @@ def backend_mode(monkeypatch, md_root):
     monkeypatch.setattr(
         ingest_pipeline,
         "get_settings",
-        lambda: SimpleNamespace(
-            excel_parse_mode="backend",
-            md_save_dir=str(md_root),
-            excel_md_keep_last=5,
-            excel_xls_convert_timeout=120,
-            resource_delivery="pull",
-            max_chunk_size=800,
-        ),
+        lambda: SimpleNamespace(**EXCEL_SETTINGS, md_save_dir=str(md_root), max_chunk_size=800),
     )
     return docling_calls
 

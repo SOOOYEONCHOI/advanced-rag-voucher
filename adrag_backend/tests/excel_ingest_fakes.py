@@ -17,6 +17,20 @@ from app.services.ingest_service import ChunkResultWriter, IngestService
 from app.services.spreadsheet_resource_service import SpreadsheetResourceService
 
 
+# 2026.12.16(sooyeon.choi) 추가 - 엑셀 적재 설정 stub 공통값(ExcelIngestOptions.from_settings가 읽는 키).
+#   흐름도 보강·일반 엑셀 판정은 꺼 둔다(설정 stub에 키가 없던 이전 테스트와 같은 동작).
+EXCEL_SETTINGS = dict(
+    excel_md_keep_last=5,
+    excel_xls_convert_timeout=120,
+    flowchart_geom_enabled=False,
+    flowchart_append_stage_flow=True,
+    flowchart_image_enabled=False,
+    excel_vlm_enabled=False,
+    excel_general_mode="off",
+    excel_general_chunk_chars=800,
+)
+
+
 def _real_class(relative_path: str, name: str, imported):
     """sys.modules가 stub으로 바뀌어 있으면(object 등) 원본 파일에서 클래스를 다시 읽는다."""
     if isinstance(imported, type) and imported is not object and hasattr(imported, "__init__"):
@@ -128,6 +142,5 @@ def make_ingest_service(resource_root: Path, chunk_dir: Path, *, collection: str
     service.resource_service = SpreadsheetResourceService(
         root=resource_root,
         repository=SpreadsheetResourceRepository(db=db),
-        max_upload_bytes=10 * 1024 * 1024,
     )
     return service

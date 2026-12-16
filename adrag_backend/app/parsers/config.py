@@ -50,22 +50,12 @@ class ChunkingConfig:
     # ── 테이블 처리 ────────────────────────────────────────
     flatten_tables: bool = False
 
-    # ── Excel 구조 기반 청킹 ──────────────────────────────
-    # 2026.08.27(sooyeon.choi) 추가 - SpreadsheetChunker 정본 설정
-    spreadsheet_max_records_per_chunk: int = 50
-    spreadsheet_max_embedding_chars: int = 4000
-    spreadsheet_max_embedding_tokens: int = 1000
-    spreadsheet_repeat_headers: bool = True
-    spreadsheet_include_sheet_context: bool = True
-    spreadsheet_summary_chunks: bool = False
-    # 2026.08.27(sooyeon.choi) 추가 - 수식 embedding 정책
-    # "off": 표시값만 사용 | "auto": 수식 중심 block | "always": 모든 수식
-    spreadsheet_formula_embedding: str = "auto"
-    spreadsheet_max_formula_manifest: int = 20
+    # 2026.12.16(sooyeon.choi) 삭제 - Excel 구조 기반 청킹 설정(spreadsheet_*): 엑셀은 엑셀 전용 처리기에서만 처리
 
     # ── header_path 설정 ────────────────────────────────────
     include_header_path_in_content: bool = True
-    header_path_format: str = "[위치: {path}]"
+    # 2026.12.16(sooyeon.choi) 수정 - 라벨 "위치" → "목차"(질문에 자주 나오는 "위치"가 모든 청크에 들어가는 검색 잡음 방지)
+    header_path_format: str = "[목차: {path}]"
 
     # ── 매뉴얼 섹션 prefix ─────────────────────────────────
     # 2026.06.04(sooyeon.choi) 변경 - 청크 본문에 라벨 없이 경로 문자열만 삽입하는 방식으로 전환
@@ -77,21 +67,6 @@ class ChunkingConfig:
     chunk_overlap: Optional[int] = None
 
     def __post_init__(self):
-        spreadsheet_limits = {
-            "spreadsheet_max_records_per_chunk": self.spreadsheet_max_records_per_chunk,
-            "spreadsheet_max_embedding_chars": self.spreadsheet_max_embedding_chars,
-            "spreadsheet_max_embedding_tokens": self.spreadsheet_max_embedding_tokens,
-        }
-        for name, value in spreadsheet_limits.items():
-            if value <= 0:
-                raise ValueError(f"{name} must be greater than 0")
-        # 2026.08.27(sooyeon.choi) 추가 - 수식 정책 값 검증
-        if self.spreadsheet_formula_embedding not in {"off", "auto", "always"}:
-            raise ValueError(
-                "spreadsheet_formula_embedding must be one of 'off', 'auto', 'always'"
-            )
-        if self.spreadsheet_max_formula_manifest < 0:
-            raise ValueError("spreadsheet_max_formula_manifest must be 0 or greater")
         if self.chunk_size is not None:
             self.law_chunk_size = self.chunk_size
             self.general_chunk_size = self.chunk_size

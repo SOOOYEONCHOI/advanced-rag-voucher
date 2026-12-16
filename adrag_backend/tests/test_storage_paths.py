@@ -48,6 +48,7 @@ def test_settings_defaults():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     fields = module.Settings.model_fields
-    assert fields["chunk_output_dir"].default == ""
-    assert fields["ingest_queue_dir"].default == ""
+    # 2026.12.16(sooyeon.choi) 수정 - CHUNK_OUTPUT_DIR·INGEST_QUEUE_DIR 설정 삭제(원본 보관 폴더 기준 계산으로 고정)
+    assert "chunk_output_dir" not in fields and "ingest_queue_dir" not in fields
+    assert {"chunk_output_dir", "ingest_queue_dir"} <= module.REMOVED_ENV_KEYS
     assert fields["uploaded_files_base_dir"].default == "instance/data"

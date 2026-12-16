@@ -48,14 +48,10 @@ def make_workbook(path: Path) -> Path:
     return path
 
 
-def backend_settings(md_dir: Path, mode: str = "backend"):
-    return SimpleNamespace(
-        excel_parse_mode=mode,
-        md_save_dir=str(md_dir),
-        excel_md_keep_last=5,
-        excel_xls_convert_timeout=120,
-        resource_delivery="pull",
-    )
+def backend_settings(md_dir: Path):
+    from excel_ingest_fakes import EXCEL_SETTINGS
+
+    return SimpleNamespace(**EXCEL_SETTINGS, md_save_dir=str(md_dir), max_chunk_size=0)
 
 
 @pytest.fixture
@@ -78,30 +74,26 @@ def forbid_docling(monkeypatch):
 
 # ── 파일 판별 ────────────────────────────────────────────────────────────────
 
-def test_docling_mode_routes_everything_to_docling(tmp_path):
-    xlsx = make_workbook(tmp_path / "a.xlsx")
-    assert resolve_parse_route(str(xlsx), "docling").handler == ROUTE_DOCLING
-
-
-@pytest.mark.parametrize("name", ["a.xlsx", "a.xlsm"])
-def test_backend_mode_routes_ooxml_excel_to_excel_ingest(tmp_path, name):
+# 2026.12.16(sooyeon.choi) 수정 - EXCEL_PARSE_MODE 삭제: 엑셀은 서식 파일(xltx·xltm)까지 모두 excel_ingest
+@pytest.mark.parametrize("name", ["a.xlsx", "a.xlsm", "a.xltx", "a.xltm"])
+def test_ooxml_excel_routes_to_excel_ingest(tmp_path, name):
     path = make_workbook(tmp_path / name)
-    route = resolve_parse_route(str(path), "backend")
+    route = resolve_parse_route(str(path))
     assert route.handler == ROUTE_EXCEL_INGEST
 
 
-@pytest.mark.parametrize("name", ["doc.pdf", "book.xltx", "slide.pptx"])
-def test_backend_mode_keeps_other_formats_on_docling(tmp_path, name):
+@pytest.mark.parametrize("name", ["doc.pdf", "slide.pptx"])
+def test_other_formats_route_to_docling(tmp_path, name):
     path = tmp_path / name
     path.write_bytes(b"%PDF-1.7 fixture")
-    assert resolve_parse_route(str(path), "backend").handler == ROUTE_DOCLING
+    assert resolve_parse_route(str(path)).handler == ROUTE_DOCLING
 
 
 def test_extension_mismatch_is_rejected_as_invalid_format(tmp_path):
     fake = tmp_path / "fake.xlsx"
     fake.write_bytes(b"%PDF-1.7 not a workbook")
     with pytest.raises(ExcelFileRejected) as exc:
-        resolve_parse_route(str(fake), "backend")
+        resolve_parse_route(str(fake))
     assert exc.value.reason == "invalid_format"
 
 
@@ -112,7 +104,7 @@ def test_zip_without_spreadsheetml_is_rejected(tmp_path):
         archive.writestr("[Content_Types].xml", "<Types>wordprocessingml</Types>")
     fake.write_bytes(buffer.getvalue())
     with pytest.raises(ExcelFileRejected) as exc:
-        resolve_parse_route(str(fake), "backend")
+        resolve_parse_route(str(fake))
     assert exc.value.reason == "invalid_format"
 
 
@@ -120,18 +112,18 @@ def test_encrypted_ooxml_is_rejected_as_encrypted(tmp_path):
     encrypted = tmp_path / "secret.xlsx"
     encrypted.write_bytes(_OLE2 + b"\x00" * 64 + "EncryptedPackage".encode("utf-16-le"))
     with pytest.raises(ExcelFileRejected) as exc:
-        resolve_parse_route(str(encrypted), "backend")
+        resolve_parse_route(str(encrypted))
     assert exc.value.reason == "encrypted"
 
 
 def test_xls_requires_ole2_signature(tmp_path):
     ok = tmp_path / "legacy.xls"
     ok.write_bytes(_OLE2 + b"\x00" * 32)
-    assert resolve_parse_route(str(ok), "backend").handler == ROUTE_EXCEL_INGEST
+    assert resolve_parse_route(str(ok)).handler == ROUTE_EXCEL_INGEST
     bad = tmp_path / "bad.xls"
     make_workbook(bad)  # 실제로는 ZIP(xlsx)
     with pytest.raises(ExcelFileRejected):
-        resolve_parse_route(str(bad), "backend")
+        resolve_parse_route(str(bad))
 
 
 # ── excel_runner ─────────────────────────────────────────────────────────────
@@ -242,22 +234,24 @@ async def test_backend_mode_xlsx_skips_docling_and_indexes(tmp_path, monkeypatch
     )
 
 
+# 2026.12.16(sooyeon.choi) 추가 - 서식 파일(xltx)도 docling을 부르지 않고 excel_ingest로 처리한다
 @pytest.mark.asyncio
-async def test_docling_mode_keeps_existing_xlsx_path(tmp_path, monkeypatch):
-    monkeypatch.setattr(ingest_pipeline, "get_settings", lambda: backend_settings(tmp_path / "md", mode="docling"))
-    xlsx = make_workbook(tmp_path / "book.xlsx")
+async def test_xltx_template_goes_to_excel_ingest(tmp_path, monkeypatch, forbid_docling):
+    monkeypatch.setattr(ingest_pipeline, "get_settings", lambda: backend_settings(tmp_path / "md"))
+    xltx = make_workbook(tmp_path / "book.xltx")
     service = StubService(tmp_path)
-    context = IngestContext(request=_request(xlsx))
+    context = IngestContext(request=_request(xltx))
 
     await ChunkStep().run(service, context)
 
-    assert service.parse_and_chunk_calls == 1
-    assert "excel_ingest" not in context.data
-    assert not (tmp_path / "md" / "excel").exists()
+    assert forbid_docling == [] and service.parse_and_chunk_calls == 0
+    assert context.data["processing_engine"] == "excel_ingest"
+    assert context.data["parse_result"]["doc_type"] == "spreadsheet"
+    assert {d.metadata["sheet_name"] for d in context.data["parse_result"]["chunks"]} == {"작업표준", "기준표"}
 
 
 @pytest.mark.asyncio
-async def test_pdf_goes_to_docling_even_in_backend_mode(tmp_path, monkeypatch):
+async def test_pdf_goes_to_docling(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest_pipeline, "get_settings", lambda: backend_settings(tmp_path / "md"))
     pdf = tmp_path / "manual.pdf"
     pdf.write_bytes(b"%PDF-1.7 fixture")
@@ -278,7 +272,6 @@ def upload_client(monkeypatch, tmp_path):
     from test_multi_document_upload import seed_upload_db, upload_settings
 
     jobs = {}
-    state = {"mode": "docling"}
 
     async def enqueue(job_id):
         jobs[job_id] = ingest.IngestJobRepository().get(job_id)["request"]
@@ -287,7 +280,7 @@ def upload_client(monkeypatch, tmp_path):
     monkeypatch.setattr(
         ingest,
         "get_settings",
-        lambda: upload_settings(tmp_path, excel_parse_mode=state["mode"]),
+        lambda: upload_settings(tmp_path),
     )
     monkeypatch.setattr(ingest, "MetadataRepository", lambda *_: SimpleNamespace(get_user_permissions=lambda _: None))
     monkeypatch.setattr(ingest, "get_ingest_job_manager", lambda: SimpleNamespace(enqueue=enqueue))
@@ -296,31 +289,24 @@ def upload_client(monkeypatch, tmp_path):
     app.dependency_overrides[get_current_principal] = lambda: dict(user_id="owner", is_admin=True)
     queue_dir = get_ingest_queue_dir(upload_settings(tmp_path))
     with TestClient(app) as client:
-        yield client, jobs, state, queue_dir
+        yield client, jobs, queue_dir
 
 
 def _xlsx_bytes(tmp_path) -> bytes:
     return make_workbook(tmp_path / "upload.xlsx").read_bytes()
 
 
-def test_docling_mode_still_rejects_xls(upload_client):
-    client, jobs, state, _ = upload_client
-    response = client.post("/api/ingest/upload", files={"file": ("old.xls", _OLE2 + b"\x00" * 32)})
-    assert response.status_code == 400
-    assert jobs == {}
-
-
-def test_backend_mode_accepts_xls_and_xlsx(upload_client, tmp_path):
-    client, jobs, state, _ = upload_client
-    state["mode"] = "backend"
+# 2026.12.16(sooyeon.choi) 수정 - EXCEL_PARSE_MODE 삭제: .xls·서식 파일도 항상 받는다
+def test_upload_accepts_xls_xlsx_and_template(upload_client, tmp_path):
+    client, jobs, _ = upload_client
     assert client.post("/api/ingest/upload", files={"file": ("old.xls", _OLE2 + b"\x00" * 32)}).status_code == 202
     assert client.post("/api/ingest/upload", files={"file": ("new.xlsx", _xlsx_bytes(tmp_path))}).status_code == 202
-    assert len(jobs) == 2
+    assert client.post("/api/ingest/upload", files={"file": ("form.xltx", _xlsx_bytes(tmp_path))}).status_code == 202
+    assert len(jobs) == 3
 
 
-def test_backend_mode_rejects_disguised_excel_and_removes_temp_file(upload_client):
-    client, jobs, state, queue_dir = upload_client
-    state["mode"] = "backend"
+def test_upload_rejects_disguised_excel_and_removes_temp_file(upload_client):
+    client, jobs, queue_dir = upload_client
     response = client.post("/api/ingest/upload", files={"file": ("fake.xlsx", b"%PDF-1.7 not excel")})
     assert response.status_code == 400
     assert "rejected(invalid_format)" in response.json()["detail"]

@@ -10,6 +10,7 @@ import pytest
 from openpyxl.drawing.image import Image as XLImage
 
 from app.ingest import excel_runner
+from app.ingest.excel_runner import ExcelIngestOptions
 from app.ingest.excel_general import PROFILE_GENERAL, PROFILE_SOP, detect_profile, fmt_cell, rebuild_table_chunks
 from app.ingest.excel_images import link_excel_images, plan_excel_images
 from excel_ingest.parser import parse_workbook
@@ -188,7 +189,7 @@ def test_images_link_to_general_table_chunk(tmp_path):
 
 def test_run_excel_ingest_general_auto(tmp_path):
     xlsx = make_general_workbook(tmp_path / "실적.xlsx")
-    output = excel_runner.run_excel_ingest(str(xlsx), "실적.xlsx", "job-1", "", general_mode="auto")
+    output = excel_runner.run_excel_ingest(str(xlsx), "실적.xlsx", "job-1", "", options=ExcelIngestOptions(general_mode="auto"))
     profile = output.summary()["excel_profile"]
     assert profile["profile"] == PROFILE_GENERAL and profile["table_count"] == 4
     assert all(c["meta"].get("excel_profile") == PROFILE_GENERAL
@@ -205,7 +206,7 @@ def test_run_excel_ingest_off_keeps_summary(tmp_path):
 def test_sop_workbook_unchanged_with_auto(tmp_path):
     xlsx = make_sop_workbook(tmp_path / "작업.xlsx")
     off = excel_runner.run_excel_ingest(str(xlsx), "작업.xlsx", "job-1", "")
-    auto = excel_runner.run_excel_ingest(str(xlsx), "작업.xlsx", "job-2", "", general_mode="auto")
+    auto = excel_runner.run_excel_ingest(str(xlsx), "작업.xlsx", "job-2", "", options=ExcelIngestOptions(general_mode="auto"))
     assert auto.summary()["excel_profile"]["profile"] == PROFILE_SOP
     assert auto.result.chunks == off.result.chunks
 
@@ -218,7 +219,7 @@ def test_general_failure_keeps_excel_ingest_chunks(tmp_path, monkeypatch, caplog
         raise ValueError("boom")
 
     monkeypatch.setattr(excel_runner, "rebuild_table_chunks", broken)
-    auto = excel_runner.run_excel_ingest(str(xlsx), "실적.xlsx", "job-2", "", general_mode="auto")
+    auto = excel_runner.run_excel_ingest(str(xlsx), "실적.xlsx", "job-2", "", options=ExcelIngestOptions(general_mode="auto"))
     assert auto.result.chunks == off.result.chunks
     assert auto.summary()["excel_profile"]["error"] == "boom"
     assert "step=general" in caplog.text

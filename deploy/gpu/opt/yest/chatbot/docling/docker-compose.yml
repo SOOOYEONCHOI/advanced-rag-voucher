@@ -9,7 +9,7 @@
 #   - GPU 0번 고정(device_ids), 데이터·로그는 /mnt/a/chatbot/data 아래
 services:
   docling-parser:
-    image: docling-parser:2026.12-offline
+    image: docling-parser:2026.12b-offline
     pull_policy: never
     container_name: docling-parser
     env_file:

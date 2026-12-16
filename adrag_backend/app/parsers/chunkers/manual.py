@@ -19,6 +19,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from ..models import LCDocument
 from ..config import DEFAULT_CONFIG
+from ..utils.header_promoter import strip_docling_heading_marks
 
 from app.utils.log.log import LoggingLogger
 
@@ -172,7 +173,8 @@ def split_manual_markdown(
     current_pos = 0
 
     for doc in docs:
-        page_content = doc.page_content
+        # 2026.12.14(sooyeon.choi) 수정 - docling 헤더 표시를 페이지마다 떼고 합친다(페이지 경계 offset 유지, 수정 전과 같은 입력)
+        page_content = strip_docling_heading_marks(doc.page_content)
         page_num = (doc.metadata or {}).get("page")
 
         if full_text_parts:

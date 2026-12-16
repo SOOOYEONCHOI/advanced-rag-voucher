@@ -44,12 +44,11 @@ from app.services.sheet_preview_service import (
 # 2026.10.16 추가 - Phase 1 엑셀 전용 처리기 파일 판별
 from app.ingest.file_router import (
     DRAWING_INGEST_EXTENSIONS,
-    EXCEL_INGEST_EXTENSIONS,
-    LEGACY_XLS_EXTENSION,
+    EXCEL_EXTENSIONS,
     ROUTE_DRAWING_INGEST,
     ExcelFileRejected,
     is_drawing_ingest_upload,
-    is_excel_ingest_extension,
+    is_excel_extension,
     resolve_parse_route,
 )
 from app.ingest.drawing.common import DrawingError  # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가
@@ -117,15 +116,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 _sheet_preview_semaphore = asyncio.Semaphore(get_settings().sheet_preview_max_concurrency)
 
-# 2026.08.27(sooyeon.choi) 수정 - Excel OOXML 지원 확장자와 .xls 거부 정책 통일
-from app.parsers.spreadsheet_contract import (
-    LEGACY_XLS_UPLOAD_MESSAGE,
-    OOXML_SPREADSHEET_EXTENSIONS,
-)
-
+# 2026.12.16(sooyeon.choi) 수정 - 엑셀은 모두 excel_ingest로 처리(.xls 포함, 확장자 정의는 file_router 한 곳)
 SUPPORTED_EXTENSIONS = {
     "pdf", "docx", "doc", "pptx", "ppt",
-    *OOXML_SPREADSHEET_EXTENSIONS,
+    *EXCEL_EXTENSIONS,
     "png", "jpg", "jpeg", "tiff", "bmp", "webp",
 }
 
@@ -163,22 +157,17 @@ def _upload_rejected(status_code: int, detail: str, *, sub_code: str, source_cod
 
 
 def _validate_upload_options(filename: Optional[str], parser_type: str, document_type: str, settings_obj):
-    """확장자·파서·문서 유형을 검사하고 (확장자, 엑셀 전용 처리 여부, 정규화한 문서 유형)을 돌려준다(400)."""
+    """확장자·파서·문서 유형을 검사하고 (확장자, 정규화한 문서 유형)을 돌려준다(400)."""
     ext = (filename or "").rsplit(".", 1)[-1].lower()
-    # 2026.10.16 추가 - Phase 1: backend 모드의 엑셀(xlsx·xlsm·xls)은 excel_ingest가 처리하므로
-    #   문서 유형·파서 선택을 검사하지 않는다(D-16). 파일 서명은 저장 후 resolve_parse_route로 확인한다.
-    excel_ingest_upload = (
-        settings_obj.excel_parse_mode == "backend" and is_excel_ingest_extension(filename or "")
-    )
+    # 2026.10.16 추가 - Phase 1: 엑셀은 excel_ingest가 처리하므로 문서 유형·파서 선택을 검사하지 않는다(D-16).
+    #   파일 서명은 저장 후 resolve_parse_route로 확인한다.
+    # 2026.12.16(sooyeon.choi) 수정 - EXCEL_PARSE_MODE 분기·.xls 거부 삭제(엑셀은 .xls·서식 파일까지 모두 excel_ingest),
+    #   엑셀 여부 플래그를 돌려주지 않고 _store_upload_tmp가 확장자로 직접 판단한다
+    excel_upload = is_excel_extension(filename or "")
     # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - 도면은 문서 유형·파서 선택과 관계없이 도면 처리기로 처리한다
     if is_drawing_ingest_upload(filename or "", getattr(settings_obj, "drawing_parse_mode", "off")):
-        return ext, False, "drawing"
-    # 2026.08.27(sooyeon.choi) 추가 - 변환 방법을 안내하는 레거시 Excel 오류
-    if ext == "xls" and not excel_ingest_upload:
-        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 03)
-        raise _upload_rejected(400, LEGACY_XLS_UPLOAD_MESSAGE, sub_code="03", source_code="LEGACY_XLS",
-                               filename=filename)
-    if ext not in SUPPORTED_EXTENSIONS and not excel_ingest_upload:
+        return ext, "drawing"
+    if ext not in SUPPORTED_EXTENSIONS:
         # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 03)
         raise _upload_rejected(400, f"지원하지 않는 파일 형식: .{ext}", sub_code="03",
                                source_code="UNSUPPORTED_EXTENSION", filename=filename)
@@ -187,23 +176,23 @@ def _validate_upload_options(filename: Optional[str], parser_type: str, document
             status_code=400,
             detail="parser_type은 'docling' 또는 'pdfplumber' 이어야 합니다.",
         )
-    if parser_type == "pdfplumber" and ext != "pdf" and not excel_ingest_upload:
+    if parser_type == "pdfplumber" and ext != "pdf" and not excel_upload:
         raise HTTPException(
             status_code=400,
             detail="pdfplumber는 PDF 파일만 지원합니다.",
         )
     try:
         document_type = normalize_requested_doc_type(document_type)
-        if not excel_ingest_upload:
+        if not excel_upload:
             validate_document_type_compatibility(ext, document_type)
     except ValueError as exc:
         # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 01 문서 유형 불일치)
         raise _upload_rejected(400, str(exc), sub_code="01", source_code="DOCUMENT_TYPE_INCOMPATIBLE",
                                filename=filename) from exc
-    return ext, excel_ingest_upload, document_type
+    return ext, document_type
 
 
-async def _store_upload_tmp(file: UploadFile, job_id: str, ext: str, excel_ingest_upload: bool, settings_obj) -> str:
+async def _store_upload_tmp(file: UploadFile, job_id: str, ext: str, settings_obj) -> str:
     """업로드 파일을 작업 대기 폴더에 저장한다. 엑셀 위장·암호 파일은 지우고 400."""
     queue_dir = get_ingest_queue_dir(settings_obj)
     queue_dir.mkdir(parents=True, exist_ok=True)
@@ -232,11 +221,9 @@ async def _store_upload_tmp(file: UploadFile, job_id: str, ext: str, excel_inges
             ) from exc
 
     # 2026.10.16(sooyeon.choi) 추가 - 엑셀 위장·암호 파일은 거부, 임시 파일을 지운다
-    if excel_ingest_upload:
+    if is_excel_extension(file.filename or ""):
         try:
-            await asyncio.to_thread(
-                resolve_parse_route, tmp_path, settings_obj.excel_parse_mode, file.filename
-            )
+            await asyncio.to_thread(resolve_parse_route, tmp_path, file.filename)
         except ExcelFileRejected as exc:
             Path(tmp_path).unlink(missing_ok=True)
             # 2026.12.03(sooyeon.choi) 추가 - 오류 관리(E01 03)
@@ -305,14 +292,14 @@ async def upload_document(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # 2026.10.19(sooyeon.choi) 수정 - 파일·옵션 검증과 임시 저장을 최신본 변경 API와 함께 쓰도록 함수로 분리(동작 동일)
-    ext, excel_ingest_upload, document_type = _validate_upload_options(
+    ext, document_type = _validate_upload_options(
         file.filename, parser_type, document_type, settings_obj
     )
 
     tmp_path: Optional[str] = None
     try:
         job_id = str(uuid4())
-        tmp_path = await _store_upload_tmp(file, job_id, ext, excel_ingest_upload, settings_obj)
+        tmp_path = await _store_upload_tmp(file, job_id, ext, settings_obj)
 
         request = dict(
             file_path=tmp_path,
@@ -346,13 +333,10 @@ async def upload_document(
 # 2026.10.16 추가 - Phase 1: 업로드 화면이 엑셀 처리 방식을 알 수 있게 한다(UI-12, D-16)
 @router.get("/options")
 async def get_ingest_options(principal: dict = Depends(get_current_principal)):
-    """업로드 옵션: 엑셀 처리 방식과 엑셀 전용 처리기가 받는 확장자."""
-    mode = get_settings().excel_parse_mode
+    """업로드 옵션: 엑셀 전용 처리기가 받는 확장자 등."""
+    # 2026.12.16(sooyeon.choi) 수정 - EXCEL_PARSE_MODE 삭제: 엑셀 확장자(서식 파일·.xls 포함)를 항상 돌려준다
     return {
-        "excel_parse_mode": mode,
-        "excel_ingest_extensions": (
-            sorted(EXCEL_INGEST_EXTENSIONS) + [LEGACY_XLS_EXTENSION] if mode == "backend" else []
-        ),
+        "excel_ingest_extensions": sorted(EXCEL_EXTENSIONS),
         # 2026.10.19(sooyeon.choi) 추가 - 문서 목록 [최신본 변경] 사용 여부
         "version_replace_enabled": bool(getattr(get_settings(), "document_version_replace_enabled", True)),
         # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - 도면 처리 사용 여부·확장자·크기 상한(off면 빈 목록)
@@ -733,12 +717,12 @@ async def replace_document_version(
             validate_document_type_compatibility(ext_guess, normalize_requested_doc_type(document_type))
         except ValueError:
             document_type = "auto"
-        ext, excel_ingest_upload, document_type = _validate_upload_options(
+        ext, document_type = _validate_upload_options(
             file.filename, parser_type, document_type, settings_obj
         )
 
         job_id = str(uuid4())
-        tmp_path = await _store_upload_tmp(file, job_id, ext, excel_ingest_upload, settings_obj)
+        tmp_path = await _store_upload_tmp(file, job_id, ext, settings_obj)
         from app.services.ingest_pipeline import _sha256_of
 
         request = dict(
@@ -1071,7 +1055,8 @@ async def open_spreadsheet_sheet_preview(
 ):
     """답변 근거 범위를 강조한 단일 Excel 시트 PDF를 반환한다."""
     doc_info, file_path = _resolve_accessible_document_file(document_id, principal)
-    if file_path.suffix.lower() not in {".xlsx", ".xlsm", ".xltx", ".xltm", ".xls"}:
+    # 2026.12.16(sooyeon.choi) 수정 - 엑셀 확장자는 file_router 정의를 쓴다
+    if not is_excel_extension(file_path.name):
         raise HTTPException(status_code=422, detail="Excel 문서만 시트 미리보기를 생성할 수 있습니다.")
 
     settings = get_settings()

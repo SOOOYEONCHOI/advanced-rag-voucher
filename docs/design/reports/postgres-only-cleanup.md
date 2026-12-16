@@ -39,11 +39,11 @@ Phase 1.5에서 DB를 PostgreSQL로 옮긴 뒤에도 코드에 남아 있던 SQL
 
 ## 4. 의도적으로 남긴 곳
 
-- 과거 이력 문서: `phase-1_5_PostgreSQL_전환_설계.md`, `reports/phase-1*.md`·`phase-2.md`·`phase-4a.md`·`refactor-1.md` 등 보고서, `05_DB_스키마_보완안_v1.0.md`, `엑셀_적재_검색_사진_흐름_분석_v1.0.md`, 이 보고서
+- 과거 이력 문서: `reports/phase-1*.md`·`phase-2.md`·`phase-4a.md`·`refactor-1.md` 등 보고서, `05_DB_스키마_보완안_v1.0.md`, `엑셀_적재_검색_사진_흐름_분석_v1.0.md`, 이 보고서
 - `deploy/webwas/opt/yest/maip/`: 다른 팀(MAIP) 프로젝트
 - `deploy/webwas/mnt/a/chatbot/offline/docker-rpms/` `SHA256SUMS`·`repomd.xml`: RPM 저장소 표준 메타데이터(`*-primary.sqlite.bz2`). 지우면 폐쇄망 설치 불가
 
-## 5. 마이그레이션 여부
+> 2026-12-15 문서 정리: PostgreSQL 전환 설계서는 전환·전용화 완료에 따라 삭제했다. 위의 과거 설계서 유지 결정 중 해당 문서만 변경하며, 전환 결과는 `phase-1_5.md`와 이 보고서에 남긴다.
 
 없음(Alembic revision 추가·변경 없음, `0001_baseline` docstring 문구만 수정). 운영 반영은 일반 수정 배포와 같다.
 

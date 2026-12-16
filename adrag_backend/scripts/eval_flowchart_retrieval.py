@@ -28,7 +28,7 @@ sys.path.insert(0, str(BACKEND_ROOT))
 from app.core.config import get_settings  # noqa: E402
 from app.clients.embedding_client import EmbeddingClient  # noqa: E402
 from app.ingest.excel_chunks import excel_chunks_to_documents  # noqa: E402
-from app.ingest.excel_runner import run_excel_ingest  # noqa: E402
+from app.ingest.excel_runner import ExcelIngestOptions, run_excel_ingest  # noqa: E402
 
 # (질의, 기대 청크 설명, 기대 source_key 패턴) — 흐름도 시트 번호 02, 판단 노드는 도형 ID
 QUERIES = [
@@ -83,7 +83,8 @@ async def _run(sample: Path, model: str | None, top_k: int) -> None:
     regression_vectors = await client.embed_queries(REGRESSION)
     results, tops = {}, {}
     for label, geom in (("끔", False), ("켬", True)):
-        output = run_excel_ingest(str(sample), sample.name, f"eval-{label}", "", model=model, flowchart_geom=geom)
+        output = run_excel_ingest(str(sample), sample.name, f"eval-{label}", "", model=model,
+                                  options=ExcelIngestOptions(flowchart_geom=geom))
         docs = excel_chunks_to_documents(output.result.chunks, max_chunk_size=settings.max_chunk_size or 0)
         vectors = await client.embed_texts([d.page_content for d in docs])
         keys = [f"{d.metadata['source_key']}" + (f"#{d.metadata['part_no']}" if d.metadata["part_no"] else "") for d in docs]

@@ -11,54 +11,17 @@ services:
       - "127.0.0.1:8081:8081"
     env_file:
       - .env
+    # 2026.12.16(sooyeon.choi) 수정 - 설정값 정비: 앱 설정은 env_file(.env)로만 넘기고,
+    #   environment에는 컨테이너 안에서만 달라지는 값(서비스 이름 주소·포트, TZ)만 둔다
     environment:
       - TZ=Asia/Seoul
-      - DOCLING_PARSER_HOST=${DOCLING_PARSER_HOST}
-      - DOCLING_API_KEY=${DOCLING_API_KEY}
-      # excel resource backend 저장
-      - RESOURCE_STORAGE_ROOT=${RESOURCE_STORAGE_ROOT}
-      - RESOURCE_INTERNAL_API_KEY=${RESOURCE_INTERNAL_API_KEY}
-      # 파서가 resource를 회신할 이 백엔드 주소
-      - BACKEND_CALLBACK_URL=${BACKEND_CALLBACK_URL}
-      - RESOURCE_DELIVERY=${RESOURCE_DELIVERY:-pull}
-      - RESOURCE_MAX_UPLOAD_BYTES=${RESOURCE_MAX_UPLOAD_BYTES}
-      - RESOURCE_STAGING_TTL_HOURS=${RESOURCE_STAGING_TTL_HOURS}
-      - LOG_LEVEL=${LOG_LEVEL}
-      - LOG_RETENTION_DAYS=${LOG_RETENTION_DAYS}
-      - LOG_ERROR_RETENTION_DAYS=${LOG_ERROR_RETENTION_DAYS}
-      
-      - EMBEDDING_API_URL=${EMBEDDING_API_URL}
-      - EMBEDDING_MODEL_NAME=${EMBEDDING_MODEL_NAME}
-      - EMBEDDING_DIM=${EMBEDDING_DIM}
-      - EMBEDDING_API_KEY=${EMBEDDING_API_KEY}
-      
-      - VLLM_API_URL=${VLLM_API_URL}
-      - VLLM_MODEL_NAME=${VLLM_MODEL_NAME}
-      - VLLM_API_KEY=${VLLM_API_KEY}
-      
-      - ENABLE_RERANKING=${ENABLE_RERANKING}
-      - RERANKER_API_URL=${RERANKER_API_URL}
-      - RERANKER_API_KEY=${RERANKER_API_KEY}
-      - RERANKER_MODEL_NAME=${RERANKER_MODEL_NAME}
-      
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
       
       # 2026.09.29 수정 - 파일 DB → PostgreSQL 16.14 (compose 내부 서비스명으로 오버라이드)
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
-      - POSTGRES_DB=${POSTGRES_DB}
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
-      - JWT_ALGORITHM=${JWT_ALGORITHM}
-      - CORS_ORIGINS=${CORS_ORIGINS}
-      
-      - MAX_CHUNK_SIZE=${MAX_CHUNK_SIZE}
-      - CHUNK_OVERLAP=${CHUNK_OVERLAP}
-      - TOP_K_RESULTS=${TOP_K_RESULTS}
-      
+
     user: root
     volumes:
       - ./adrag_backend:/app

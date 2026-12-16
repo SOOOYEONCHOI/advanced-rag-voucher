@@ -41,6 +41,44 @@ class ExcelIngestError(RuntimeError):
     """엑셀 처리 실패(변환·파싱). 작업 실패 사유로 그대로 보여 준다."""
 
 
+# 2026.12.16(sooyeon.choi) 추가 - run_excel_ingest의 처리 옵션을 한 묶음으로(키워드 인자 9개 → 1개).
+#   기본값은 직접 호출(테스트·평가 스크립트)용 최소 처리(흐름도 보강·일반 엑셀 판정 꺼짐)이고,
+#   적재 파이프라인은 from_settings로 서비스 설정값을 읽는다.
+@dataclass(frozen=True)
+class ExcelIngestOptions:
+    keep_last: int = 5                      # 확인용 md를 실행(job)별로 남길 개수
+    convert_timeout: int = 120              # .xls → .xlsx 변환 제한 시간(초)
+    flowchart_geom: bool = False            # 흐름도 좌표 보강 + 이름 매칭(D-24 A안)
+    flowchart_append_stage_flow: bool = True
+    vlm_enabled: bool = False
+    flowchart_image: Optional[FlowchartImageOptions] = None   # 흐름도 구역 그림(흐름도 보강이 켜져 있을 때만)
+    general_mode: str = "off"               # 일반 엑셀 자동 분기(D-29): off | auto
+    general_chunk_chars: int = 800
+
+    @classmethod
+    def from_settings(cls, settings) -> "ExcelIngestOptions":
+        flowchart_geom = settings.flowchart_geom_enabled
+        flowchart_image = None
+        if flowchart_geom and settings.flowchart_image_enabled:
+            flowchart_image = FlowchartImageOptions(
+                work_root=settings.sheet_preview_work_root,
+                python_executable=settings.sheet_preview_python,
+                soffice_executable=settings.sheet_preview_soffice,
+                timeout_seconds=settings.sheet_preview_timeout_seconds,
+                dpi=settings.flowchart_image_dpi,
+            )
+        return cls(
+            keep_last=settings.excel_md_keep_last,
+            convert_timeout=settings.excel_xls_convert_timeout,
+            flowchart_geom=flowchart_geom,
+            flowchart_append_stage_flow=settings.flowchart_append_stage_flow,
+            vlm_enabled=settings.excel_vlm_enabled,
+            flowchart_image=flowchart_image,
+            general_mode=settings.excel_general_mode,
+            general_chunk_chars=settings.excel_general_chunk_chars,
+        )
+
+
 @dataclass
 class ExcelIngestOutput:
     result: ParseResult
@@ -133,23 +171,17 @@ def run_excel_ingest(
     job_id: str,
     md_save_dir: str,
     *,
-    keep_last: int = 5,
-    convert_timeout: int = 120,
     model: Optional[str] = None,
-    flowchart_geom: bool = False,
-    flowchart_append_stage_flow: bool = True,
-    excel_vlm_enabled: bool = False,
-    flowchart_image: Optional[FlowchartImageOptions] = None,
-    general_mode: str = "off",
-    general_chunk_chars: int = 800,
+    options: Optional[ExcelIngestOptions] = None,
 ) -> ExcelIngestOutput:
+    options = options or ExcelIngestOptions()
     doc_key = doc_key_for(filename)
     enrichment = None
     excel_profile = None
     with tempfile.TemporaryDirectory(prefix="excel_ingest_") as work_dir:
         source = path
         if file_extension(filename) == LEGACY_XLS_EXTENSION:
-            source = convert_xls_to_xlsx(path, work_dir, timeout=convert_timeout)
+            source = convert_xls_to_xlsx(path, work_dir, timeout=options.convert_timeout)
         try:
             # 2026.10.16 수정 - Phase 2: 제품 모델(비면 청크 머리말에 넣지 않음)
             parse_started = time.perf_counter()
@@ -162,25 +194,25 @@ def run_excel_ingest(
             raise ExcelIngestError(f"엑셀 파일을 읽지 못했습니다: {exc}") from exc
         # 2026.12.10(sooyeon.choi) 추가 - 일반 엑셀 자동 분기: SOP 시트가 없는 문서는 표 청크(table_section)만 다시 만든다.
         #   변환본(.xls)이 남아 있는 이 안에서, md 출력 전에(chunks.md에 반영). 실패하면 excel_ingest 청크 유지
-        if general_mode == "auto":
+        if options.general_mode == "auto":
             profile, reason = detect_profile(result.ir)
             excel_profile = {"profile": profile, "reason": reason}
             if profile == PROFILE_GENERAL:
                 try:
                     excel_profile.update(rebuild_table_chunks(
-                        source, result, model=model or None, chunk_chars=general_chunk_chars,
+                        source, result, model=model or None, chunk_chars=options.general_chunk_chars,
                     ))
                     logger.info("[EXCEL][step=general] 완료 filename=%s %s", filename, excel_profile)
                 except Exception as exc:  # 일반 처리 실패는 적재를 막지 않는다(기존 청크 유지)
                     logger.warning("[EXCEL][step=general] 실패(기존 청크 유지) filename=%s: %s", filename, exc, exc_info=True)
                     excel_profile["error"] = str(exc)
         # 2026.11.26(sooyeon.choi) 추가 - 흐름도 보강은 변환본(.xls)이 남아 있는 이 안에서, md 출력 전에(chunks.md에 반영)
-        if flowchart_geom:
+        if options.flowchart_geom:
             try:
                 enrichment = enrich_flowcharts(
                     result, source, doc_key=doc_key, model=model or None, filename=filename,
-                    append_stage_flow=flowchart_append_stage_flow, vlm_enabled=excel_vlm_enabled,
-                    image_options=flowchart_image,
+                    append_stage_flow=options.flowchart_append_stage_flow, vlm_enabled=options.vlm_enabled,
+                    image_options=options.flowchart_image,
                 )
                 enrichment.summary["parse_ms"] = parse_ms
                 logger.info("[EXCEL][step=flowchart] 완료 filename=%s targets=%d done=%d failed=%d total_ms=%d parse_ms=%d",
@@ -195,7 +227,7 @@ def run_excel_ingest(
     md_dir = None
     if md_save_dir:
         try:
-            md_dir = _export(result, doc_key, job_id, filename, md_save_dir, keep_last)
+            md_dir = _export(result, doc_key, job_id, filename, md_save_dir, options.keep_last)
         except Exception as exc:  # 확인용 출력 실패는 적재를 막지 않는다
             logger.warning("[EXCEL][step=md_export] 실패(무시) filename=%s job_id=%s: %s", filename, job_id, exc)
     output = ExcelIngestOutput(result=result, doc_key=doc_key, md_dir=md_dir, excel_profile=excel_profile)

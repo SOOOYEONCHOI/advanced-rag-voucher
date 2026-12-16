@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Iterable, Optional
 
 from app.parsers.models import LCDocument
 
@@ -73,13 +73,13 @@ def excel_chunks_to_documents(
     chunks: Iterable[dict[str, Any]],
     *,
     max_chunk_size: int = 0,
-    resource_lookup: Optional[Callable[[Optional[str], Optional[list[str]]], list[str]]] = None,
     resource_ids_by_index: Optional[dict[int, list[str]]] = None,
     keep_indexes: Iterable[int] = (),
     flow_image_resources: Optional[dict[str, str]] = None,
 ) -> list[LCDocument]:
-    """2026.10.22(sooyeon.choi) 추가 - ``resource_ids_by_index``(청크 순번 → 사진, ``link_excel_images`` 결과)가 있으면
-    ``resource_lookup``(Step ``image_ids`` 기준) 대신 쓰고, ``keep_indexes``의 이미지 청크는 적재한다."""
+    """2026.10.22(sooyeon.choi) 추가 - ``resource_ids_by_index``(청크 순번 → 사진, ``link_excel_images`` 결과)로 사진을 연결하고,
+    ``keep_indexes``의 이미지 청크는 적재한다.
+    2026.12.16(sooyeon.choi) 삭제 - ``resource_lookup``(Step ``image_ids`` 기준 연결): 항상 셀 위치 기준 연결을 써서 실행되지 않았다."""
     documents: list[LCDocument] = []
     used_keys: dict[str, int] = {}
     keep = set(keep_indexes)
@@ -96,10 +96,7 @@ def excel_chunks_to_documents(
         used_keys[key] = seen + 1
         if seen:
             key = f"{key}~{seen + 1}"
-        if resource_ids_by_index is not None:
-            resource_ids = list(resource_ids_by_index.get(index, []))
-        else:
-            resource_ids = resource_lookup(chunk.get("sheet"), meta.get("image_ids")) if resource_lookup else []
+        resource_ids = list((resource_ids_by_index or {}).get(index, []))
         # 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED): 흐름 청크는 흐름도 구역 그림을 맨 앞에
         flow_ids = [flow_image_resources[k] for k in meta.get("flow_image_keys") or [] if k in (flow_image_resources or {})]
         if flow_ids:

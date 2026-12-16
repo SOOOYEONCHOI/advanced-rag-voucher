@@ -68,10 +68,10 @@ def backend_mode(monkeypatch, md_root):
 
     monkeypatch.setitem(processor.PARSER_REGISTRY, "docling", forbidden)
     monkeypatch.setattr(docling_loader.DoclingApiLoader, "load", forbidden)
+    from excel_ingest_fakes import EXCEL_SETTINGS
+
     monkeypatch.setattr(ingest_pipeline, "get_settings", lambda: SimpleNamespace(
-        excel_parse_mode="backend", md_save_dir=str(md_root), excel_md_keep_last=5,
-        excel_xls_convert_timeout=120, resource_delivery="pull", max_chunk_size=MAX_CHUNK_SIZE,
-        excel_image_link_all=True,
+        **EXCEL_SETTINGS, md_save_dir=str(md_root), max_chunk_size=MAX_CHUNK_SIZE,
     ))
     return calls
 

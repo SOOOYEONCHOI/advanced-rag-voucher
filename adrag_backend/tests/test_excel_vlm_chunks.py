@@ -13,6 +13,7 @@ import openpyxl
 import pytest
 
 from app.ingest import excel_runner
+from app.ingest.excel_runner import ExcelIngestOptions
 from app.ingest.excel_vlm import pipeline as flow_pipeline
 from app.ingest.excel_vlm.flowchart.chunks import build_flow_chunks
 from app.ingest.records import flow_graph_rows
@@ -141,7 +142,7 @@ def test_runner_default_off_and_on_without_flowchart(tmp_path):
     wb.save(xlsx)
     off = excel_runner.run_excel_ingest(str(xlsx), "a.xlsx", "job-1", "")
     assert "flowchart" not in off.summary() and off.flow_graphs == {}
-    on = excel_runner.run_excel_ingest(str(xlsx), "a.xlsx", "job-2", "", flowchart_geom=True)
+    on = excel_runner.run_excel_ingest(str(xlsx), "a.xlsx", "job-2", "", options=ExcelIngestOptions(flowchart_geom=True))
     assert on.summary()["flowchart"]["targets"] == [] and on.result.chunks == off.result.chunks
 
 
@@ -149,7 +150,7 @@ def test_runner_default_off_and_on_without_flowchart(tmp_path):
 def test_sample_flowchart_enrichment_counts(tmp_path):
     warnings.filterwarnings("ignore")
     off = excel_runner.run_excel_ingest(str(SAMPLE), "s.xlsx", "j0", "")
-    on = excel_runner.run_excel_ingest(str(SAMPLE), "s.xlsx", "j1", str(tmp_path / "md"), flowchart_geom=True)
+    on = excel_runner.run_excel_ingest(str(SAMPLE), "s.xlsx", "j1", str(tmp_path / "md"), options=ExcelIngestOptions(flowchart_geom=True))
     target = on.summary()["flowchart"]["targets"][0]
     assert target["status"] == "done" and target["unresolved_after"] == 0 and target["vlm_status"] == "skipped:not_needed"
     assert target["overview_replaced"] == 1 and target["branches"] >= 1
@@ -167,7 +168,6 @@ from app.ingest.excel_chunks import excel_chunks_to_documents  # noqa: E402
 from app.ingest.excel_images import ExcelImagePlan, add_flow_images  # noqa: E402
 from app.ingest.excel_vlm import render as render_module  # noqa: E402
 from app.ingest.excel_vlm.flowchart.render_plan import image_segments  # noqa: E402
-from app.services.ingest_pipeline import _flowchart_image_options  # noqa: E402
 
 XDR = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
 
@@ -243,10 +243,17 @@ def test_flow_images_become_resources_and_lead_chunk_photos():
     assert docs[0].metadata["source_range"] == "D8:H12"
 
 
+# 2026.12.16(sooyeon.choi) 수정 - 흐름도 그림 옵션은 ExcelIngestOptions.from_settings에서 만든다
 def test_flowchart_image_options_need_both_flags():
-    base = dict(sheet_preview_work_root="w", sheet_preview_python="py", sheet_preview_soffice="s",
+    from excel_ingest_fakes import EXCEL_SETTINGS
+
+    base = dict(EXCEL_SETTINGS, sheet_preview_work_root="w", sheet_preview_python="py", sheet_preview_soffice="s",
                 sheet_preview_timeout_seconds=9, flowchart_image_dpi=150)
-    assert _flowchart_image_options(SimpleNamespace(**base, flowchart_geom_enabled=False, flowchart_image_enabled=True)) is None
-    assert _flowchart_image_options(SimpleNamespace(**base, flowchart_geom_enabled=True, flowchart_image_enabled=False)) is None
-    opts = _flowchart_image_options(SimpleNamespace(**base, flowchart_geom_enabled=True, flowchart_image_enabled=True))
+
+    def image_options(**flags):
+        return ExcelIngestOptions.from_settings(SimpleNamespace(**{**base, **flags})).flowchart_image
+
+    assert image_options(flowchart_geom_enabled=False, flowchart_image_enabled=True) is None
+    assert image_options(flowchart_geom_enabled=True, flowchart_image_enabled=False) is None
+    opts = image_options(flowchart_geom_enabled=True, flowchart_image_enabled=True)
     assert (opts.work_root, opts.timeout_seconds, opts.dpi) == ("w", 9, 150)

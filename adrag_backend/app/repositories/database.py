@@ -1,6 +1,6 @@
 """PostgreSQL 연결·트랜잭션 관리와 저장소용 결과 변환
 
-설계: docs/design/phase-1_5_PostgreSQL_전환_설계.md 3장 (DB-01, N-9, N-10)
+
 
 - SQLAlchemy 엔진(``postgresql+psycopg``)의 커넥션 풀을 쓴다. 스키마는 Alembic(``migrations/``)으로만 바꾼다.
 - 저장소에 ``DatabaseManager`` 인터페이스(get_connection / execute_query / execute_update /

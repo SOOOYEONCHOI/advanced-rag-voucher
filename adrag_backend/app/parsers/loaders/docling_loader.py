@@ -3,11 +3,11 @@ Docling API 기반 범용 문서 로더
 레퍼런스: reference_code/Chatbot_Backend_v1/app/services/pdf_chunking/document/pdf_loader.py
          (load_pdf_with_docling_api, _map_docling_result)
 
-GPU 서버의 Docling API를 호출하여 PDF/DOCX/PPTX/XLSX/이미지 등을 파싱합니다.
+GPU 서버의 Docling API를 호출하여 PDF/DOCX/PPTX/이미지 등을 파싱합니다.
+2026.12.16(sooyeon.choi) 수정 - 엑셀은 엑셀 전용 처리기에서만 처리한다(스프레드시트 IR 매퍼·resource 회신 설정 삭제).
 비동기 Job 폴링 방식으로 처리합니다.
 """
 
-import os
 import time
 import logging
 from pathlib import Path
@@ -17,21 +17,15 @@ import requests
 
 from .base import BaseDocumentLoader, MdMeta
 from ..utils.text_cleaner import normalize_markdown_table_separators, rm_unnecessary_char
-from ..spreadsheet_contract import OOXML_SPREADSHEET_EXTENSIONS, validate_spreadsheet_ir
 
 logger = logging.getLogger(__name__)
 
-# ── Docling API 설정 ────────────────────────────────────────────────────────
-DOCLING_PARSER_HOST = os.environ.get("DOCLING_PARSER_HOST", "")
-DOCLING_API_KEY = os.environ.get("DOCLING_API_KEY", "")
-# 2026.08.28(sooyeon.choi) 추가 - 파서가 resource를 회신할 이 백엔드의 주소.
-#   파서는 공용이라 전역 BACKEND_INTERNAL_URL 하나로는 요청자를 구분할 수 없으므로
-#   parse 요청마다 회신 주소를 함께 보낸다. 파서 쪽 allowlist에 등록돼 있어야 한다.
-BACKEND_CALLBACK_URL = os.environ.get("BACKEND_CALLBACK_URL", "")
-# 2026.08.28(sooyeon.choi) 추가 - resource 전달 방식.
-#   pull: 파서가 보관하고 백엔드가 가져간다(백엔드가 파서에서 접근 불가해도 동작).
-#   push: 파서가 백엔드로 업로드한다(백엔드가 파서에서 접근 가능해야 함).
-RESOURCE_DELIVERY = os.environ.get("RESOURCE_DELIVERY", "pull")
+# 2026.12.16(sooyeon.choi) 수정 - 환경 변수 직접 읽기(DOCLING_PARSER_HOST·DOCLING_API_KEY) 삭제.
+#   인자가 없으면 설정 객체(app.core.config)의 값을 쓴다
+# 2026.12.16(sooyeon.choi) 수정 - resource 회신(callback_url·resource_delivery 설정) 삭제: resource를 만드는 것은
+#   파서의 스프레드시트 경로뿐이고 엑셀은 백엔드 excel_ingest가 처리한다. 파서는 resource_delivery가 없으면 push로 보고
+#   콜백 주소를 검사하므로 pull을 고정으로 보낸다(보관할 resource가 없어 아무것도 남지 않음).
+_RESOURCE_DELIVERY = "pull"
 
 _API_PARSE = "/api/parse"
 _API_JOB   = "/api/job"
@@ -40,7 +34,7 @@ class DoclingApiLoader(BaseDocumentLoader):
     """
     GPU 서버의 Docling API를 사용하는 범용 문서 로더.
 
-    지원 포맷: PDF, DOCX, PPTX, XLSX, PNG/JPG/TIFF/BMP/WEBP
+    지원 포맷: PDF, DOCX, PPTX, PNG/JPG/TIFF/BMP/WEBP
     모든 포맷을 마크다운으로 변환하여 반환.
     """
 
@@ -52,11 +46,12 @@ class DoclingApiLoader(BaseDocumentLoader):
         max_wait_seconds: int = 1200,
         connect_timeout: int = 10,
         read_timeout: int = 1200,
-        callback_url: str = "",
     ):
-        self.host = host or DOCLING_PARSER_HOST
-        self.api_key = api_key or DOCLING_API_KEY
-        self.callback_url = callback_url or BACKEND_CALLBACK_URL
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        self.host = host or getattr(settings, "docling_parser_host", "")
+        self.api_key = api_key or getattr(settings, "docling_api_key", "")
         self.poll_interval = poll_interval
         self.max_retries = int(max_wait_seconds / poll_interval)
         self.connect_timeout = connect_timeout
@@ -68,7 +63,7 @@ class DoclingApiLoader(BaseDocumentLoader):
                 "환경변수 DOCLING_PARSER_HOST를 설정하거나 host 파라미터를 전달하세요."
             )
 
-    def load(self, file_path: str, document_id: str | None = None) -> MdMeta:
+    def load(self, file_path: str) -> MdMeta:
         """
         파일을 Docling API로 파싱하여 페이지별 마크다운 메타데이터 반환.
 
@@ -88,7 +83,7 @@ class DoclingApiLoader(BaseDocumentLoader):
 
         # 1. 파일 업로드 및 Job 생성
         try:
-            job_id = self._submit_job(file_path, headers, document_id)
+            job_id = self._submit_job(file_path, headers)
         except _SyncResponse as e:
             mapped = self._map_result(e.results, file_path, ext)
             logger.info(
@@ -103,9 +98,6 @@ class DoclingApiLoader(BaseDocumentLoader):
 
         # 3. 결과 매핑
         mapped = self._map_result(result_data, file_path, ext)
-        # 2026.08.27(sooyeon.choi) 추가 - backend resource commit/rollback용 parser job ID 전달
-        for item in mapped:
-            item.setdefault("metadata", {})["parse_job_id"] = job_id
         logger.info(
             "[PARSE][step=docling_api] 완료mode=job job_id=%s pages=%s elapsed=%.2fs",
             job_id,
@@ -114,24 +106,17 @@ class DoclingApiLoader(BaseDocumentLoader):
         )
         return mapped
 
-    def _submit_job(self, file_path: str, headers: dict, document_id: str | None = None) -> str:
+    def _submit_job(self, file_path: str, headers: dict) -> str:
         """파일을 업로드하고 Job ID를 반환"""
         api_url = f"{self.host}{_API_PARSE}"
         submit_start = time.perf_counter()
-        # 2026.08.28(sooyeon.choi) 수정 - document_id와 callback_url을 함께 전달
-        form_data: dict = {}
-        if document_id:
-            form_data["document_id"] = document_id
-        if self.callback_url:
-            form_data["callback_url"] = self.callback_url
-        if RESOURCE_DELIVERY:
-            form_data["resource_delivery"] = RESOURCE_DELIVERY
+        form_data = {"resource_delivery": _RESOURCE_DELIVERY}
         try:
             with open(file_path, "rb") as f:
                 response = requests.post(
                     api_url,
                     files={"file": f},
-                    data=form_data or None,
+                    data=form_data,
                     headers=headers,
                     timeout=(self.connect_timeout, self.read_timeout),
                 )
@@ -212,42 +197,21 @@ class DoclingApiLoader(BaseDocumentLoader):
         }
 
         헤더(#) 처리 전략:
-        - PDF/DOCX/이미지: 제거. Docling 레이아웃 추론 헤더는 노이즈가 많고, DOCX도
-          조문을 **볼드** 형식으로 혼합 출력하므로 일괄 제거 후 promote_headers()가
-          법령 패턴으로 정확히 재승격하는 것이 더 신뢰성 높음.
-        - PPTX/OOXML Excel: 보존. 슬라이드 및 시트 제목이 의미 있는 구조이므로 보존.
+        - 2026.12.14(sooyeon.choi) 수정 - 모든 형식에서 docling 헤더를 지우지 않는다.
+          promote_headers()가 법령 패턴이면 법령 수준으로, 아니면 "## "로 다시 매기고,
+          법령·매뉴얼 청커와 유형 판정은 strip_docling_heading_marks()로 표시를 떼고 본다.
         """
-        # 2026.08.27(sooyeon.choi) 추가 - Excel IR은 일반 Markdown 매퍼와 분리
-        if file_type in OOXML_SPREADSHEET_EXTENSIONS:
-            return self._map_spreadsheet_result(docling_output, file_path, file_type)
-
-        # 2026.08.12(sooyeon.choi) 추가 - Excel 시트 및 표 제목 보존
-        PRESERVE_HEADERS_FOR = {"pptx"}
-
         result: MdMeta = []
         pages = docling_output.get("pages", [])
         total_pages = docling_output.get("num_pages", len(pages))
-        preserve_headers = file_type in PRESERVE_HEADERS_FOR
 
         for page_item in pages:
             page_num = page_item.get("page_no")
             md_text = page_item.get("markdown", "")
 
             if md_text:
-                md_text = normalize_markdown_table_separators(md_text)
-                if preserve_headers:
-                    # 2026.08.12(sooyeon.choi) 추가 - PPTX/Excel의 구조화된 헤더 보존
-                    final_text = rm_unnecessary_char(md_text)
-                else:
-                    # PDF/이미지: 헤더 제거 → promote_headers가 법령 패턴으로 재승격
-                    cleaned_lines = []
-                    for line in md_text.splitlines():
-                        stripped = line.strip()
-                        if stripped.startswith("#"):
-                            cleaned_lines.append(stripped.lstrip("#").strip())
-                        else:
-                            cleaned_lines.append(line)
-                    final_text = rm_unnecessary_char("\n".join(cleaned_lines))
+                # 2026.12.14(sooyeon.choi) 수정 - PDF/DOCX/이미지의 # 헤더 제거 삭제(docling 헤더 보존)
+                final_text = rm_unnecessary_char(normalize_markdown_table_separators(md_text))
             else:
                 final_text = ""
 
@@ -264,60 +228,11 @@ class DoclingApiLoader(BaseDocumentLoader):
             })
 
         logger.info(
-            "[PARSE][step=docling_map] 완료 pages=%s preserve_headers=%s",
+            "[PARSE][step=docling_map] 완료 pages=%s file_type=%s",
             len(result),
-            preserve_headers,
+            file_type,
         )
         return result
-
-    def _map_spreadsheet_result(
-        self,
-        parser_output: dict,
-        file_path: str,
-        file_type: str,
-    ) -> MdMeta:
-        """StructuredSpreadsheet IR을 손실 없이 시트별 MdMeta envelope로 매핑한다."""
-        # 2026.08.27(sooyeon.choi) 추가 - 단계 3 spreadsheet 전용 응답 매퍼
-        validate_spreadsheet_ir(parser_output)
-        workbook_metadata = dict(parser_output.get("metadata", {}))
-        pages = parser_output.get("pages", [])
-        mapped: MdMeta = []
-        for page in pages:
-            page_metadata = dict(page.get("metadata", {}))
-            page_metadata.update({
-                "page": page.get("page_no"),
-                "page_count": parser_output.get("num_pages", len(pages)),
-                "file_path": file_path,
-                "file_type": file_type,
-                "document_id": workbook_metadata.get("document_id"),
-                "schema_name": parser_output.get("schema_name"),
-                "schema_version": parser_output.get("schema_version"),
-                "sheet_id": page.get("sheet_id"),
-                "sheet_index": page.get("sheet_index"),
-                "sheet_name": page.get("sheet_name"),
-                "blocks": page.get("blocks", []),
-                "styles": parser_output.get("styles", {}),
-                "resources": parser_output.get("resources", []),
-                "workbook_warnings": parser_output.get("warnings", []),
-                "excluded_sheets": parser_output.get("excluded_sheets", []),
-                "display_markdown": page.get("markdown", ""),
-                "parser_embedding_text": page.get("embedding_text", ""),
-                "workbook_metadata": workbook_metadata,
-                "processing_engine": workbook_metadata.get("processing_engine", "ir"),
-                "processing_path": workbook_metadata.get("processing_path", "structured_ir"),
-            })
-            mapped.append({
-                "text": page.get("embedding_text", ""),
-                "metadata": page_metadata,
-            })
-        logger.info(
-            "[PARSE][step=spreadsheet_map] pages=%s document_id=%s schema=%s@%s",
-            len(mapped),
-            workbook_metadata.get("document_id"),
-            parser_output.get("schema_name"),
-            parser_output.get("schema_version"),
-        )
-        return mapped
 
 
 class _SyncResponse(Exception):

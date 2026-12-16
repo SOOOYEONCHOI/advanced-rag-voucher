@@ -54,10 +54,10 @@ def _norm(text: str) -> str:
 
 def _build_chunks(sample: str, mode: str, chunk_chars: int, max_chunk_size: int) -> list[dict]:
     from app.ingest.excel_chunks import split_text
-    from app.ingest.excel_runner import run_excel_ingest
+    from app.ingest.excel_runner import ExcelIngestOptions, run_excel_ingest
 
     output = run_excel_ingest(sample, Path(sample).name, f"eval-{mode}", "",
-                              general_mode=mode, general_chunk_chars=chunk_chars)
+                              options=ExcelIngestOptions(general_mode=mode, general_chunk_chars=chunk_chars))
     chunks = []
     for chunk in output.result.chunks:
         if chunk["content_type"] == "image" or not chunk["text"].strip():

@@ -9,7 +9,7 @@ export const adminApi = {
     }));
   },
 
-  // 2026.10.16(sooyeon.choi) 추가 - 엑셀 처리 방식(excel_parse_mode) 조회: backend면 엑셀은 전용 처리기로 처리
+  // 2026.10.16(sooyeon.choi) 추가 - 업로드 옵션 조회(엑셀 전용 처리기 확장자 등)
   ingestOptions(config = {}) {
     return http.get('/ingest/options', authConfig({ timeout: 15000, ...config }));
   },

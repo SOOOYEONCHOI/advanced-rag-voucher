@@ -13,10 +13,8 @@ from pydantic import BaseModel
 
 from app.parsers.processor import DocumentChunkingProcessor
 from app.parsers.config import ChunkingConfig
-from app.parsers.spreadsheet_contract import (
-    LEGACY_XLS_UPLOAD_MESSAGE,
-    OOXML_SPREADSHEET_EXTENSIONS,
-)
+# 2026.12.16(sooyeon.choi) 수정 - 엑셀은 excel_ingest(업로드 API)에서만 처리한다(docling 스프레드시트 경로 삭제)
+from app.ingest.file_router import is_excel_extension
 from app.parsers.document_types import (
     DocumentTypeMismatchError,
     normalize_requested_doc_type,
@@ -27,10 +25,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/parse", tags=["parse"])
 
-# 2026.08.27(sooyeon.choi) 수정 - 업로드 API와 동일한 Excel 확장자 계약 사용
 ALLOWED_EXTENSIONS = {
     "pdf", "docx", "doc", "pptx", "ppt",
-    *OOXML_SPREADSHEET_EXTENSIONS,
     "png", "jpg", "jpeg", "tiff", "bmp", "webp",
 }
 
@@ -78,13 +74,13 @@ async def parse_preview(
     ),
     chunk_size: Optional[int] = Form(default=None, description="청크 크기 (기본값: 문서 유형별 자동)"),
     chunk_overlap: Optional[int] = Form(default=None, description="청크 오버랩 (기본값: 문서 유형별 자동)"),
-    document_type: str = Form(default="auto", description="문서 유형: auto|law|manual|general|spreadsheet"),
+    document_type: str = Form(default="auto", description="문서 유형: auto|law|manual|general"),
 ):
     # 확장자 검증
     ext = Path(file.filename).suffix.lstrip(".").lower()
-    # 2026.08.27(sooyeon.choi) 추가 - .xls는 최초 검증에서 명시적으로 거부
-    if ext == "xls":
-        raise HTTPException(status_code=400, detail=LEGACY_XLS_UPLOAD_MESSAGE)
+    # 2026.12.16(sooyeon.choi) 수정 - 엑셀은 미리보기를 지원하지 않는다(엑셀 전용 처리기는 업로드 API에서만 동작)
+    if is_excel_extension(file.filename or ""):
+        raise HTTPException(status_code=400, detail="엑셀 파일은 파싱 미리보기를 지원하지 않습니다. 문서 등록으로 올려 주세요.")
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,

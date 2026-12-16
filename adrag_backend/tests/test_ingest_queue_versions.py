@@ -55,9 +55,10 @@ USERS = [f"user{i}" for i in range(10)]
 # ── 조립 ──────────────────────────────────────────────────────────────────
 
 def worker_settings(**overrides):
+    from excel_ingest_fakes import EXCEL_SETTINGS
+
     values = dict(
-        excel_parse_mode="docling", resource_delivery="pull", md_save_dir="", max_chunk_size=800,
-        excel_md_keep_last=5, excel_xls_convert_timeout=120,
+        **EXCEL_SETTINGS, md_save_dir="", max_chunk_size=800,
         ingest_workers=1, job_poll_s=0.05, job_lease_s=60, job_heartbeat_s=15, job_retry_base_s=30,
         ingest_max_attempts=3, version_retain_days=7,
     )
@@ -224,7 +225,7 @@ def _workbook_bytes(tmp_path: Path, index: int) -> bytes:
 
 @pytest.mark.asyncio
 async def test_twenty_different_files_all_active_and_ten_concurrent_without_deadlock(tmp_path, monkeypatch):
-    env = Env(tmp_path, monkeypatch, excel_parse_mode="backend")
+    env = Env(tmp_path, monkeypatch)
     files = [(f"작업표준_{chr(65 + i)}{i}.xlsx", _workbook_bytes(tmp_path, i)) for i in range(20)]
     await asyncio.gather(*(env.upload(name, data, user_id=USERS[i % 10]) for i, (name, data) in enumerate(files)))
 

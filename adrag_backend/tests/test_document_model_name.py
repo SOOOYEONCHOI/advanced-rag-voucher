@@ -26,7 +26,6 @@ NAME_101 = "가" * 101
 def _settings(tmp_path):
     return SimpleNamespace(
         uploaded_files_base_dir=str(tmp_path / "instance" / "data"), instance_dir=str(tmp_path / "instance"),
-        excel_parse_mode="docling",
     )
 
 
