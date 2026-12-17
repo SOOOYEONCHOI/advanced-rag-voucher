@@ -23,7 +23,7 @@ from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
 from app.services.manual_display_service import ManualDisplayService
 from app.utils.citation_parser import compact_citations, extract_citation_ids
-from app.utils.log.log import LoggingLogger
+import logging
 
 # 임베딩용으로 제거된 법령 개정 마커의 각도 괄호를 citation 표시용으로 복원
 # 예: "개정 2022. 8. 18." → "<개정 2022. 8. 18.>"
@@ -36,7 +36,7 @@ def _restore_revision_brackets(text: str) -> str:
     """임베딩용 clean 텍스트에서 법령 개정 마커 각도 괄호를 복원한다."""
     return _REVISION_RESTORE_RE.sub(r"<\1>", text)
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def extract_highlight_text(
@@ -95,8 +95,8 @@ async def format_citations(state: PipelineState, deps: GraphDependencies | None 
     valid_ids = set(range(1, len(context_chunks) + 1))
     out_of_range = raw_ids - valid_ids
     if out_of_range:
-        logger.warning(
-            "유효 범위(%s) 초과 인용 번호 제거: %s",
+        logger.debug(
+            "event=rag.citation status=dropped reason=out_of_range context_chunks=%s ids=%s",
             len(context_chunks),
             sorted(out_of_range),
         )
@@ -166,8 +166,8 @@ async def format_citations(state: PipelineState, deps: GraphDependencies | None 
 
     # 생성 후 유효 Citation을 score/limit로 삭제하지 않고 정합성만 진단
     if len(citations) > citation_limit:
-        logger.error(
-            "citation_limit 초과 유효 인용 발생: count=%s limit=%s",
+        logger.warning(
+            "event=rag.citation status=over_limit count=%s limit=%s",
             len(citations),
             citation_limit,
         )
@@ -175,8 +175,8 @@ async def format_citations(state: PipelineState, deps: GraphDependencies | None 
     returned_ids = {int(c["citation_id"]) for c in citations}
     missing_ids = referenced_ids - returned_ids
     if missing_ids:
-        logger.error(
-            "유효한 본문 인용에 대응하는 Citation 생성 실패: %s",
+        logger.warning(
+            "event=rag.citation status=missing ids=%s",
             sorted(missing_ids),
         )
 

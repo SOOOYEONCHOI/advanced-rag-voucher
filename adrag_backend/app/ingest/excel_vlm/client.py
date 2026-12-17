@@ -14,6 +14,8 @@ from typing import Any, Optional
 
 import httpx
 
+from app.services.dependency_health import record_call
+
 
 class VlmCallError(RuntimeError):
     """호출 실패(설정 없음·연결·시간 초과·응답 형식). ``vlm_status=failed:call``."""
@@ -78,10 +80,12 @@ class VisionClient:
                 except httpx.TimeoutException as exc:
                     timings.append(round((time.perf_counter() - attempt) * 1000))
                     if retries:
+                        record_call("vlm", exc)
                         raise VlmCallError(f"VLM 응답 시간이 {self.timeout:g}초를 넘었습니다.") from exc
                     retries += 1
                     continue
                 except httpx.HTTPError as exc:
+                    record_call("vlm", exc)
                     raise VlmCallError(f"VLM 서버에 연결하지 못했습니다({type(exc).__name__}).") from exc
                 timings.append(round((time.perf_counter() - attempt) * 1000))
                 if resp.status_code == 400 and "response_format" in payload:
@@ -91,6 +95,7 @@ class VisionClient:
                 if resp.status_code >= 500 and not retries:
                     retries += 1
                     continue
+                record_call("vlm", down=resp.status_code >= 500)
                 if resp.status_code >= 400:
                     raise VlmCallError(f"VLM 서버 오류(HTTP {resp.status_code}).")
                 break

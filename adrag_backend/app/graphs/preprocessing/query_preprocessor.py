@@ -17,9 +17,9 @@ from app.utils.kiwi_tokenizer import (
     extract_search_terms,
     get_kiwi,
 )
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 LAW_REFERENCE_PATTERN = re.compile(r"제\d+조(?:의\d+)?(?:\s*제\d+항)?")
 DATE_PATTERN = re.compile(r"\d{4}[년.]\s*\d{1,2}[월.]?\s*\d{0,2}일?")
@@ -74,13 +74,13 @@ class QueryPreprocessor:
             self._aliases = dictionary.aliases
             self._compound_terms = dictionary.compound_terms
         except Exception:
-            logger.error("약어 사전 로드 실패, 약어 확장을 건너뜁니다.")
+            logger.exception("event=rag.preprocess status=degraded reason=dictionary_load_failed")
             self._abbreviations = abbreviation_dict or {}
             self._aliases = {}
             self._compound_terms = []
 
         if get_kiwi() is None:
-            logger.warning("Kiwi 미사용 — 형태소 분석 기반 키워드 추출을 건너뜁니다.")
+            logger.warning("event=rag.preprocess status=degraded reason=kiwi_unavailable")
 
     def preprocess(self, query: str) -> PreprocessResult:
         """규칙 기반 전처리 수행 (동기)."""

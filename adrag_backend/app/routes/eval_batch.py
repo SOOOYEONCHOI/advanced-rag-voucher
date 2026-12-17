@@ -20,10 +20,10 @@ from app.evaluation.batch.gold_matcher import match_all, read_gold_file, read_go
 from app.evaluation.batch.recall import compute_recall, summary_view
 from app.repositories.collection_repository import CollectionRepository
 from app.repositories.eval_batch_repository import EvalBatchRepository
-from app.utils.log.log import LoggingLogger
+import logging
 from app.utils.security import get_current_admin
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def require_batch_enabled() -> None:
@@ -178,7 +178,7 @@ async def create_batch_job(
         created_by=admin.get("admin_id"),
     )
     logger.info(
-        "[eval-batch] 작업 등록 job=%s admin=%s items=%s", job_id, admin.get("admin_id"), len(parsed.items)
+        "event=eval.batch_job status=queued job_id=%s admin_id=%s items=%s", job_id, admin.get("admin_id"), len(parsed.items)
     )
     runner.kick()
     return {
@@ -265,7 +265,7 @@ async def download_batch_results_csv(job_id: int, admin: dict = Depends(get_curr
     recall_by_key = _with_recall_summary(repo, job)
     content = build_results_csv(repo.list_items(job_id), recall_by_key)
     logger.info(
-        "[eval-batch] CSV 생성 job=%s admin=%s elapsed_ms=%s",
+        "event=eval.batch_export status=completed format=csv job_id=%s admin_id=%s elapsed_ms=%s",
         job_id, admin.get("admin_id"), round((time.perf_counter() - started) * 1000),
     )
     return _download(job, content, "csv", "text/csv; charset=utf-8")
@@ -277,7 +277,7 @@ async def download_batch_results_xlsx(job_id: int, admin: dict = Depends(get_cur
     job = _finished_job_or_409(repo, job_id)
     recall_by_key = _with_recall_summary(repo, job)
     content = build_results_xlsx(job, repo.list_items(job_id), recall_by_key)
-    logger.info("[eval-batch] xlsx 생성 job=%s admin=%s", job_id, admin.get("admin_id"))
+    logger.info("event=eval.batch_export status=completed format=xlsx job_id=%s admin_id=%s", job_id, admin.get("admin_id"))
     return _download(
         job, content, "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
@@ -344,7 +344,7 @@ async def upload_batch_gold(
     for row in matched:
         counts[row["match_status"]] = counts.get(row["match_status"], 0) + 1
     doc_missing = sum(1 for row in matched if row["matched_json"]["doc_match"] == "none")
-    logger.info("[eval-batch] 정답 매칭 job=%s admin=%s evidences=%s", job_id, admin.get("admin_id"), len(matched))
+    logger.info("event=eval.batch_gold_match status=completed job_id=%s admin_id=%s evidences=%s", job_id, admin.get("admin_id"), len(matched))
     response = {
         "job_id": job_id,
         "gold_status": gold_status,
@@ -428,7 +428,7 @@ async def upload_batch_gold_review(
     repo.confirm_gold(job_id, updates)
     job = _get_job_or_404(repo, job_id)
     recall = _recall(repo, job)
-    logger.info("[eval-batch] 정답 확정 job=%s admin=%s evidences=%s", job_id, admin.get("admin_id"), len(updates))
+    logger.info("event=eval.batch_gold_confirm status=completed job_id=%s admin_id=%s evidences=%s", job_id, admin.get("admin_id"), len(updates))
     return {
         "job_id": job_id,
         "gold_status": "confirmed",

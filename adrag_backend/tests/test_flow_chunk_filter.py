@@ -138,7 +138,6 @@ async def _run_assemble(query, settings_over=None):
         patch("app.graphs.nodes.assemble_context.get_settings", return_value=settings),
         patch("app.graphs.nodes.assemble_context.get_retrieval_config",
               return_value=SimpleNamespace(context_top_k=2)),
-        patch("app.graphs.utils.get_settings", return_value=SimpleNamespace(rag_diagnostic_log=False)),
     ):
         return await assemble_context(state)
 

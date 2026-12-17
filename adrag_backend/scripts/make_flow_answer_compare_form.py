@@ -137,7 +137,7 @@ rows = [
     ("head", "참고", ""),
     ("step", "질문 목록", "[답변비교] 질의 30개 — 흐름 질문 10(F01~F10) · 교차 질문 12(X01~X12, 흐름도 + 성적서·Check Sheet·SOP·기준표) · 무관 질문 8(R01~R08, 회귀. 6단계 영향 질문 4개 포함)."),
     ("step", "질문 추가", "맨 아래 행에 이어서 적으면 [요약] 집계에 자동 반영된다(200행까지)."),
-    ("step", "문맥 흐름청크 수", "답변의 문맥에 들어간 flow_overview·flow_branch 청크 수. RAG_DIAGNOSTIC_LOG 로그나 출처 패널로 센다."),
+    ("step", "문맥 흐름청크 수", "답변의 문맥에 들어간 flow_overview·flow_branch 청크 수. LOG_LEVEL=DEBUG 로그(event=rag.node node=assemble_context)나 출처 패널로 센다."),
     ("gap", "", ""),
     ("head", "자동 기록 스크립트", ""),
     ("step", "실행", "adrag_backend 폴더에서: python scripts/compare_flow_answers.py --collection <대화 주제> --phase before (또는 after)"),

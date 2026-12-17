@@ -20,9 +20,9 @@ from app.graphs.rag_graph import build_rag_graph
 from app.graphs.nodes.generate_answer import FIRST_TOKEN_AT_KEY
 from app.graphs.nodes.format_citations import format_citations
 from app.graphs.state import make_initial_state
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _graph = None
 
@@ -42,10 +42,10 @@ async def _repair_missing_citations(result: Dict[str, Any], initial_state: Dict[
             return
         result["generated_answer"] = repaired
         result.update(await format_citations(result))
-        logger.info("[eval] 누락된 답변 인용 [N] 1회 보정 완료")
+        logger.debug("event=eval.citation_fix status=completed")
     except Exception as exc:
         # 인용 보정 실패가 이미 생성된 답변 전체를 평가 오류로 만들지는 않게 한다.
-        logger.warning("[eval] 답변 인용 보정 실패: %s", type(exc).__name__)
+        logger.warning("event=eval.citation_fix status=failed error=%s", type(exc).__name__)
 
 
 # AI+ 시험 소스 코드 확인 위치

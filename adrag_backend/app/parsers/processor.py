@@ -26,9 +26,9 @@ from .document_types import (
     validate_document_type_compatibility,
 )
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 # Docling 파싱 결과 마크다운을 instance 디렉터리에 저장
@@ -42,7 +42,7 @@ def _save_markdown(file_path: str, md_meta: MdMeta, save_dir: str) -> None:
         page_no = item.get("metadata", {}).get("page", "?")
         pages.append(f"<!-- page {page_no} -->\n{item['text']}")
     out_path.write_text("\n\n---\n\n".join(pages), encoding="utf-8")
-    logger.info(f"마크다운 저장 완료: {out_path}")
+    logger.debug("event=parse.markdown_dump status=completed filename=%s", Path(out_path).name)
 
 
 # ── 파서(로더) 레지스트리 ─────────────────────────────────────────────────────
@@ -75,7 +75,7 @@ PARSER_REGISTRY: Dict[str, Any] = {
 def register_parser(name: str, factory) -> None:
     """파서(로더) 팩토리를 등록한다. 동일 이름은 마지막 등록이 우선."""
     PARSER_REGISTRY[name] = factory
-    logger.info("[PARSE][registry] 파서 등록: %s", name)
+    logger.debug("event=startup.parser status=registered name=%s", name)
 
 
 def _resolve_parser_name(ext: str, config: ChunkingConfig) -> str:
@@ -142,7 +142,7 @@ CHUNKER_REGISTRY: Dict[str, Any] = {
 def register_chunker(doc_type: str, chunker) -> None:
     """청커를 등록한다. 동일 doc_type은 마지막 등록이 우선."""
     CHUNKER_REGISTRY[doc_type] = chunker
-    logger.info("[PARSE][registry] 청커 등록: %s", doc_type)
+    logger.debug("event=startup.chunker status=registered doc_type=%s", doc_type)
 
 
 class DocumentChunkingProcessor:
@@ -160,7 +160,7 @@ class DocumentChunkingProcessor:
         self.config.requested_doc_type = normalize_requested_doc_type(
             self.config.requested_doc_type
         )
-        logger.info(f"DocumentChunkingProcessor 초기화 완료: parser={self.config.parser_type}")
+        logger.debug("event=parse.processor status=created parser=%s", self.config.parser_type)
 
     def process(
         self,
@@ -186,25 +186,25 @@ class DocumentChunkingProcessor:
         file_path = str(file_path)
         ext = Path(file_path).suffix.lstrip(".").lower()
         process_start = time.perf_counter()
-        logger.info("[PARSE][pipeline] 시작 file=%s ext=%s", file_path, ext)
+        logger.debug("event=parse.pipeline status=started filename=%s ext=%s", Path(file_path).name, ext)
 
         # 1. 로딩 (마크다운 메타데이터 획득)
         if md_meta is None:
             loader = _get_loader(file_path, self.config)
             load_start = time.perf_counter()
-            logger.info("[PARSE][step=load] 시작 loader=%s", type(loader).__name__)
+            logger.debug("event=parse.load status=started loader=%s", type(loader).__name__)
             md_meta = loader.load(file_path)
-            logger.info(
-                "[PARSE][step=load] 완료loader=%s pages=%s elapsed=%.2fs",
+            logger.debug(
+                "event=parse.load status=completed loader=%s pages=%s elapsed_ms=%s",
                 type(loader).__name__,
                 len(md_meta),
-                time.perf_counter() - load_start,
+                int((time.perf_counter() - load_start) * 1000),
             )
             save_dir = get_settings().md_save_dir
             if save_dir:
                 _save_markdown(file_path, md_meta, save_dir)
         else:
-            logger.info("[PARSE][step=load] 캐시사용pages=%s", len(md_meta))
+            logger.debug("event=parse.load status=cached pages=%s", len(md_meta))
 
         total_pages = len(md_meta)
 
@@ -216,10 +216,10 @@ class DocumentChunkingProcessor:
             source_path=file_path,
             extract_header_path=True,
         )
-        logger.info(
-            "[PARSE][step=preprocess] 완료 docs=%s elapsed=%.2fs",
+        logger.debug(
+            "event=parse.preprocess status=completed docs=%s elapsed_ms=%s",
             len(docs),
-            time.perf_counter() - convert_start,
+            int((time.perf_counter() - convert_start) * 1000),
         )
 
         # 3. 문서 유형 판정
@@ -249,19 +249,19 @@ class DocumentChunkingProcessor:
         chunker = CHUNKER_REGISTRY[doc_type]
         chunks = chunker(docs, self.config)
 
-        logger.info(
-            "[PARSE][step=chunk] 완료 chunks=%s doc_type=%s elapsed=%.2fs",
+        logger.debug(
+            "event=parse.chunk status=completed chunks=%s doc_type=%s elapsed_ms=%s",
             len(chunks),
             doc_type,
-            time.perf_counter() - chunk_start,
+            int((time.perf_counter() - chunk_start) * 1000),
         )
-        logger.info(
-            "[PARSE][pipeline] 완료 file=%s pages=%s chunks=%s doc_type=%s elapsed=%.2fs",
-            file_path,
+        logger.debug(
+            "event=parse.pipeline status=completed filename=%s pages=%s chunks=%s doc_type=%s elapsed_ms=%s",
+            Path(file_path).name,
             total_pages,
             len(chunks),
             doc_type,
-            time.perf_counter() - process_start,
+            int((time.perf_counter() - process_start) * 1000),
         )
 
         return {
@@ -329,7 +329,7 @@ class DocumentChunkingProcessor:
             "manual_signals": manual_signals,
         }
         logger.info(
-            "event=document_type_resolved requested_type=%s effective_type=%s source=%s extension=%s law_detected=%s manual_detected=%s detector_skipped=false elapsed=%.2fs",
+            "event=parse.document_type status=resolved requested_type=%s effective_type=%s source=%s extension=%s law_detected=%s manual_detected=%s detector_skipped=false elapsed=%.2fs",
             requested_doc_type,
             "law" if law_flag else "manual" if manual_flag else "general",
             DocumentTypeSource.AUTO_DETECTED.value,

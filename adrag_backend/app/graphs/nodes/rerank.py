@@ -17,11 +17,11 @@ from app.core.container import get_container
 from app.graphs.retrieval_engine import get_retrieval_config
 from app.graphs.state import ChunkResult, PipelineState
 from app.graphs.dependencies import GraphDependencies
-from app.graphs.utils import chunk_log_payload, dedup_chunks_by_text, rag_diag, timed_node
+from app.graphs.utils import chunk_log_payload, dedup_chunks_by_text, timed_node
 from app.interfaces import Reranker
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def get_reranker_client() -> Reranker:
@@ -80,7 +80,7 @@ def _make_passthrough(chunks: List[Dict], limit: int) -> List[ChunkResult]:
 async def rerank(state: PipelineState, deps: GraphDependencies | None = None) -> dict:
     """vLLM /v1/score 기반 쿼리-청크 관련성 재평가."""
     if not state.get("retrieved_chunks"):
-        rag_diag(logger, "[RAG][diag][node=rerank] 건너뜀 reason=청크없음")
+        logger.debug("event=rag.node node=rerank status=skipped reason=no_chunks")
         return {"reranked_chunks": [], "rerank_status": "empty"}
 
     settings = deps.settings if deps else get_settings()
@@ -101,15 +101,14 @@ async def rerank(state: PipelineState, deps: GraphDependencies | None = None) ->
                 threshold_override 필드로 분리한다. 정상 rerank가 None으로 재설정한다.
         """
         passthrough = _make_passthrough(deduped_chunks, degraded_top_k)
-        logger.info(
-            "[RAG][results][post_rerank] mode=degraded reason=%s count=%s chunks=%s",
+        logger.debug(
+            "event=rag.node node=rerank mode=degraded reason=%s count=%s chunks=%s",
             reason,
             len(passthrough),
             json.dumps(chunk_log_payload(passthrough), ensure_ascii=False),
         )
-        rag_diag(
-            logger,
-            "[RAG][diag][node=rerank] 폴백 reason=%s input=%s deduped=%s output=%s degraded_top_k=%s threshold_override=0.0000",
+        logger.debug(
+            "event=rag.node node=rerank mode=degraded reason=%s input=%s deduped=%s output=%s degraded_top_k=%s",
             reason,
             len(state["retrieved_chunks"]),
             len(deduped_chunks),
@@ -124,14 +123,13 @@ async def rerank(state: PipelineState, deps: GraphDependencies | None = None) ->
 
     if not settings.enable_reranking:
         passthrough = _make_passthrough(deduped_chunks, final_top_k)
-        logger.info(
-            "[RAG][results][post_rerank] mode=disabled count=%s chunks=%s",
+        logger.debug(
+            "event=rag.node node=rerank mode=disabled count=%s chunks=%s",
             len(passthrough),
             json.dumps(chunk_log_payload(passthrough), ensure_ascii=False),
         )
-        rag_diag(
-            logger,
-            "[RAG][diag][node=rerank] 건너뜀 reason=비활성화 input=%s deduped=%s output=%s threshold_override=0.0000",
+        logger.debug(
+            "event=rag.node node=rerank mode=disabled input=%s deduped=%s output=%s",
             len(state["retrieved_chunks"]),
             len(deduped_chunks),
             len(passthrough),
@@ -155,17 +153,17 @@ async def rerank(state: PipelineState, deps: GraphDependencies | None = None) ->
         )
     except asyncio.TimeoutError:
         logger.warning(
-            "Reranker 타임아웃 (%ss) — deduped 상위 %s개 반환",
+            "event=rag.rerank status=degraded reason=timeout timeout_s=%s top_k=%s",
             settings.reranker_timeout,
             degraded_top_k,
         )
         return _degraded_fallback("타임아웃")
     except httpx.HTTPError as e:
-        logger.warning("Reranker API 통신 실패 (%s) — deduped 상위 %s개 반환", e, degraded_top_k)
+        logger.warning("event=rag.rerank status=degraded reason=http_error top_k=%s error=%s", degraded_top_k, e)
         return _degraded_fallback("통신 오류")
     # 응답 형식·검증 오류도 동일한 degraded 폴백 적용
     except RerankerResponseError as e:
-        logger.warning("Reranker 응답 검증 실패 (%s) — deduped 상위 %s개 반환", e, degraded_top_k)
+        logger.warning("event=rag.rerank status=degraded reason=invalid_response top_k=%s error=%s", degraded_top_k, e)
         return _degraded_fallback("응답 오류")
 
     reranked: List[ChunkResult] = []
@@ -188,16 +186,15 @@ async def rerank(state: PipelineState, deps: GraphDependencies | None = None) ->
     if threshold is None:
         threshold = settings.relevance_threshold
     scores = [c.get("score", 0.0) for c in reranked]
-    logger.info(
-        "[RAG][results][post_rerank] mode=reranked count=%s chunks=%s",
+    logger.debug(
+        "event=rag.node node=rerank mode=reranked count=%s chunks=%s",
         len(reranked),
         json.dumps(chunk_log_payload(reranked), ensure_ascii=False),
     )
     # diag_qualified는 실제 필터링이 아닌 진단 전용 — 필터링은 check_relevance edge와 assemble_context에서 수행
     diag_qualified = sum(1 for s in scores if s >= threshold)
-    rag_diag(
-        logger,
-        "[RAG][diag][node=rerank] input=%s deduped=%s output=%s threshold=%.4f diag_qualified=%s max_score=%.4f min_score=%.4f",
+    logger.debug(
+        "event=rag.node node=rerank input=%s deduped=%s output=%s threshold=%.4f qualified=%s max_score=%.4f min_score=%.4f",
         len(state["retrieved_chunks"]),
         len(deduped_chunks),
         len(reranked),

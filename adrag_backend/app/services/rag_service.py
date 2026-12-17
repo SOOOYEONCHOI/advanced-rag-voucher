@@ -25,10 +25,71 @@ from app.repositories.collection_repository import CollectionRepository
 from app.services.query_outcome import resolve_query_outcome
 from app.services.query_recorder import QueryRecord, QueryRecorder
 
-from app.utils.log.log import LoggingLogger
+import logging
 from app.utils.datetime import now_kst
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
+
+# 사용자가 실패 안내를 받은 결과. 질의 완료 로그를 ERROR/WARNING으로 남긴다
+_ERROR_OUTCOMES = {"llm_error", "system_error"}
+_WARNING_OUTCOMES = {"retrieval_error"}
+
+
+def _log_query_summary(
+    state: Dict[str, Any],
+    *,
+    mode: str,
+    user_id: str,
+    collection_name: Optional[str],
+    input_mode: str,
+    elapsed_ms: float,
+    log_id: Optional[int] = None,
+    outcome: Optional[str] = None,
+    exc: Optional[BaseException] = None,
+) -> None:
+    """질의 1건을 한 줄(event=rag.query)로 남긴다. 실제 거친 노드 순서와 노드별 소요 시간을 포함한다.
+
+    질문·답변 원문은 남기지 않는다(log_id로 tb_query_log를 찾는다).
+    """
+    outcome = outcome or ("system_error" if exc is not None else resolve_query_outcome(state))
+    node_path = list(state.get("node_path") or [])
+    if exc is not None and getattr(exc, "rag_node_path", None):
+        node_path = list(exc.rag_node_path)
+    node_ms = ",".join(
+        f"{key[:-2]}:{int(value * 1000)}"
+        for key, value in (state.get("timing") or {}).items()
+        if key.endswith("_s") and isinstance(value, (int, float))
+    )
+    if outcome == "cancelled":
+        status = "cancelled"
+    elif outcome in _ERROR_OUTCOMES or outcome in _WARNING_OUTCOMES:
+        status = "failed"
+    else:
+        status = "completed"
+    error = state.get("error") if outcome in _ERROR_OUTCOMES | _WARNING_OUTCOMES else None
+    if exc is not None:
+        error = f"{type(exc).__name__}: {exc}"
+    args = (
+        status, mode, log_id, user_id, collection_name, input_mode, outcome,
+        state.get("intent"), len(state.get("retrieved_chunks") or []), len(state.get("reranked_chunks") or []),
+        state.get("context_chunk_count"), len(state.get("citations") or []), len(state.get("answer_images") or []),
+        state.get("retry_count", 0), getattr(exc, "rag_failed_node", None), ">".join(node_path), node_ms or "-",
+        int(elapsed_ms), (str(error)[:300] if error else None),
+    )
+    message = (
+        "event=rag.query status=%s mode=%s log_id=%s user_id=%s collection=%s input_mode=%s outcome=%s "
+        "intent=%s retrieved=%s reranked=%s context=%s citations=%s images=%s retry=%s failed_node=%s "
+        "path=%s node_ms=%s elapsed_ms=%s error=%r"
+    )
+    if exc is not None:
+        logger.error(message, *args, exc_info=exc)
+        exc.rag_logged = True
+    elif outcome in _ERROR_OUTCOMES:
+        logger.error(message, *args)
+    elif outcome in _WARNING_OUTCOMES:
+        logger.warning(message, *args)
+    else:
+        logger.info(message, *args)
 
 
 def _sse(payload: Dict[str, Any]) -> str:
@@ -158,7 +219,6 @@ class RAGService:
     ) -> QueryResponse:
         """RAG 질의를 실행하고 구조화된 응답을 반환한다."""
         start = time.time()
-        logger.info("[RAG][pipeline] 시작 mode=query")
         settings = get_settings()
         meta_repo = MetadataRepository()
         # top_k 생략과 명시를 구분해 단계별 설정 우선순위 보장
@@ -224,29 +284,23 @@ class RAGService:
         try:
             result = await self._current_graph().ainvoke(initial_state)
         except Exception as exc:
-            elapsed_ms = (time.time() - start) * 1000
-            logger.error(
-                "[RAG][pipeline] 오류 mode=query elapsed=%.2fs error=%s",
-                time.time() - start,
-                exc,
-            )
             # 그래프 미처리 예외도 질의 로그에 1회 기록
+            log_id = None
             try:
-                await recorder.record(
+                log_id = await recorder.record(
                     record,
                     initial_state,
                     outcome_code="system_error",
                     error_message=str(exc),
                 )
             except Exception as log_exc:
-                logger.warning(f"시스템 오류 질의 로그 기록 실패 (무시): {log_exc}")
+                logger.warning("event=rag.query_log status=failed error=%s", log_exc)
+            _log_query_summary(
+                initial_state, mode="query", user_id=user_id, collection_name=collection_name,
+                input_mode=input_mode, elapsed_ms=(time.time() - start) * 1000, log_id=log_id, exc=exc,
+            )
             raise
         elapsed_ms = (time.time() - start) * 1000
-
-        logger.info(
-            "[RAG][pipeline] 완료 mode=query elapsed=%.2fs",
-            elapsed_ms / 1000,
-        )
 
         # 첫 토큰 시간(ms) = 요청 시작 → LLM 첫 답변 토큰(답변 생성 안 했으면 None)
         timing = dict(result.get("timing") or {})
@@ -335,8 +389,9 @@ class RAGService:
                     images_total=response.images_total,
                 )
             except Exception as e:
-                logger.warning(f"세션 히스토리 저장 실패 (무시): {e}")
+                logger.warning("event=rag.history status=failed session_id=%s error=%s", session_id, e)
 
+        log_id = None
         try:
             # 정상 답변의 결과 코드와 컬렉션 스냅샷 저장
             collection_name_snapshot = None
@@ -360,8 +415,12 @@ class RAGService:
             if log_id:
                 response.log_id = log_id
         except Exception as e:
-            logger.warning(f"쿼리 로그 기록 실패 (무시): {e}")
+            logger.warning("event=rag.query_log status=failed error=%s", e)
 
+        _log_query_summary(
+            result, mode="query", user_id=user_id, collection_name=collection_name,
+            input_mode=input_mode, elapsed_ms=elapsed_ms, log_id=log_id,
+        )
         return response
 
     # 대화 이력 저장 공동 헬퍼
@@ -394,7 +453,7 @@ class RAGService:
                 images_total=images_total,
             )
         except Exception as e:
-            logger.warning(f"스트리밍 세션 히스토리 저장 실패 (무시): {e}")
+            logger.warning("event=rag.history status=failed session_id=%s error=%s", session_id, e)
 
 
     async def _query_stream_from_graph(
@@ -526,20 +585,32 @@ class RAGService:
                     repository, session_id, collection_id, user_id, query, answer, citations, images, images_total
                 )
             log_id = await recorder.record(record, final_state, answer=answer, citations=citations)
+            _log_query_summary(
+                final_state, mode="stream", user_id=user_id, collection_name=collection_name,
+                input_mode=input_mode, elapsed_ms=(time.time() - started_at) * 1000, log_id=log_id,
+            )
             if log_id:
                 yield _sse({"type": "meta", "log_id": log_id})
             yield _sse({"type": "done"})
         except asyncio.CancelledError:
-            await recorder.record(
+            log_id = await recorder.record(
                 record, final_state, answer=accumulated or None,
                 outcome_code="cancelled", error_message="stream_cancelled",
             )
+            _log_query_summary(
+                final_state, mode="stream", user_id=user_id, collection_name=collection_name,
+                input_mode=input_mode, elapsed_ms=(time.time() - started_at) * 1000, log_id=log_id,
+                outcome="cancelled",
+            )
             raise
         except Exception as exc:
-            logger.error("query_stream 그래프 처리 오류: %s", exc, exc_info=True)
-            await recorder.record(
+            log_id = await recorder.record(
                 record, final_state, answer=accumulated or None,
                 outcome_code="system_error", error_message=str(exc),
+            )
+            _log_query_summary(
+                final_state, mode="stream", user_id=user_id, collection_name=collection_name,
+                input_mode=input_mode, elapsed_ms=(time.time() - started_at) * 1000, log_id=log_id, exc=exc,
             )
             yield _sse({
                 "type": "error",

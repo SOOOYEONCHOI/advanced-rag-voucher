@@ -23,7 +23,6 @@ class PermissionsRepository:
         self.db = get_database_manager()
         # 화면과 RAG가 동일한 실질 접근 컬렉션 조회를 사용
         self.collection_repo = CollectionRepository()
-        logger.debug("PermissionsRepository initialized")
 
     def grant(
         self,
@@ -44,7 +43,7 @@ class PermissionsRepository:
             )
             return True
         except Exception as e:
-            logger.error("Permission grant failed: %s", e)
+            logger.exception("event=permission.grant status=failed error=%s", e)
             return False
 
     def revoke_all(self, user_id: str) -> int:
@@ -78,7 +77,7 @@ class PermissionsRepository:
             )
             return True
         except Exception as e:
-            logger.error("Security policy upsert failed: %s", e)
+            logger.exception("event=permission.policy status=failed error=%s", e)
             return False
 
     def get_policy(self, user_id: str) -> Optional[UserSecurityPolicy]:

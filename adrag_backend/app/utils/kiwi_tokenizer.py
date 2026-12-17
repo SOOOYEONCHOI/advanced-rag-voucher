@@ -18,9 +18,9 @@ import unicodedata
 from typing import List
 
 from app.utils.dictionary_loader import load_korean_search_dictionary
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # BM25 query는 검색 기여도가 높은 명사/영문/한자만 사용
 SEARCH_POS_TAGS = frozenset({"NNG", "NNP", "SL", "SH"})
@@ -223,7 +223,7 @@ def _build_kiwi(policy: str):
         # 워밍업 호출: 첫 tokenize() 호출이 느린 현상 방지
         _kiwi.tokenize("예열")
         logger.info(
-            "Kiwi 형태소 분석기 초기화 완료 (정책 %s, 약어 %d개, 복합어 %d개, alias %d개 등록)",
+            "event=startup.warmup target=kiwi status=completed policy=%s abbreviations=%d compound_terms=%d aliases=%d",
             policy,
             len(dictionary.abbreviations),
             len(dictionary.compound_terms),
@@ -233,12 +233,12 @@ def _build_kiwi(policy: str):
 
     except ImportError:
         logger.warning(
-            "kiwipiepy 미설치 — 형태소 분석 기능을 사용할 수 없습니다. "
-            "BM25는 공백 분리, 키워드 추출은 빈 결과로 동작합니다."
+            "event=startup.warmup target=kiwi status=disabled reason=kiwipiepy_missing "
+            "detail='BM25는 공백 분리, 키워드 추출은 빈 결과'"
         )
         return None
     except Exception as exc:
-        logger.error("Kiwi 초기화 실패: %s", exc)
+        logger.exception("event=startup.warmup target=kiwi status=failed error=%s", exc)
         return None
 
 
@@ -455,5 +455,5 @@ def extract_nouns(text: str, min_len: int = 2) -> List[str]:
                 result.append(token.form)
         return result
     except Exception as exc:
-        logger.error("형태소 분석 중 오류: %s", exc)
+        logger.warning("event=kiwi.tokenize status=failed error=%s", exc)
         return []

@@ -17,9 +17,9 @@ from ..models import LCDocument
 from ..config import DEFAULT_CONFIG
 from ..utils.header_promoter import strip_docling_heading_marks
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 # ── 메뉴 경로 기반 패턴 ────────────────────

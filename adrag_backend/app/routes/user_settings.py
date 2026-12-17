@@ -103,7 +103,7 @@ async def save_llm_setting(
         api_key_enc=api_key_enc,
     )
 
-    logger.info("LLM 설정 저장: user=%s collection=%s model=%s", user_id, body.collection_name, body.model_id)
+    logger.info("event=user.llm_setting status=completed user_id=%s collection=%s model=%s", user_id, body.collection_name, body.model_id)
     return {
         "collection_name": body.collection_name,
         "model_id": body.model_id,
@@ -121,5 +121,5 @@ async def delete_llm_setting(
     collection_id = _resolve_collection_id(collection_name)
     if collection_id is not None:
         UserLlmSettingsRepository().delete(user_id, collection_id)
-    logger.info("LLM 설정 초기화: user=%s collection=%s", user_id, collection_name)
+    logger.info("event=user.llm_setting status=reset user_id=%s collection=%s", user_id, collection_name)
     return {"success": True}

@@ -85,7 +85,7 @@ async def create_model(body: ModelCreateRequest, _: dict = Depends(get_current_a
         is_enabled=body.is_enabled,
         sort_order=body.sort_order,
     )
-    logger.info("모델 추가: %s", body.model_id)
+    logger.info("event=model.create status=completed model_id=%s", body.model_id)
     return _to_dict(model)
 
 
@@ -110,7 +110,7 @@ async def update_model(
     if not model:
         raise HTTPException(status_code=404, detail=f"모델을 찾을 수 없습니다: {model_id}")
 
-    logger.info("모델 수정: %s", model_id)
+    logger.info("event=model.update status=completed model_id=%s", model_id)
     return _to_dict(model)
 
 
@@ -119,4 +119,4 @@ async def delete_model(model_id: str, _: dict = Depends(get_current_admin)):
     """모델을 삭제한다."""
     if not _repo().delete(model_id):
         raise HTTPException(status_code=404, detail=f"모델을 찾을 수 없습니다: {model_id}")
-    logger.info("모델 삭제: %s", model_id)
+    logger.info("event=model.delete status=completed model_id=%s", model_id)

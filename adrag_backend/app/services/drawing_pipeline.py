@@ -284,5 +284,5 @@ class DrawingIngestPipeline(IngestPipeline):
         try:
             return await super().run(service, request, **kwargs)
         finally:
-            logger.info("event=drawing_ingest elapsed_ms=%s filename=%s",
-                        int((time.perf_counter() - started) * 1000), request.get("filename"))
+            logger.debug("event=ingest.drawing status=finished elapsed_ms=%s filename=%s",
+                         int((time.perf_counter() - started) * 1000), request.get("filename"))

@@ -141,7 +141,7 @@ async def create_user(
 
     PermissionsRepository().create_default_policy(body.login_id)
 
-    logger.info("사용자 생성: %s → 부서 %s (role=%s)", body.login_id, body.department_id, body.role)
+    logger.info("event=user.create status=completed login_id=%s department_id=%s role=%s", body.login_id, body.department_id, body.role)
     return {
         "id": body.login_id,
         "name": body.name,
@@ -201,7 +201,7 @@ async def update_user(
         blocked = [t for t in blocked if t in new_topics]
         new_dept_id = body.department_id
         new_dept_name = new_dept["department_name"]
-        logger.info("부서 변경으로 blocked_topics 정리: user=%s dept=%s", user_id, body.department_id)
+        logger.info("event=user.permission status=reset reason=department_change user_id=%s department_id=%s", user_id, body.department_id)
 
     new_name = body.name if body.name is not None else row["user_name"]
     new_active = body.is_active if body.is_active is not None else bool(row["is_active"])
@@ -217,7 +217,7 @@ async def update_user(
          json.dumps(blocked, ensure_ascii=False),
          bool(new_active), now_kst_iso(), user_id),
     )
-    logger.info("사용자 수정: %s", user_id)
+    logger.info("event=user.update status=completed user_id=%s", user_id)
     return {
         "id": user_id,
         "name": new_name,
@@ -248,5 +248,5 @@ async def update_user_permissions(
         result = members.save_member_permissions(member, body.blocked_topics)
     except ValueError as exc:
         raise _error(400, "BLOCKED_TOPICS_EXCEED_DEPT", f"부서 주제에 없는 항목입니다: {exc.args[0]}") from exc
-    logger.info("사용자 권한 저장(관리자): user=%s blocked=%s", user_id, body.blocked_topics)
+    logger.info("event=user.permission status=completed user_id=%s blocked=%s actor=admin", user_id, body.blocked_topics)
     return result

@@ -24,9 +24,9 @@ from app.core.error_codes import (
 )
 from app.repositories.error_log_repository import FINAL_STATUSES, OPEN_STATUSES, ErrorLogRepository
 from app.utils.datetime import now_kst
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 MESSAGE_MAX_LENGTH = 500
 
@@ -132,7 +132,7 @@ class ErrorLogService:
                 aggregate=aggregate,
             )
         except Exception:
-            logger.exception("event=error_log_record status=failed code=%s sub_code=%s", code, sub_code)
+            logger.exception("event=error_log.record status=failed code=%s sub_code=%s", code, sub_code)
             return None
 
     def record_ingest_failure(self, *, job_id: str, step: Optional[str], exc: BaseException,
@@ -144,7 +144,7 @@ class ErrorLogService:
         try:
             code, sub_code, source_code = classify_ingest_failure(exc, step)
         except Exception:
-            logger.exception("event=error_log_classify status=failed job_id=%s", job_id)
+            logger.exception("event=error_log.classify status=failed job_id=%s", job_id)
             code, sub_code, source_code = "E99", "00", type(exc).__name__
         version_no = request.get("version_no")
         return self.record(
@@ -297,7 +297,7 @@ class ErrorLogService:
             retention_days=int(getattr(settings, "error_log_retention_days", 365)),
             detail_retention_days=int(getattr(settings, "error_log_detail_retention_days", 90)),
         )
-        logger.info("event=error_log_purge status=completed deleted=%s detail_cleared=%s", deleted, cleared)
+        logger.info("event=scheduler.error_log_purge status=completed deleted=%s detail_cleared=%s", deleted, cleared)
         return deleted, cleared
 
 

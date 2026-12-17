@@ -12,9 +12,9 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from ..models import LCDocument
 from ..config import DEFAULT_CONFIG
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 SectionIndex = List[Tuple[int, str]]
 

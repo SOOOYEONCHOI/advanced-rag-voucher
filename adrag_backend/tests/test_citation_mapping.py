@@ -75,11 +75,6 @@ async def test_assemble_context_returns_only_numbered_context_chunks():
             "app.graphs.nodes.assemble_context.get_retrieval_config",
             return_value=SimpleNamespace(context_top_k=3),
         ),
-        # 2026.07.10(sooyeon.choi) 수정 - 진단 로그 설정도 테스트 환경 값으로 고정
-        patch(
-            "app.graphs.utils.get_settings",
-            return_value=SimpleNamespace(rag_diagnostic_log=False),
-        ),
     ):
         result = await assemble_context(state)
 
@@ -117,10 +112,6 @@ async def test_assemble_context_respects_full_prompt_token_budget():
             "app.graphs.nodes.assemble_context.get_retrieval_config",
             return_value=SimpleNamespace(context_top_k=2),
         ),
-        patch(
-            "app.graphs.utils.get_settings",
-            return_value=SimpleNamespace(rag_diagnostic_log=False),
-        ),
     ):
         result = await assemble_context(state)
 
@@ -148,8 +139,6 @@ async def test_assemble_context_skips_oversized_spreadsheet_and_keeps_citation_m
         patch("app.graphs.nodes.assemble_context.get_settings", return_value=settings),
         patch("app.graphs.nodes.assemble_context.get_retrieval_config",
               return_value=SimpleNamespace(context_top_k=2)),
-        patch("app.graphs.utils.get_settings",
-              return_value=SimpleNamespace(rag_diagnostic_log=False)),
     ):
         result = await assemble_context({
             "original_query": "Process Fan 1400 RPM",
@@ -261,10 +250,6 @@ async def test_spreadsheet_context_and_citation_use_display_markdown():
         patch(
             "app.graphs.nodes.assemble_context.get_retrieval_config",
             return_value=SimpleNamespace(context_top_k=1),
-        ),
-        patch(
-            "app.graphs.utils.get_settings",
-            return_value=SimpleNamespace(rag_diagnostic_log=False),
         ),
     ):
         context_result = await assemble_context(state)

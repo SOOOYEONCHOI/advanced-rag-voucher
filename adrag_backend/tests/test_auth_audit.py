@@ -37,7 +37,7 @@ def test_login_success_audit_log_contains_request_context(caplog):
 
     message = caplog.records[-1].getMessage()
     assert caplog.records[-1].levelno == logging.INFO
-    assert "[AUTH][login] result=success" in message
+    assert "event=auth.login status=success" in message
     assert "user_id=user01 role=user ip=203.0.113.10" in message
     assert 'api="POST /api/auth/login"' in message
     assert 'ua="pytest-agent" reason=-' in message
@@ -59,7 +59,7 @@ def test_login_failure_audit_log_is_warning_with_reason(caplog):
 
     message = caplog.records[-1].getMessage()
     assert caplog.records[-1].levelno == logging.WARNING
-    assert "[AUTH][login] result=failure" in message
+    assert "event=auth.login status=failure" in message
     assert 'reason="invalid_password"' in message
 
 
@@ -76,7 +76,7 @@ def test_logout_audit_log_does_not_contain_credentials(caplog):
         )
 
     message = caplog.records[-1].getMessage()
-    assert "[AUTH][logout] result=success" in message
+    assert "event=auth.logout status=success" in message
     assert 'api="POST /api/auth/logout"' in message
     assert "password" not in message
     assert "token" not in message

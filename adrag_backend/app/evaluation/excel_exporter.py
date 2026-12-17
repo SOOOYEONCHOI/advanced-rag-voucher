@@ -15,9 +15,9 @@ from typing import Any, Iterable
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 KST = timezone(timedelta(hours=9))
 MAX_CELL_TEXT = 32_000
@@ -49,7 +49,7 @@ def _limited_text(value: Any, item_id: Any = None) -> str:
     text = safe_excel_text(value)
     if len(text) <= MAX_CELL_TEXT:
         return text
-    logger.warning("평가 Excel 셀 내용 잘림: item_id=%s", item_id)
+    logger.debug("event=eval.excel status=truncated item_id=%s", item_id)
     return text[: MAX_CELL_TEXT - len(TRUNCATION_MARKER)] + TRUNCATION_MARKER
 
 
@@ -80,7 +80,7 @@ def _parse_dataset_json(value: Any, field: str, qa_id: Any) -> Any:
     try:
         return json.loads(value)
     except (TypeError, json.JSONDecodeError):
-        logger.warning("평가 Excel JSON 파싱 실패: qa_id=%s field=%s", qa_id, field)
+        logger.warning("event=eval.excel status=json_invalid qa_id=%s field=%s", qa_id, field)
         return value
 
 

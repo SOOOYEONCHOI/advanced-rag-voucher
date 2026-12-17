@@ -40,12 +40,12 @@ class SpreadsheetResourceService:
             try:
                 shutil.rmtree(document_root)
             except OSError as exc:
-                logger.error(
-                    "[RESOURCE][delete] 재시도 대기 document_id=%s error=%s", document_id, exc
+                logger.warning(
+                    "event=resource.delete status=retry_pending document_id=%s error=%s", document_id, exc
                 )
                 return "pending"
         self.repository.mark_deleted_by_document(document_id)
-        logger.info("[RESOURCE][delete] 완료 document_id=%s", document_id)
+        logger.debug("event=resource.delete status=completed document_id=%s", document_id)
         return "deleted"
 
     # 실패로 남은 삭제 대상과 고아 디렉터리를 정리한다.
@@ -64,8 +64,8 @@ class SpreadsheetResourceService:
                     shutil.rmtree(directory)
                     removed_orphans += 1
                 except OSError as exc:
-                    logger.error(
-                        "[RESOURCE][orphan] 정리 실패 document_id=%s error=%s", directory.name, exc
+                    logger.warning(
+                        "event=resource.orphan_cleanup status=failed document_id=%s error=%s", directory.name, exc
                     )
         return {"retried_documents": retried, "removed_orphan_dirs": removed_orphans}
 

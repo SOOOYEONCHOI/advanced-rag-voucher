@@ -87,7 +87,7 @@ def _resolve_openai_api_key(user_id: str, body: QueryRequestBody) -> Optional[st
                 try:
                     resolved_api_key = decrypt_api_key(saved.api_key_enc)
                 except Exception:
-                    logger.warning("저장된 API 키 복호화 실패: user=%s", user_id)
+                    logger.warning("event=user.api_key status=failed reason=decrypt user_id=%s", user_id)
     return resolved_api_key
 
 
@@ -123,17 +123,16 @@ async def get_start_questions(collection_name: str, principal: dict = Depends(ge
 @router.post("/")
 async def rag_query(body: QueryRequestBody, principal: dict = Depends(get_current_principal)):
     """RAG 질의를 실행한다."""
-    user_id = principal["user_id"]
     # 서버가 (user_id, collection_name)으로 세션을 직접 관리한다
-    logger.info("쿼리 요청 user_id=%s, collection=%s", user_id, body.collection_name)
-
     kwargs = _service_kwargs(principal, body)
 
     try:
         response = await _rag_service.query(**kwargs)
         return asdict(response)
     except Exception as e:
-        logger.error("RAG 쿼리 처리 중 오류 발생: %s", e, exc_info=True)
+        # 그래프 안에서 난 예외는 rag_service가 event=rag.query로 이미 남겼다
+        if not getattr(e, "rag_logged", False):
+            logger.exception("event=rag.query status=failed mode=query user_id=%s error=%s", principal["user_id"], e)
         raise HTTPException(
             status_code=500,
             detail=get_user_message(UserMessageType.TEMPORARY_ERROR),
@@ -144,9 +143,6 @@ async def rag_query(body: QueryRequestBody, principal: dict = Depends(get_curren
 @router.post("/stream")
 async def rag_query_stream(body: QueryRequestBody, principal: dict = Depends(get_current_principal)):
     """RAG 질의 SSE 스트리밍 응답."""
-    user_id = principal["user_id"]
-    logger.info("스트리밍 쿼리 요청 user_id=%s, collection=%s", user_id, body.collection_name)
-
     return StreamingResponse(
         _rag_service.query_stream(**_service_kwargs(principal, body)),
         media_type="text/event-stream",

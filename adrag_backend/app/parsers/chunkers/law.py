@@ -12,9 +12,9 @@ from ..models import LCDocument
 from ..config import DEFAULT_CONFIG
 from ..utils.header_promoter import PROMOTED_PATTERNS, strip_docling_heading_marks
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _ARTICLE_PATTERN = re.compile(r'^###\s+제\s*(\d+)\s*조(?:의\s*\d+)?')
 _CHAPTER_PATTERN = re.compile(r'^#\s+제\s*(\d+)\s*장')

@@ -8,9 +8,10 @@ from typing import Any, List, Optional, Tuple
 
 from app.core.config import Settings
 from app.core.http import get_shared_async_client
-from app.utils.log.log import LoggingLogger
+from app.services.dependency_health import tracked_call
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class RerankerResponseError(RuntimeError):
@@ -103,13 +104,14 @@ class RerankerClient:
 
         headers = {"Authorization": f"Bearer {self.api_key}"}
         client = get_shared_async_client()
-        response = await client.post(
-            f"{self.api_url}/v1/score",
-            json=payload,
-            headers=headers,
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
+        async with tracked_call("reranker"):
+            response = await client.post(
+                f"{self.api_url}/v1/score",
+                json=payload,
+                headers=headers,
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
 
         # 응답 index/개수/점수 유효성을 검증해 오매핑 방지
         try:

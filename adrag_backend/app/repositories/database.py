@@ -29,9 +29,9 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.engine import URL, Engine, make_url
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 KST = ZoneInfo("Asia/Seoul")
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -225,10 +225,7 @@ class DatabaseManager:
         self.url = build_database_url(settings)
         self.engine = _create_engine(self.url, settings)
         self._initialized = True
-        logger.info(
-            "Database manager initialized: %s",
-            self.url.render_as_string(hide_password=True),
-        )
+        logger.debug("event=startup.database status=ok database=%s", self.url.database)
 
     @contextmanager
     def get_connection(self) -> Iterator[_Connection]:
@@ -245,7 +242,7 @@ class DatabaseManager:
         except BaseException as exc:
             raw.rollback()
             if not isinstance(exc, (GeneratorExit, KeyboardInterrupt)):
-                logger.error(f"Database transaction failed: {exc}")
+                logger.debug("event=db.transaction status=rolled_back error=%s", exc)
             raise
         finally:
             _current_connection.reset(token)
@@ -265,7 +262,7 @@ class DatabaseManager:
 
     def close_all_connections(self) -> None:
         self.engine.dispose()
-        logger.info("Database connections closed")
+        logger.debug("event=shutdown.database status=completed")
 
 
 def _create_engine(url: URL, settings) -> Engine:
@@ -344,5 +341,5 @@ def initialize_database() -> DatabaseManager:
     config.set_main_option("sqlalchemy.url", manager.url.render_as_string(hide_password=False).replace("%", "%%"))
     command.upgrade(config, "head")
     ensure_schema_ready()
-    logger.info("Database initialized at revision %s", alembic_head())
+    logger.info("event=startup.migrate status=completed revision=%s", alembic_head())
     return manager

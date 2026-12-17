@@ -59,4 +59,4 @@ class LoginHistoryRepository:
                 ),
             )
         except Exception:
-            logger.exception("Failed to record login history for %s", attempted_user_id)
+            logger.exception("event=auth.login_history status=failed user=%s", attempted_user_id)

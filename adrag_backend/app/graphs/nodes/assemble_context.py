@@ -23,12 +23,11 @@ from app.graphs.utils import (
     chunk_log_payload,
     dedup_chunks_by_text,
     effective_threshold,
-    rag_diag,
     timed_node,
 )
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 _TOKEN_PATTERN = re.compile(r"[가-힣]|[A-Za-z0-9_]+|[^\s]")
@@ -103,9 +102,8 @@ async def assemble_context(state: PipelineState, deps: GraphDependencies | None 
     # FLOW_CHUNK_FILTER_ENABLED=false면 입력을 그대로 돌려받는다.
     unique_chunks, flow_filter = apply_flow_chunk_policy(unique_chunks, question, settings)
     if flow_filter["applied"]:
-        rag_diag(
-            logger,
-            "[RAG][diag][node=assemble_context] 흐름 청크 필터 mode=%s flow_chunks=%s candidates=%s",
+        logger.debug(
+            "event=rag.node node=assemble_context step=flow_filter mode=%s flow_chunks=%s candidates=%s",
             flow_filter["mode"],
             flow_filter["flow_chunks"],
             len(unique_chunks),
@@ -164,8 +162,8 @@ async def assemble_context(state: PipelineState, deps: GraphDependencies | None 
             len(candidate_context) > max_context_chars
             or candidate_prompt_tokens > max_prompt_tokens
         ):
-            logger.warning(
-                "[RAG][context_budget] skipped_chunk=%s text_chars=%s display_chars=%s "
+            logger.debug(
+                "event=rag.context_budget status=skipped chunk_id=%s text_chars=%s display_chars=%s "
                 "candidate_chars=%s max_context_chars=%s prompt_tokens_estimate=%s "
                 "max_prompt_tokens=%s max_model_tokens=%s max_output_tokens=%s",
                 chunk.get("chunk_id"), len(chunk["text"]), len(display_text),
@@ -182,16 +180,16 @@ async def assemble_context(state: PipelineState, deps: GraphDependencies | None 
     context_chunk_count = len(context_parts)
     prompt_tokens = _prompt_tokens(question, final_context, context_chunk_count, citation_style)
     # 일반 로그에는 개수·청크 ID만 남기고 문서 본문(final_context)은 진단 로그로만 남긴다
-    logger.info(
-        "[RAG][results][final_context] included=%s chars=%s chunks=%s",
+    logger.debug(
+        "event=rag.node node=assemble_context included=%s chars=%s chunks=%s",
         context_chunk_count,
         total_chars,
-        json.dumps(chunk_log_payload(included_chunks, text_limit=0), ensure_ascii=False),
+        json.dumps(chunk_log_payload(included_chunks), ensure_ascii=False),
     )
-    rag_diag(logger, "[RAG][diag][node=assemble_context] final_context=%s", final_context)
-    rag_diag(
-        logger,
-        "[RAG][diag][node=assemble_context] threshold=%.4f reranked=%s qualified=%s unique=%s diverse=%s context_top_k=%s included=%s chars=%s max_context_chars=%s prompt_tokens_estimate=%s max_prompt_tokens=%s max_model_tokens=%s max_output_tokens=%s",
+    logger.debug(
+        "event=rag.node node=assemble_context threshold=%.4f reranked=%s qualified=%s unique=%s diverse=%s "
+        "context_top_k=%s included=%s chars=%s max_context_chars=%s prompt_tokens_estimate=%s "
+        "max_prompt_tokens=%s max_model_tokens=%s max_output_tokens=%s",
         threshold,
         len(state.get("reranked_chunks", [])),
         len(qualified_chunks),

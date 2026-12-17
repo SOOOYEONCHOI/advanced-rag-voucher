@@ -8,7 +8,7 @@ CollectionRepository와 VectorRepository를 조합하여
 import json
 from typing import List
 
-from app.utils.log.log import LoggingLogger
+import logging
 from app.core.config import get_settings
 from app.models.data_models import CollectionConfig
 from app.repositories.collection_repository import CollectionRepository
@@ -16,7 +16,7 @@ from app.repositories.database import get_database_manager
 from app.repositories.department_repository import DepartmentRepository
 from app.repositories.vector_repository import VectorRepository
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class CollectionDeletionConflict(Exception):
@@ -41,7 +41,6 @@ class CollectionService:
             port=self.settings.qdrant_port,
             sparse_encoder_type=self.settings.sparse_encoder_type,
         )
-        logger.info("CollectionService initialized")
 
     def create_collection(
         self,
@@ -119,7 +118,7 @@ class CollectionService:
         except Exception:
             self.vector_repo.delete_collection(qdrant_name)
             raise
-        logger.info(f"컬렉션 생성 완료: display='{display_name}', qdrant='{qdrant_name}'")
+        logger.debug("event=collection.create status=stored display_name=%r qdrant_name=%s", display_name, qdrant_name)
         return config
 
     # 대화 주제 생성 전 Qdrant 남은 데이터 확인
@@ -128,7 +127,7 @@ class CollectionService:
             return
         leftover = self.vector_repo.count_points(qdrant_name)
         if leftover:
-            logger.warning("대화 주제 생성 거부: Qdrant에 남은 데이터 qdrant=%s points=%d", qdrant_name, leftover)
+            logger.warning("event=collection.create status=rejected reason=qdrant_leftover qdrant_name=%s points=%d", qdrant_name, leftover)
             raise ValueError(
                 f"검색 저장소(Qdrant)에 같은 이름의 대화 주제 데이터 {leftover}건이 남아 있어 만들 수 없습니다. "
                 "관리자에게 정리를 요청하세요(scripts/cleanup_qdrant_unregistered.py)."
@@ -159,7 +158,7 @@ class CollectionService:
                 f"DB 컬렉션 삭제 실패: collection_id={existing.collection_id}"
             )
         logger.warning(
-            "Qdrant에서 삭제된 컬렉션의 DB 메타데이터 정리: "
+            "event=collection.metadata_cleanup status=completed reason=missing_in_qdrant "
             "collection_id=%s qdrant_name=%s deleted_docs=%s",
             existing.collection_id,
             qdrant_name,
@@ -193,7 +192,7 @@ class CollectionService:
             display_name=name.strip() if name is not None else None,
             description=description,
         )
-        logger.info(f"컬렉션 수정 완료: id={collection_id}")
+        logger.info("event=collection.update status=completed collection_id=%s", collection_id)
         return updated
 
     # Qdrant 벡터 데이터 + DB 레코드 함께 삭제
@@ -234,10 +233,10 @@ class CollectionService:
                 raise RuntimeError(
                     f"Qdrant 컬렉션 삭제 검증 실패: '{qdrant_name}' 컬렉션이 남아 있습니다."
                 )
-            logger.info(f"Qdrant 컬렉션 삭제 완료: '{qdrant_name}'")
+            logger.debug("event=qdrant.collection status=deleted collection=%s", qdrant_name)
         else:
             logger.warning(
-                "Qdrant에 없는 컬렉션의 DB 메타데이터 정리: "
+                "event=collection.metadata_cleanup status=completed reason=missing_in_qdrant "
                 "collection_id=%s qdrant_name=%s",
                 collection_id,
                 qdrant_name,
@@ -273,14 +272,13 @@ class CollectionService:
                         conn=conn,
                     )
                     logger.info(
-                        "마지막 컬렉션 삭제에 따른 부서 주제 권한 정리 완료: "
-                        "department_id=%s topic=%s",
+                        "event=department.topic_remove status=completed reason=last_collection_deleted department_id=%s topic=%s",
                         existing.department_id,
                         existing.topic_name,
                     )
 
-        logger.info(
-            "컬렉션 DB 삭제 완료: id=%s display='%s' documents=%s",
+        logger.debug(
+            "event=collection.delete status=stored collection_id=%s display_name=%r documents=%s",
             collection_id,
             existing.display_name,
             deleted_docs,
@@ -317,8 +315,7 @@ class CollectionService:
                 request = json.loads(row["request_json"])
             except (TypeError, ValueError):
                 logger.warning(
-                    "삭제 사전 검사 중 ingest request_json 파싱 실패: %s",
-                    row["request_json"],
+                    "event=collection.delete_check status=skipped reason=invalid_request_json"
                 )
                 continue
             if request.get("collection_name") == qdrant_name:

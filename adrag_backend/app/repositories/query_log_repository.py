@@ -15,7 +15,6 @@ class QueryLogRepository:
 
     def __init__(self):
         self.db = get_database_manager()
-        logger.debug("QueryLogRepository initialized")
 
     def log_query(
         self,
@@ -62,7 +61,7 @@ class QueryLogRepository:
                 ).fetchone()
                 if user_row is None:
                     logger.error(
-                        "Query log skipped: unknown user_id=%r, session_id=%r, collection_id=%r",
+                        "event=rag.query_log status=skipped reason=unknown_user user_id=%r session_id=%r collection_id=%r",
                         user_id,
                         session_id,
                         collection_id,
@@ -76,7 +75,7 @@ class QueryLogRepository:
                     ).fetchone()
                     if session_row is None:
                         logger.warning(
-                            "Query log session FK cleared: user_id=%r, session_id=%r, collection_id=%r",
+                            "event=rag.query_log status=session_cleared user_id=%r session_id=%r collection_id=%r",
                             user_id,
                             session_id,
                             collection_id,
@@ -142,12 +141,12 @@ class QueryLogRepository:
                 )
                 return cursor.fetchone()[0]
         except Exception as e:
-            logger.error(
-                "Query log failed: %s | user_id=%r, session_id=%r, collection_id=%r",
-                e,
+            logger.exception(
+                "event=rag.query_log status=failed user_id=%r session_id=%r collection_id=%r error=%s",
                 user_id,
                 session_id,
                 collection_id,
+                e,
             )
             return None
 
@@ -282,4 +281,4 @@ class QueryLogRepository:
                 rows,
             )
         except Exception as e:
-            logger.error("Citation store failed log_id=%s: %s", log_id, e)
+            logger.exception("event=rag.citation_log status=failed log_id=%s error=%s", log_id, e)

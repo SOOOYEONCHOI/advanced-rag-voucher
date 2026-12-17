@@ -11,6 +11,8 @@ from pathlib import Path
 
 import requests
 
+from app.services.dependency_health import record_call
+
 from .base import BaseDocumentLoader, MdMeta
 from ..utils.text_cleaner import normalize_markdown_table_separators, rm_unnecessary_char
 
@@ -65,7 +67,7 @@ class DoclingApiLoader(BaseDocumentLoader):
         """
         ext = Path(file_path).suffix.lstrip(".").lower()
         load_start = time.perf_counter()
-        logger.info("[PARSE][step=docling_api] 시작 file=%s ext=%s", file_path, ext)
+        logger.debug("event=parse.docling status=started filename=%s ext=%s", Path(file_path).name, ext)
 
         headers = {}
         if self.api_key:
@@ -76,9 +78,8 @@ class DoclingApiLoader(BaseDocumentLoader):
         except _SyncResponse as e:
             mapped = self._map_result(e.results, file_path, ext)
             logger.info(
-                "[PARSE][step=docling_api] 완료 mode=sync pages=%s elapsed=%.2fs",
-                len(mapped),
-                time.perf_counter() - load_start,
+                "event=parse.docling status=completed mode=sync pages=%s elapsed_ms=%s",
+                len(mapped), int((time.perf_counter() - load_start) * 1000),
             )
             return mapped
 
@@ -86,10 +87,8 @@ class DoclingApiLoader(BaseDocumentLoader):
 
         mapped = self._map_result(result_data, file_path, ext)
         logger.info(
-            "[PARSE][step=docling_api] 완료mode=job job_id=%s pages=%s elapsed=%.2fs",
-            job_id,
-            len(mapped),
-            time.perf_counter() - load_start,
+            "event=parse.docling status=completed mode=job docling_job_id=%s pages=%s elapsed_ms=%s",
+            job_id, len(mapped), int((time.perf_counter() - load_start) * 1000),
         )
         return mapped
 
@@ -109,6 +108,10 @@ class DoclingApiLoader(BaseDocumentLoader):
                 )
         except FileNotFoundError:
             raise FileNotFoundError(f"파일을 찾을 수 없습니다: {file_path}")
+        except requests.RequestException as exc:
+            record_call("docling", exc)
+            raise
+        record_call("docling", down=response.status_code >= 500)
 
         if response.status_code not in (200, 202):
             raise RuntimeError(f"Docling API 요청 실패: {response.status_code} - {response.text}")
@@ -119,19 +122,16 @@ class DoclingApiLoader(BaseDocumentLoader):
         if not job_id:
             # 동기 응답인 경우 (예외적 상황)
             if "results" in res_data:
-                logger.info(
-                    "[PARSE][step=docling_submit] 완료 mode=sync status_code=%s elapsed=%.2fs",
-                    response.status_code,
-                    time.perf_counter() - submit_start,
+                logger.debug(
+                    "event=parse.docling_submit status=completed mode=sync http_status=%s elapsed_ms=%s",
+                    response.status_code, int((time.perf_counter() - submit_start) * 1000),
                 )
                 raise _SyncResponse(res_data["results"])
             raise RuntimeError(f"Job ID를 응답받지 못했습니다: {res_data}")
 
-        logger.info(
-            "[PARSE][step=docling_submit] 완료job_id=%s status_code=%s elapsed=%.2fs",
-            job_id,
-            response.status_code,
-            time.perf_counter() - submit_start,
+        logger.debug(
+            "event=parse.docling_submit status=completed docling_job_id=%s http_status=%s elapsed_ms=%s",
+            job_id, response.status_code, int((time.perf_counter() - submit_start) * 1000),
         )
         return job_id
 
@@ -146,17 +146,19 @@ class DoclingApiLoader(BaseDocumentLoader):
             try:
                 status_res = requests.get(status_url, headers=headers, timeout=60)
                 if status_res.status_code != 200:
-                    logger.info(f"상태 조회 실패 (Code: {status_res.status_code})")
+                    logger.debug(
+                        "event=parse.docling_poll status=retry docling_job_id=%s http_status=%s",
+                        job_id, status_res.status_code,
+                    )
                     continue
 
                 data = status_res.json()
                 status = data.get("status")
 
                 if status == "completed":
-                    logger.info(
-                        "[PARSE][step=docling_poll] 완료 job_id=%s elapsed=%.2fs",
-                        job_id,
-                        time.perf_counter() - poll_start,
+                    logger.debug(
+                        "event=parse.docling_poll status=completed docling_job_id=%s elapsed_ms=%s",
+                        job_id, int((time.perf_counter() - poll_start) * 1000),
                     )
                     result_res = requests.get(result_url, headers=headers, timeout=self.read_timeout)
                     if result_res.status_code == 200:
@@ -164,11 +166,9 @@ class DoclingApiLoader(BaseDocumentLoader):
                     raise RuntimeError(f"결과 조회 실패: {result_res.status_code} - {result_res.text}")
                 elif status == "failed":
                     raise RuntimeError(f"Docling Job 실패: {data.get('error')}")
-                else:
-                    logger.debug(f"Job 진행 중... ({status})")
-
             except requests.exceptions.RequestException as e:
-                logger.info(f"폴링 중 통신 오류 (재시도): {e}")
+                record_call("docling", e)
+                logger.debug("event=parse.docling_poll status=retry docling_job_id=%s error=%s", job_id, e)
                 continue
 
         raise TimeoutError(f"Docling Job 시간 초과 (최대 {self.max_retries * self.poll_interval}초)")
@@ -212,11 +212,7 @@ class DoclingApiLoader(BaseDocumentLoader):
                 "metadata": page_metadata,
             })
 
-        logger.info(
-            "[PARSE][step=docling_map] 완료 pages=%s file_type=%s",
-            len(result),
-            file_type,
-        )
+        logger.debug("event=parse.docling_map status=completed pages=%s file_type=%s", len(result), file_type)
         return result
 
 

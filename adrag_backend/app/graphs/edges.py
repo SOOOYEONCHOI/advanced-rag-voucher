@@ -4,38 +4,38 @@ from app.core.config import get_settings
 from app.graphs.state import PipelineState
 from app.graphs.dependencies import GraphDependencies
 from app.graphs.utils import effective_threshold
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def check_filter_error(state: PipelineState) -> str:
     """build_metadata_filter 이후 분기: 권한 오류 시 build_response, 정상 시 retrieve."""
     if state.get("error"):
-        logger.info("[RAG][edge=check_filter_error] route=build_response reason=필터오류")
+        logger.debug("event=rag.edge edge=check_filter_error route=build_response reason=filter_error")
         return "build_response"
-    logger.info("[RAG][edge=check_filter_error] route=retrieve reason=정상")
+    logger.debug("event=rag.edge edge=check_filter_error route=retrieve reason=ok")
     return "retrieve"
 
 
 def check_validation(state: PipelineState) -> str:
     """validate_input 이후 분기: 오류 시 build_response, 정상 시 guardrail."""
     if state.get("error"):
-        logger.info("[RAG][edge=check_validation] route=build_response reason=검증오류")
+        logger.debug("event=rag.edge edge=check_validation route=build_response reason=validation_error")
         return "build_response"
-    logger.info("[RAG][edge=check_validation] route=guardrail reason=정상")
+    logger.debug("event=rag.edge edge=check_validation route=guardrail reason=ok")
     return "guardrail"
 
 
 def check_guardrail(state: PipelineState) -> str:
     """guardrail 이후 분기: 차단 시 build_response, 정상 질의 시 analyze_and_rewrite."""
     if state.get("should_retrieve") is False:
-        logger.info(
-            "[RAG][edge=check_guardrail] route=build_response reason=차단 intent=%r",
+        logger.debug(
+            "event=rag.edge edge=check_guardrail route=build_response reason=blocked intent=%r",
             state.get("intent"),
         )
         return "build_response"
-    logger.info("[RAG][edge=check_guardrail] route=analyze_and_rewrite reason=허용")
+    logger.debug("event=rag.edge edge=check_guardrail route=analyze_and_rewrite reason=allowed")
     return "analyze_and_rewrite"
 
 
@@ -45,12 +45,12 @@ def check_guardrail(state: PipelineState) -> str:
 def check_retrieval(state: PipelineState) -> str:
     """retrieve 이후 분기: 시스템 오류 시 build_response로 즉시 종료, 정상 시 rerank."""
     if state.get("error"):
-        logger.info(
-            "[RAG][edge=check_retrieval] route=build_response reason=검색오류 error=%r",
+        logger.debug(
+            "event=rag.edge edge=check_retrieval route=build_response reason=retrieve_error error=%r",
             state.get("error"),
         )
         return "build_response"
-    logger.info("[RAG][edge=check_retrieval] route=rerank reason=정상")
+    logger.debug("event=rag.edge edge=check_retrieval route=rerank reason=ok")
     return "rerank"
 
 
@@ -61,16 +61,16 @@ def check_relevance(state: PipelineState, deps: GraphDependencies | None = None)
 
     qualified = [c for c in chunks if c.get("score", 0.0) >= threshold]
     if qualified:
-        logger.info(
-            "[RAG][edge=check_relevance] route=assemble_context qualified=%s total=%s threshold=%.4f",
+        logger.debug(
+            "event=rag.edge edge=check_relevance route=assemble_context qualified=%s total=%s threshold=%.4f",
             len(qualified),
             len(chunks),
             threshold,
         )
         return "assemble_context"
 
-    logger.info(
-        "[RAG][edge=check_relevance] route=fallback_handler qualified=0 total=%s threshold=%.4f max_score=%.4f",
+    logger.debug(
+        "event=rag.edge edge=check_relevance route=fallback_handler qualified=0 total=%s threshold=%.4f max_score=%.4f",
         len(chunks),
         threshold,
         max((c.get("score", 0.0) for c in chunks), default=0.0),
@@ -81,9 +81,9 @@ def check_relevance(state: PipelineState, deps: GraphDependencies | None = None)
 def check_generation(state: PipelineState) -> str:
     """generate_answer 이후 분기: 오류 시 fallback_handler, 정상 시 format_citations."""
     if state.get("error"):
-        logger.info("[RAG][edge=check_generation] route=fallback_handler reason=생성오류")
+        logger.debug("event=rag.edge edge=check_generation route=fallback_handler reason=generate_error")
         return "fallback_handler"
-    logger.info("[RAG][edge=check_generation] route=format_citations reason=정상")
+    logger.debug("event=rag.edge edge=check_generation route=format_citations reason=ok")
     return "format_citations"
 
 
@@ -91,8 +91,8 @@ def check_fallback_retry(state: PipelineState, deps: GraphDependencies | None = 
     """fallback_handler 이후 라우팅."""
     max_retries = (deps.settings if deps else get_settings()).fallback_max_retries
     if state.get("retry_count", 0) <= max_retries and not state.get("generated_answer"):
-        logger.info(
-            "[RAG][edge=check_fallback_retry] route=retrieve retry_count=%s max_retries=%s retrieval_override=%s threshold=%s",
+        logger.debug(
+            "event=rag.edge edge=check_fallback_retry route=retrieve retry_count=%s max_retries=%s retrieval_override=%s threshold=%s",
             state.get("retry_count", 0),
             max_retries,
             state.get("retrieval_override"),
@@ -100,5 +100,5 @@ def check_fallback_retry(state: PipelineState, deps: GraphDependencies | None = 
         )
         return state.get("retry_target") or "retrieve"
 
-    logger.info("[RAG][edge=check_fallback_retry] route=build_response reason=최대 재시도 또는 답변완료")
+    logger.debug("event=rag.edge edge=check_fallback_retry route=build_response reason=retry_exhausted_or_answered")
     return "build_response"

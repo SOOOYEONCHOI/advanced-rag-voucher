@@ -14,9 +14,9 @@ from app.graphs.images import collect_image_candidates, image_prompt_block
 from app.graphs.nodes.assemble_context import prompt_fits
 from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def context_with_images(final_context: str, candidates: list) -> str:
@@ -43,8 +43,8 @@ async def collect_answer_images(state: PipelineState, deps: GraphDependencies | 
     count = state.get("context_chunk_count") or len(context_chunks)
     while candidates and not prompt_fits(settings, question, context_with_images(final_context, candidates), count):
         candidates = candidates[:-1]
-    logger.info(
-        "[RAG][images] 후보=%s %s",
+    logger.debug(
+        "event=rag.node node=collect_answer_images candidates=%s refs=%s",
         len(candidates),
         [(c["ref"], c["resource_id"], c["context_no"]) for c in candidates],
     )

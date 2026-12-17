@@ -19,7 +19,6 @@ class SessionRepository:
 
     def __init__(self):
         self.db = get_database_manager()
-        logger.debug("SessionRepository initialized")
 
     def _row_to_context(self, row) -> QueryContext:
         from datetime import datetime
@@ -64,7 +63,7 @@ class SessionRepository:
             )
             return True
         except Exception as e:
-            logger.error("Session upsert failed: %s", e)
+            logger.exception("event=rag.session status=failed error=%s", e)
             return False
 
     def get_by_id(self, session_id: str) -> Optional[QueryContext]:
@@ -121,5 +120,5 @@ class SessionRepository:
             (now,),
         )
         if count:
-            logger.info("만료 세션 %d건 삭제", count)
+            logger.debug("event=rag.session status=expired_deleted count=%d", count)
         return count

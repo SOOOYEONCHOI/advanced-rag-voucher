@@ -19,14 +19,14 @@ from app.core.config import get_settings
 from app.graphs.preprocessing import QueryPreprocessor
 from app.graphs.state import PipelineState
 from app.graphs.dependencies import GraphDependencies
-from app.graphs.utils import preview_list, rag_diag, timed_node
+from app.graphs.utils import preview_list, timed_node
 # analyze_and_rewrite와 retrieve 노드가 같은 EmbeddingClient 싱글턴을 공유한다
 from app.graphs.nodes.retrieve import get_embedding_client
 from app.services.llm_service import get_local_llm_service
-from app.utils.log.log import LoggingLogger
+import logging
 from app.prompts.pipeline import REWRITE_PROMPT
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 def get_query_preprocessor() -> QueryPreprocessor:
     """QueryPreprocessor 싱글턴을 반환한다 (컨테이너 위임)."""
@@ -58,7 +58,7 @@ def parse_rewrite_response(response: Any) -> List[str]:
         queries = parsed.get("rewritten_queries", [])
         return [q.strip() for q in queries if isinstance(q, str) and q.strip()]
     except (json.JSONDecodeError, KeyError, IndexError, AttributeError) as e:
-        logger.error(f"질의 재작성 응답 파싱 실패: {e}")
+        logger.warning("event=rag.rewrite status=degraded reason=parse_failed error=%s", e)
         return []
 
 
@@ -86,7 +86,7 @@ async def analyze_and_rewrite(state: PipelineState, deps: GraphDependencies | No
                 "extracted_keywords": pp_result.extracted_keywords,
             }
         except Exception as e:
-            logger.warning(f"규칙 기반 전처리 실패, 건너뜁니다: {e}")
+            logger.warning("event=rag.preprocess status=degraded error=%s", e)
     else:
         pass
 
@@ -116,7 +116,7 @@ async def analyze_and_rewrite(state: PipelineState, deps: GraphDependencies | No
             response = await llm_service.chat(llm_messages)
             return parse_rewrite_response(response)
         except Exception as e:
-            logger.error(f"질의 재작성 LLM 호출 실패, 원본 질의 사용: {e}")
+            logger.warning("event=rag.rewrite status=degraded reason=llm_failed error=%s", e)
             return []
 
     async def call_embedding():
@@ -145,15 +145,15 @@ async def analyze_and_rewrite(state: PipelineState, deps: GraphDependencies | No
             extra = await embedding_client.embed_queries(queries_to_embed)
             embedding_map.update(dict(zip(queries_to_embed, extra)))
         except Exception as e:
-            logger.error(f"재작성 쿼리 배치 임베딩 실패, original 임베딩으로 대체: {e}")
+            logger.warning("event=rag.rewrite status=degraded reason=embedding_failed error=%s", e)
             for q in queries_to_embed:
                 embedding_map[q] = original_embedding
 
     rewritten_query_embeddings = [embedding_map[q] for q in rewritten]
 
-    rag_diag(
-        logger,
-        "[RAG][diag][node=analyze_and_rewrite] query_len=%s preprocessing=%s expanded_terms=%s keywords=%s matched_law_refs=%s rewritten=%s embedded=%s",
+    logger.debug(
+        "event=rag.node node=analyze_and_rewrite query_len=%s preprocessing=%s expanded_terms=%s keywords=%s "
+        "matched_law_refs=%s rewritten=%s embedded=%s",
         len(original_query),
         bool(preprocess_result),
         len(preprocess_result.get("expanded_terms") or []),
@@ -162,9 +162,8 @@ async def analyze_and_rewrite(state: PipelineState, deps: GraphDependencies | No
         len(rewritten),
         len(rewritten_query_embeddings),
     )
-    rag_diag(
-        logger,
-        "[RAG][diag][node=analyze_and_rewrite] keywords_preview=%s rewritten_preview=%s",
+    logger.debug(
+        "event=rag.node node=analyze_and_rewrite keywords=%s rewritten=%s",
         preview_list(preprocess_result.get("extracted_keywords"), limit=10, max_len=40),
         preview_list(rewritten, limit=5, max_len=120),
     )

@@ -228,7 +228,7 @@ def submit_restore(
         )
         if not repo.acquire_pending(document_id, job_id):
             raise RestoreError("JOB_IN_PROGRESS")
-    logger.info("event=version_restore status=queued document_id=%s from=%s to=%s job_id=%s",
+    logger.info("event=document.restore status=queued document_id=%s from=%s to=%s job_id=%s",
                 document_id, current_version_no, version_no, job_id)
     return SubmitResult(jobs.get(job_id), created=True)
 
@@ -285,7 +285,7 @@ def _check_points(vector_repo, collection_name: str, document_id: str, version_n
     except RestoreError:
         raise
     except Exception as exc:
-        logger.warning("event=version_restore step=snapshot qdrant_error=%s", type(exc).__name__)
+        logger.warning("event=document.restore step=snapshot qdrant_error=%s", type(exc).__name__)
         raise RestoreError("DEPENDENCY_UNAVAILABLE") from exc
     if found != len(point_ids):
         raise RestoreError("VECTOR_MISSING")
@@ -429,7 +429,7 @@ async def run_restore_job(
             return result
 
         result = await asyncio.to_thread(_activate)
-        logger.info("event=version_restore status=completed document_id=%s from=%s to=%s job_id=%s",
+        logger.info("event=document.restore status=completed document_id=%s from=%s to=%s job_id=%s",
                     document_id, result["from_version_no"], target, job_id)
     except Exception as exc:
         if isinstance(exc, RestoreError):
@@ -437,9 +437,9 @@ async def run_restore_job(
         elif isinstance(exc, RestoreStateError):
             code, message = exc.code, BLOCK_MESSAGES.get(exc.code, str(exc))
         else:
-            logger.exception("event=version_restore status=error document_id=%s job_id=%s", document_id, job_id)
+            logger.exception("event=document.restore status=error document_id=%s job_id=%s", document_id, job_id)
             code, message = "RESTORE_FAILED", "버전 적용을 처리하는 중 오류가 발생했습니다."
-        logger.warning("event=version_restore status=failed document_id=%s to=%s job_id=%s code=%s",
+        logger.warning("event=document.restore status=failed document_id=%s to=%s job_id=%s code=%s",
                        document_id, target, job_id, code)
 
         def _fail():

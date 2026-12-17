@@ -14,9 +14,9 @@ import time
 from functools import lru_cache
 from typing import FrozenSet, Iterable, Optional
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _TOKEN_RE = re.compile(r"[0-9A-Za-z가-힣][0-9A-Za-z가-힣\-]*")
 _HAS_ALPHA = re.compile(r"[A-Za-z]")
@@ -50,7 +50,7 @@ def _dictionary_terms() -> list[str]:
 
         dictionary = load_korean_search_dictionary()
     except Exception as e:  # 사전이 없거나 깨져도 가드레일은 계속 동작
-        logger.warning("가드레일 어휘: 검색 사전 로드 실패 — 사전 용어 제외: %s", e)
+        logger.warning("event=guardrail.vocab status=degraded reason=dictionary_load_failed error=%s", e)
         return []
     terms: list[str] = []
     terms.extend(dictionary.abbreviations.keys())
@@ -103,7 +103,7 @@ def load_corpus_vocab(ttl_sec: int = 300) -> FrozenSet[str]:
     try:
         terms.extend(_model_terms_from_db())
     except Exception as e:
-        logger.warning("가드레일 어휘: 문서 모델명 조회 실패 — 검색 사전 용어만 사용: %s", e)
+        logger.warning("event=guardrail.vocab status=degraded reason=model_names_failed error=%s", e)
     vocab = build_vocab(terms)
     with _lock:
         _cache["loaded_at"] = now

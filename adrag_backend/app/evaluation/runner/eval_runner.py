@@ -32,9 +32,9 @@ from app.evaluation.metrics.retrieval_metrics import (
 )
 from app.repositories.evaluation_repository import EvalRepository
 from app.evaluation.runner import run_registry
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _DEFAULT_CHANNELS = ["dense", "kiwi_bm25", "rrf"]
 _K_VALUES = (1, 3, 5, 10)
@@ -66,7 +66,7 @@ async def _execute_run(run_id: int) -> None:
             return
 
         repo.update_run_status(run_id, "running")
-        logger.info(f"[eval] run {run_id} 시작 — {len(items)}건, type={run['run_type']}")
+        logger.info("event=eval.run status=started run_id=%s items=%s type=%s", run_id, len(items), run["run_type"])
 
         run_type = run["run_type"]
         # 시험 4: 답변 생성 시간이 포함된 평가는 질의를 순차 실행한다.
@@ -87,7 +87,7 @@ async def _execute_run(run_id: int) -> None:
                     # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (④ 문항 1건 끝날 때마다 결과 저장)
                     repo.insert_item_result(run_id, qa_id, **fields)
                 except Exception as e:
-                    logger.error(f"[eval] run {run_id} qa {qa_id} 실패: {e}")
+                    logger.warning("event=eval.run_item status=failed run_id=%s qa_id=%s error=%s", run_id, qa_id, e)
                     repo.insert_item_result(
                         run_id, qa_id, status="error", error_message=str(e)[:500],
                         latency_ms=int((time.monotonic() - started) * 1000),
@@ -99,7 +99,7 @@ async def _execute_run(run_id: int) -> None:
 
         if run_registry.is_cancel_requested(run_id):
             repo.update_run_status(run_id, "cancelled")
-            logger.info(f"[eval] run {run_id} 취소됨")
+            logger.info("event=eval.run status=cancelled run_id=%s", run_id)
         else:
             # AI+ 시험 소스 코드 확인 위치
             # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (① 전 문항 평가 후 전체 집계 시작)
@@ -107,9 +107,9 @@ async def _execute_run(run_id: int) -> None:
             # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (① 전 문항 평가 후 전체 집계 시작)
             _aggregate_and_save_metrics(repo, run_id, items)
             repo.update_run_status(run_id, "completed")
-            logger.info(f"[eval] run {run_id} 완료")
+            logger.info("event=eval.run status=completed run_id=%s", run_id)
     except Exception as e:
-        logger.error(f"[eval] run {run_id} 실행 오류: {e}")
+        logger.exception("event=eval.run status=failed run_id=%s error=%s", run_id, e)
         repo.update_run_status(run_id, "failed", str(e)[:500])
     finally:
         run_registry.unregister(run_id)

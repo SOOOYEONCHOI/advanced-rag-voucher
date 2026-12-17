@@ -30,7 +30,6 @@ class UserLlmSettingsRepository:
 
     def __init__(self):
         self.db = get_database_manager()
-        logger.debug("UserLlmSettingsRepository initialized")
 
     def _row_to_setting(self, row) -> UserLlmSetting:
         return UserLlmSetting(

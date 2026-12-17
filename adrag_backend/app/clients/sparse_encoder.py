@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from app.core.config import Settings
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -41,13 +41,13 @@ class SparseEncoder:
         elif self.encoder_type == "splade":
             self._splade_url = settings.splade_api_url
             self._splade_model = settings.splade_model_name
-            logger.info(f"[SparseEncoder] SPLADE 서버: {self._splade_url}")
+            logger.debug("event=startup.sparse_encoder status=ok type=splade")
 
     def _init_bm42(self, model_name: str) -> None:
         try:
             from fastembed import SparseTextEmbedding
             self._model = SparseTextEmbedding(model_name=model_name)
-            logger.info(f"[SparseEncoder] BM42 모델 로드 완료: {model_name}")
+            logger.info("event=startup.sparse_encoder status=ok type=bm42 model=%s", model_name)
         except ImportError:
             raise RuntimeError(
                 "fastembed 패키지가 설치되지 않았습니다. pip install fastembed"

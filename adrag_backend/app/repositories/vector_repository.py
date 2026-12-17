@@ -32,9 +32,9 @@ except ImportError:  # 구버전 클라이언트·가벼운 단위 테스트 스
     Modifier = Prefetch = Rrf = RrfQuery = None
 
 from app.utils.kiwi_tokenizer import tokenize_corpus, tokenize_query_for_bm25
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class VectorRepository:
@@ -66,9 +66,9 @@ class VectorRepository:
             # AI+ 시험 소스 코드 확인 위치
             # [AI+ 시험] Recall@10 - 2) 임베딩 모델 및 하이브리드 검색에 필요한 구성 요소를 불러오는 코드 (⑤ Qdrant 벡터 DB 연결)
             self.client = QdrantClient(host=self.host, port=self.port)
-            logger.info(f"Connected to Qdrant at {self.host}:{self.port}")
+            logger.debug("event=qdrant.connect status=ok")
         except Exception as e:
-            logger.error(f"Failed to connect to Qdrant: {e}")
+            logger.error("event=qdrant.connect status=failed error=%s", e)
             raise
     
     
@@ -101,7 +101,7 @@ class VectorRepository:
                 sparse_vectors_config=sparse_vectors,
             )
             logger.info(
-                "Created hybrid collection: %s (size=%s, sparse=%s)",
+                "event=qdrant.collection status=created collection=%s vector_size=%s sparse=%s",
                 collection_name,
                 vector_size,
                 list(sparse_vectors),
@@ -113,12 +113,12 @@ class VectorRepository:
         except UnexpectedResponse as e:
             if e.status_code == 409:
                 # Qdrant에 이미 존재: DB 재생성 후 재등록 시 정상 케이스
-                logger.warning(f"Collection already exists in Qdrant, reusing: {collection_name}")
+                logger.warning("event=qdrant.collection status=reused collection=%s", collection_name)
                 return True
-            logger.error(f"Failed to create collection {collection_name}: {e}")
+            logger.exception("event=qdrant.collection status=create_failed collection=%s error=%s", collection_name, e)
             return False
         except Exception as e:
-            logger.error(f"Failed to create collection {collection_name}: {e}")
+            logger.exception("event=qdrant.collection status=create_failed collection=%s error=%s", collection_name, e)
             return False
 
     def _has_valid_schema(self, collection_name: str, vector_size: int) -> bool:
@@ -147,7 +147,7 @@ class VectorRepository:
                 return False
             return True
         except Exception as e:
-            logger.warning(f"컬렉션 스키마 확인 실패: {e}")
+            logger.warning("event=qdrant.collection status=schema_check_failed error=%s", e)
             return False
 
     def ensure_collection(self, collection_name: str, vector_size: int) -> None:
@@ -161,7 +161,7 @@ class VectorRepository:
             ok = self.create_collection(collection_name, vector_size)
             if not ok:
                 raise RuntimeError(f"컬렉션 생성 실패: '{collection_name}'")
-            logger.info(f"[VectorRepository] 컬렉션 생성: '{collection_name}' (dim={vector_size})")
+            logger.info("event=qdrant.collection status=created collection=%s vector_size=%s", collection_name, vector_size)
         else:
             if not self._has_valid_schema(collection_name, vector_size):
                 raise RuntimeError(
@@ -192,7 +192,7 @@ class VectorRepository:
                     # 적재 반영 완료 후 후속 이력 저장 수행
                     wait=True,
                 )
-            logger.info(f"[VectorRepository] upsert 완료: {len(points)}개 → '{collection_name}'")
+            logger.debug("event=qdrant.upsert status=completed collection=%s points=%s", collection_name, len(points))
         except Exception as e:
             raise RuntimeError(f"Qdrant upsert 실패: {e}") from e
 
@@ -226,11 +226,11 @@ class VectorRepository:
                     field_name=field_name,
                     field_schema=field_schema,
                 )
-            logger.info("Ensured payload indexes for collection: %s", collection_name)
+            logger.debug("event=qdrant.payload_index status=ok collection=%s", collection_name)
             return True
         except Exception as e:
             logger.warning(
-                "Failed to ensure payload indexes for collection %s: %s",
+                "event=qdrant.payload_index status=failed collection=%s error=%s",
                 collection_name,
                 e,
             )
@@ -254,10 +254,10 @@ class VectorRepository:
                     lowercase=True,
                 ),
             )
-            logger.info("text 전문 인덱스 생성 완료: %s", collection_name)
+            logger.debug("event=qdrant.text_index status=ok collection=%s", collection_name)
             return True
         except Exception as e:
-            logger.warning("text 전문 인덱스 생성 실패 (이미 존재할 수 있음): %s", e)
+            logger.warning("event=qdrant.text_index status=failed detail='이미 있을 수 있음' error=%s", e)
             return False
 
     def search_bm25(
@@ -321,7 +321,7 @@ class VectorRepository:
             )
 
             if not candidates:
-                logger.debug("BM25 후보 없음 (컬렉션: %s)", collection)
+                logger.debug("event=rag.bm25 status=empty collection=%s", collection)
                 return []
 
             # 2단계: BM25 점수 계산(k1: 단어 빈도 포화 계수, b: 문서 길이 정규화 계수)
@@ -330,7 +330,7 @@ class VectorRepository:
                 for point in candidates
             ]
             tokenized_corpus = [tokenize_corpus(text) for text in texts]
-            logger.info("[Kiwi BM25 토크나이즈] 쿼리='%s' → 토큰=%s", query_text, tokenized_query)
+            logger.debug("event=rag.bm25 query=%r tokens=%s", query_text, tokenized_query)
 
             bm25 = BM25Okapi(
                 tokenized_corpus,
@@ -355,14 +355,14 @@ class VectorRepository:
                 (str(point.id), score, point.payload or {})
                 for point, score in ranked
             ]
-            logger.debug("BM25 검색 결과: %d개 (컬렉션: %s)", len(output), collection)
+            logger.debug("event=rag.bm25 status=completed results=%d collection=%s", len(output), collection)
             return output
 
         except ImportError:
-            logger.error("rank_bm25 패키지 미설치 — BM25 검색 불가. pip install rank-bm25")
+            logger.error("event=rag.bm25 status=failed reason=rank_bm25_missing")
             return []
         except Exception as e:
-            logger.error("BM25 검색 실패 (컬렉션: %s): %s", collection, e)
+            logger.exception("event=rag.bm25 status=failed collection=%s error=%s", collection, e)
             return []
     
     # Qdrant sparse vector 검색(bm42/splade 사용 시)
@@ -411,28 +411,28 @@ class VectorRepository:
                 (str(hit.id), hit.score, hit.payload if hit.payload else {})
                 for hit in search_response.points
             ]
-            logger.debug("Sparse 검색 결과: %d개 (컬렉션: %s)", len(results), collection)
+            logger.debug("event=rag.sparse status=completed results=%d collection=%s", len(results), collection)
             return results
 
         except Exception as e:
-            logger.error("Sparse 검색 실패 (컬렉션: %s): %s", collection, e)
+            logger.exception("event=rag.sparse status=failed collection=%s error=%s", collection, e)
             return []
 
     def delete_collection(self, collection_name: str) -> bool:
         """Qdrant 컬렉션을 지운다."""
         try:
             self.client.delete_collection(collection_name=collection_name)
-            logger.info(f"Deleted collection: {collection_name}")
+            logger.info("event=qdrant.collection status=deleted collection=%s", collection_name)
             return True
         # 이미 삭제된 Qdrant 컬렉션은 삭제 완료로 처리
         except UnexpectedResponse as e:
             if e.status_code == 404:
-                logger.info(f"Collection already absent from Qdrant: {collection_name}")
+                logger.info("event=qdrant.collection status=already_absent collection=%s", collection_name)
                 return True
-            logger.error(f"Failed to delete collection {collection_name}: {e}")
+            logger.exception("event=qdrant.collection status=delete_failed collection=%s error=%s", collection_name, e)
             return False
         except Exception as e:
-            logger.error(f"Failed to delete collection {collection_name}: {e}")
+            logger.exception("event=qdrant.collection status=delete_failed collection=%s error=%s", collection_name, e)
             return False
 
     # 컬렉션 전체 포인트 수(대화 주제 생성 시 남은 데이터 확인). Qdrant 오류는 예외
@@ -458,10 +458,10 @@ class VectorRepository:
         try:
             collections = self.client.get_collections()
             collection_names = [col.name for col in collections.collections]
-            logger.debug(f"Found {len(collection_names)} collections")
+            logger.debug("event=qdrant.collection_list status=completed count=%s", len(collection_names))
             return collection_names
         except Exception as e:
-            logger.error(f"Failed to list collections: {e}")
+            logger.exception("event=qdrant.collection_list status=failed error=%s", e)
             return []
     
     def _build_conditions(self, filter_dict: Dict[str, Any]) -> List[FieldCondition]:
@@ -516,7 +516,7 @@ class VectorRepository:
             self.client.delete(collection_name=collection, points_selector=selector, wait=True)
             return True
         except Exception as e:
-            logger.error("Failed to delete version points document=%s: %s", document_id, e)
+            logger.exception("event=qdrant.version_points status=delete_failed document_id=%s error=%s", document_id, e)
             return False
 
     def count_document_version_points(self, document_id: str, version_no: int, collection_name: Optional[str] = None) -> int:
@@ -712,11 +712,11 @@ class VectorRepository:
                     hit.payload if hit.payload else {},
                 ))
             
-            logger.debug(f"Found {len(results)} similar vectors in {collection}")
+            logger.debug("event=qdrant.search status=completed results=%s collection=%s", len(results), collection)
             return results
             
         except Exception as e:
-            logger.error(f"Failed to search similar vectors: {e}")
+            logger.exception("event=qdrant.search status=failed error=%s", e)
             return []
     
     def delete_by_document_id(
@@ -740,11 +740,11 @@ class VectorRepository:
                 ),
                 wait=True,
             )
-            logger.info(f"Deleted vectors for document: {document_id}")
+            logger.debug("event=qdrant.document_points status=deleted document_id=%s", document_id)
             return True
             
         except Exception as e:
-            logger.error(f"Failed to delete vectors for document {document_id}: {e}")
+            logger.exception("event=qdrant.document_points status=delete_failed document_id=%s error=%s", document_id, e)
             return False
 
     def count_by_document_id(
@@ -769,12 +769,6 @@ class VectorRepository:
             )
             return result.count
         except Exception as e:
-            logger.error(
-                "Failed to count vectors for document %s in %s: %s",
-                document_id,
-                collection,
-                e,
-            )
             raise RuntimeError(
                 f"Qdrant 문서 포인트 조회 실패: document_id={document_id}"
             ) from e

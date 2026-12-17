@@ -3,10 +3,11 @@
   "disable_existing_loggers": false,
   "formatters": {
     "standard": {
-      "format": "[%(asctime)s][%(levelname)s][%(name)s][%(filename)s:%(lineno)d] %(message)s"
+      "format": "[%(asctime)s][%(levelname)s][%(request_id)s][%(name)s][%(filename)s:%(lineno)d] %(message)s"
     }
   },
   "filters": {
+    "request_id": {"()": "app.utils.log.log.RequestIdFilter"},
     "debug_only": {"()": "app.utils.log.log.DebugOnlyFilter"},
     "info_warning": {"()": "app.utils.log.log.InfoWarningFilter"}
   },
@@ -14,12 +15,13 @@
     "console": {
       "class": "logging.StreamHandler",
       "formatter": "standard",
+      "filters": ["request_id"],
       "level": "INFO"
     },
     "file_debug": {
       "class": "app.utils.log.log.DailyFileHandler",
       "formatter": "standard",
-      "filters": ["debug_only"],
+      "filters": ["request_id", "debug_only"],
       "directory": "./instance/log",
       "label": "DEBUG",
       "retention_days": 30,
@@ -28,7 +30,7 @@
     "file_info": {
       "class": "app.utils.log.log.DailyFileHandler",
       "formatter": "standard",
-      "filters": ["info_warning"],
+      "filters": ["request_id", "info_warning"],
       "directory": "./instance/log",
       "label": "INFO",
       "retention_days": 30,
@@ -37,12 +39,34 @@
     "file_error": {
       "class": "app.utils.log.log.DailyFileHandler",
       "formatter": "standard",
+      "filters": ["request_id"],
       "level": "ERROR",
       "directory": "./instance/log",
       "label": "ERROR",
       "retention_days": 90,
       "encoding": "utf-8"
     }
+  },
+  "loggers": {
+    "httpx": {"level": "WARNING"},
+    "httpcore": {"level": "WARNING"},
+    "urllib3": {"level": "WARNING"},
+    "qdrant_client": {"level": "WARNING"},
+    "openai": {"level": "WARNING"},
+    "docling": {"level": "WARNING"},
+    "docling_core": {"level": "WARNING"},
+    "PIL": {"level": "WARNING"},
+    "multipart": {"level": "WARNING"},
+    "python_multipart": {"level": "WARNING"},
+    "asyncio": {"level": "WARNING"},
+    "watchfiles": {"level": "WARNING"},
+    "filelock": {"level": "WARNING"},
+    "matplotlib": {"level": "WARNING"},
+    "fontTools": {"level": "WARNING"},
+    "langchain": {"level": "WARNING"},
+    "langgraph": {"level": "WARNING"},
+    "passlib": {"level": "WARNING"},
+    "alembic.runtime.plugins": {"level": "WARNING"}
   },
   "root": {
     "handlers": ["console", "file_debug", "file_info", "file_error"],

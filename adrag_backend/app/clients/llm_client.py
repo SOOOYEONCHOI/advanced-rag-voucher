@@ -16,9 +16,10 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from app.core.config import Settings
 from app.core.http import get_shared_async_client
-from app.utils.log.log import LoggingLogger
+from app.services.dependency_health import tracked_call
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class LLMClient:
@@ -63,17 +64,18 @@ class LLMClient:
         }
 
         client = get_shared_async_client()
-        resp = await client.post(
-            f"{self.base_url}/v1/chat/completions",
-            json=payload,
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        resp.raise_for_status()
+        async with tracked_call("llm"):
+            resp = await client.post(
+                f"{self.base_url}/v1/chat/completions",
+                json=payload,
+                headers=self._headers(),
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
         data = resp.json()
         logger.debug(
-            f"LLM response: model={data.get('model')}, "
-            f"tokens={data.get('usage', {}).get('total_tokens', '?')}"
+            "event=llm.chat status=completed model=%s tokens=%s",
+            data.get("model"), (data.get("usage") or {}).get("total_tokens"),
         )
         return data
 
@@ -103,17 +105,18 @@ class LLMClient:
         }
 
         client = get_shared_async_client()
-        async with client.stream(
-            "POST",
-            f"{self.base_url}/v1/chat/completions",
-            json=payload,
-            headers=self._headers(),
-            timeout=self.timeout,
-        ) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if line.startswith("data: "):
-                    yield line
+        async with tracked_call("llm"):
+            async with client.stream(
+                "POST",
+                f"{self.base_url}/v1/chat/completions",
+                json=payload,
+                headers=self._headers(),
+                timeout=self.timeout,
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if line.startswith("data: "):
+                        yield line
 
     async def health_check(self) -> bool:
         """vLLM 서버 상태 확인."""
@@ -124,8 +127,7 @@ class LLMClient:
                 timeout=10.0,
             )
             return resp.status_code == 200
-        except Exception as e:
-            logger.error(f"vLLM health check failed: {e}")
+        except Exception:
             return False
 
     async def list_models(self) -> List[str]:

@@ -26,9 +26,9 @@ from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
 from app.repositories.metadata_repository import MetadataRepository
 from app.utils.security import SECURITY_HIERARCHY as _SECURITY_HIERARCHY
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 def _build_permission_filters(
     permissions,
@@ -100,7 +100,7 @@ async def build_metadata_filter(state: PipelineState, deps: GraphDependencies | 
     try:
         permissions = meta_repo.get_user_permissions(state["user_id"])
     except Exception as e:
-        logger.error("사용자 권한 조회 실패: %s", e)
+        logger.exception("event=rag.filter status=failed reason=permission_lookup error=%s", e)
         return {"error": "문서 접근 권한을 확인할 수 없습니다.", "outcome_code": "retrieval_error"}
 
     # collection_name 권한 이중 검증
@@ -109,9 +109,7 @@ async def build_metadata_filter(state: PipelineState, deps: GraphDependencies | 
     if collection_name and permissions and permissions.accessible_collections:
         if collection_name not in permissions.accessible_collections:
             logger.warning(
-                f"파이프라인 내부 컬렉션 권한 차단: "
-                f"user={state['user_id']}, collection={collection_name}, "
-                f"accessible={permissions.accessible_collections}"
+                "event=rag.filter status=denied user_id=%s collection=%s", state["user_id"], collection_name
             )
             return {
                 "error": f"'{collection_name}' 컬렉션에 접근 권한이 없습니다.",
@@ -126,7 +124,7 @@ async def build_metadata_filter(state: PipelineState, deps: GraphDependencies | 
         )
     except PermissionError as e:
         # 허용 컬렉션 교집합 없음 → error 설정 후 build_response로 단락
-        logger.warning(f"컬렉션 권한 차단: {e}")
+        logger.warning("event=rag.filter status=denied user_id=%s error=%s", state.get("user_id"), e)
         return {
             "error": f"요청 컬렉션에 대한 접근 권한이 없습니다: {e}",
             "outcome_code": "retrieval_error",

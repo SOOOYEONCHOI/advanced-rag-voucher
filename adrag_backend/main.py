@@ -1,9 +1,15 @@
 import asyncio
+import logging
 import time
 from contextlib import asynccontextmanager
 
+from app.utils.log import configure_logging
+
+configure_logging()
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import find_ignored_env_keys, get_settings
 from app.core.http import close_shared_async_client
@@ -35,11 +41,11 @@ from app.services.ingest_jobs import get_ingest_job_manager
 from app.repositories.database import close_database_manager, ensure_schema_ready
 from app.repositories.spreadsheet_resource_repository import SpreadsheetResourceRepository
 from app.services.spreadsheet_resource_service import SpreadsheetResourceService
+from app.services.dependency_health import get_dependency_monitor
+from app.utils.log.middleware import RequestIdMiddleware
 from pathlib import Path
 
-from app.utils.log.log import LoggingLogger
-
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 settings = get_settings()
 
@@ -56,7 +62,7 @@ def _cleanup_spreadsheet_resources() -> None:
     deletion = service.retry_pending_deletions()
     usage = service.usage()
     logger.info(
-        "event=resource_cleanup status=completed retried_deletions=%s "
+        "event=scheduler.resource_cleanup status=completed retried_deletions=%s "
         "removed_orphan_dirs=%s resource_count=%s disk_bytes=%s elapsed_ms=%s",
         deletion["retried_documents"],
         deletion["removed_orphan_dirs"],
@@ -88,7 +94,7 @@ def _purge_inactive_version_points() -> None:
     for document_id, active_version, collection in targets:
         if vector_repo.delete_document_version_points(document_id, collection, keep_version_no=active_version):
             purged += repo.mark_inactive_versions_purged(document_id)
-    logger.info("event=version_purge status=completed documents=%s versions=%s", len(targets), purged)
+    logger.info("event=scheduler.version_purge status=completed documents=%s versions=%s", len(targets), purged)
 
 
 # 기동 시 DB와 Qdrant 비교: DB에 없는(또는 삭제 표시된) 문서·대화 주제 데이터 건수만 경고한다.
@@ -102,15 +108,15 @@ def _check_qdrant_consistency() -> None:
     try:
         plan = plan_for(get_database_manager(), QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port))
     except Exception as exc:
-        logger.warning("event=qdrant_consistency status=failed error=%s", exc)
+        logger.warning("event=startup.qdrant_consistency status=failed error=%s", exc)
         return
     if plan.is_empty:
-        logger.info("event=qdrant_consistency status=ok")
+        logger.info("event=startup.qdrant_consistency status=ok")
         return
     points = sum(sum(docs.values()) for docs in plan.unregistered_points.values())
     logger.warning(
-        "event=qdrant_consistency status=mismatch collections=%d documents=%d points=%d "
-        "(DB에 없는 Qdrant 데이터 — 적재 중인 문서가 섞여 있을 수 있음. scripts/cleanup_qdrant_unregistered.py로 확인)",
+        "event=startup.qdrant_consistency status=mismatch collections=%d documents=%d points=%d "
+        "detail='DB에 없는 Qdrant 데이터(적재 중인 문서가 섞여 있을 수 있음). scripts/cleanup_qdrant_unregistered.py로 확인'",
         len(plan.drop_collections), sum(len(d) for d in plan.unregistered_points.values()), points,
     )
 
@@ -119,16 +125,14 @@ async def _session_cleanup_loop() -> None:
     """만료된 세션 컨텍스트를 매 24시간마다 삭제하는 백그라운드 태스크."""
     while True:
         try:
-            logger.info("[스케줄러] 만료 세션 정리 시작")
             await asyncio.sleep(_SESSION_CLEANUP_INTERVAL_SECONDS)
             repo = MetadataRepository()
             deleted = repo.delete_expired_query_contexts()
-            logger.info(f"[스케줄러] 만료 세션 정리 완료: {deleted}건 삭제")
+            logger.info("event=scheduler.session_cleanup status=completed deleted=%s", deleted)
         except asyncio.CancelledError:
-            logger.info("[스케줄러] 만료 세션 정리 태스크 종료")
             break
-        except Exception as e:
-            logger.error(f"[스케줄러] 만료 세션 정리 중 오류: {e}")
+        except Exception:
+            logger.exception("event=scheduler.session_cleanup status=failed")
 
 
 async def _resource_cleanup_loop() -> None:
@@ -139,10 +143,9 @@ async def _resource_cleanup_loop() -> None:
             await asyncio.to_thread(_cleanup_spreadsheet_resources)
             await asyncio.to_thread(_purge_inactive_version_points)
         except asyncio.CancelledError:
-            logger.info("event=resource_cleanup status=stopped")
             raise
         except Exception:
-            logger.exception("event=resource_cleanup status=failed")
+            logger.exception("event=scheduler.resource_cleanup status=failed")
 
 
 # 오류 관리 보관 기간 정리(기동 직후 1회, 이후 24시간마다). ERROR_LOG_ENABLED일 때만
@@ -154,36 +157,39 @@ async def _error_log_cleanup_loop() -> None:
             await asyncio.to_thread(get_error_log_service().purge_expired)
             await asyncio.sleep(24 * 60 * 60)
         except asyncio.CancelledError:
-            logger.info("event=error_log_purge status=stopped")
             raise
         except Exception:
-            logger.exception("event=error_log_purge status=failed")
+            logger.exception("event=scheduler.error_log_purge status=failed")
             await asyncio.sleep(24 * 60 * 60)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """앱 시작 시 백그라운드 정리 태스크를 시작하고, 종료 시 취소한다."""
+    started = time.perf_counter()
     # DB 스키마가 Alembic head가 아니면 기동하지 않는다(자동 변경 없음)
     revision = await asyncio.to_thread(ensure_schema_ready)
-    logger.info(f"[DB] PostgreSQL 스키마 확인 완료 (revision={revision})")
+    logger.info("event=startup.schema status=ok revision=%s", revision)
+    # 외부 서버 점검: 실패해도 기동은 계속하고, 대상별 1줄씩 남긴다
+    dependency_results = await get_dependency_monitor().check_all(settings)
     # 읽지 않는 설정 키(내부 기본값·삭제 키)가 환경 변수·.env 에 남아 있으면 키 이름만 경고
     ignored_keys = find_ignored_env_keys()
     if ignored_keys:
         logger.warning(
-            "event=config_ignored_keys count=%d keys=%s (.env 에서 지워도 됨, 설정값 정비 보고서 config-refactoring.md)",
+            "event=config.ignored_keys status=warning count=%d keys=%s detail='.env 에서 지워도 됨'",
             len(ignored_keys), ",".join(ignored_keys),
         )
     # Kiwi 워밍업: 첫 요청 시 초기화로 발생하는 ~2100ms 지연 방지
     await asyncio.to_thread(get_kiwi)
-    logger.info("[워밍업] Kiwi 형태소 분석기 초기화 완료")
     # 한자 차단 토큰 목록 워밍업(첫 질문에서 토크나이저 전체를 훑는 지연 방지)
     if settings.answer_cjk_guard_enabled and settings.answer_cjk_tokenizer_path:
         try:
             from app.utils.cjk_guard import load_cjk_tokens
             await asyncio.to_thread(load_cjk_tokens, settings.answer_cjk_tokenizer_path)
         except Exception as exc:
-            logger.warning(f"[워밍업] 한자 차단 토큰 준비 실패(생성 단계 차단 없이 진행): {exc}")
+            logger.warning(
+                "event=startup.warmup target=cjk_tokens status=failed error=%s detail='생성 단계 한자 차단 없이 진행'", exc
+            )
     await asyncio.to_thread(_cleanup_spreadsheet_resources)
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     resource_cleanup_task = asyncio.create_task(_resource_cleanup_loop())
@@ -196,19 +202,13 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(asyncio.to_thread(_check_qdrant_consistency))
         if getattr(settings, "qdrant_startup_consistency_check", True) else None
     )
-    logger.info("[스케줄러] 만료 세션 정리 태스크 시작 (24시간 간격)")
-    logger.info(
-        "event=resource_cleanup_scheduler status=started interval_seconds=%s",
-        settings.resource_cleanup_interval_seconds,
-    )
-
     try:
         from app.repositories.evaluation_repository import EvalRepository
         orphaned = EvalRepository().mark_orphan_runs_failed()
         if orphaned:
-            logger.info(f"[평가] 중단된 run {orphaned}건을 failed로 정리")
+            logger.info("event=eval.recover target=run status=completed failed=%s", orphaned)
     except Exception as exc:
-        logger.warning(f"[평가] 중단된 평가 작업 정리 실패(무시): {exc}")
+        logger.warning("event=eval.recover target=run status=failed error=%s", exc)
     # 일괄 질의: 재기동 전 running 작업은 failed(완료분 보존), 대기 작업은 이어서 실행
     if settings.eval_batch_query_enabled:
         try:
@@ -216,10 +216,16 @@ async def lifespan(app: FastAPI):
             from app.repositories.eval_batch_repository import EvalBatchRepository
             interrupted = EvalBatchRepository().mark_interrupted_jobs_failed()
             if interrupted:
-                logger.info(f"[평가] 중단된 일괄 질의 작업 {interrupted}건을 failed로 정리")
+                logger.info("event=eval.recover target=batch_job status=completed failed=%s", interrupted)
             eval_batch_runner.kick()
         except Exception as exc:
-            logger.warning(f"[평가] 일괄 질의 작업 정리 실패(무시): {exc}")
+            logger.warning("event=eval.recover target=batch_job status=failed error=%s", exc)
+    statuses = list(dependency_results.values())
+    logger.info(
+        "event=startup status=completed dependencies_ok=%s dependencies_failed=%s dependencies_disabled=%s elapsed_ms=%s",
+        statuses.count("ok"), statuses.count("down"), statuses.count("disabled"),
+        int((time.perf_counter() - started) * 1000),
+    )
     try:
         yield
     finally:
@@ -228,7 +234,6 @@ async def lifespan(app: FastAPI):
         try:
             await cleanup_task
         except asyncio.CancelledError:
-            logger.info("[스케줄러] 만료 세션 정리 태스크 종료")
             pass
         try:
             await resource_cleanup_task
@@ -242,8 +247,8 @@ async def lifespan(app: FastAPI):
                 pass
         await close_shared_async_client()
         await get_ingest_job_manager().stop()
-        logger.info("[종료] 공유 HTTP 클라이언트 종료 완료")
         close_database_manager()
+        logger.info("event=shutdown status=completed")
 
 
 app = FastAPI(
@@ -260,6 +265,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(RequestIdMiddleware)
 
 # ── API 라우터 등록 ──────────────────────────────────────
 app.include_router(chat_router, prefix="/api")
@@ -300,4 +306,9 @@ async def health_check():
 
 @app.get("/api/health")
 async def api_health_check():
-    return {"status": "healthy", "database": "connected", "vector_store": "connected"}
+    """외부 서버 상태. 필수 대상(PostgreSQL·Qdrant·임베딩·LLM) 중 하나라도 장애면 503."""
+    monitor = get_dependency_monitor()
+    await monitor.recheck_down(settings)
+    down = monitor.required_down()
+    body = {"status": "unhealthy" if down else "healthy", "dependencies": monitor.snapshot()}
+    return JSONResponse(body, status_code=503 if down else 200)

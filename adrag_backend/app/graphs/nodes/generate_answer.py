@@ -24,9 +24,9 @@ from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
 from app.prompts.templates import build_rag_messages
 from app.utils.cjk_guard import allowed_cjk_chars, build_cjk_logit_bias, find_unexpected_cjk
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 # 첫 토큰 시각 기록 키(timing 사전, 단계 시간 합산에는 쓰지 않음)
@@ -44,7 +44,7 @@ async def _cjk_extra_body(settings, llm_service, allowed_chars: set) -> dict:
         return {"logit_bias": bias} if bias else {}
     except Exception as e:
         # 토크나이저를 못 읽어도 답변은 계속한다(프롬프트 규칙·사후 검사만 적용)
-        logger.warning(f"한자 차단 토큰 준비 실패 - 생성 단계 차단 없이 진행: {e}")
+        logger.warning("event=rag.generate status=degraded reason=cjk_tokens_unavailable error=%s", e)
         return {}
 
 
@@ -118,8 +118,8 @@ async def generate_answer(state: PipelineState, deps: GraphDependencies | None =
             unexpected = find_unexpected_cjk(answer, allowed_chars)
             if unexpected:
                 logger.warning(
-                    f"답변에 원문에 없는 한자 {len(unexpected)}종 포함: {''.join(unexpected[:20])} "
-                    f"(생성 단계 차단={'적용' if extra_body else '미적용'})"
+                    "event=rag.generate status=degraded reason=unexpected_cjk count=%s chars=%s guard=%s",
+                    len(unexpected), "".join(unexpected[:20]), "on" if extra_body else "off",
                 )
         return {
             "generated_answer": answer,
@@ -129,7 +129,7 @@ async def generate_answer(state: PipelineState, deps: GraphDependencies | None =
             "outcome_code": "success",
         }
     except Exception as e:
-        logger.error(f"LLM 답변 생성 실패: {e}")
+        logger.warning("event=rag.generate status=failed error=%s", e)
         return {
             "error": f"LLM 답변 생성 실패: {str(e)}",
             "usage": None,

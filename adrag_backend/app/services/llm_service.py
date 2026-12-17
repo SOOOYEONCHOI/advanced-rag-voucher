@@ -20,9 +20,9 @@ from app.models.llm_models import (
 )
 from app.prompts.templates import DEFAULT_SYSTEM_PROMPT
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # 로컬 vLLM 전용 모듈 수준 싱글턴 — 설정이 동일하므로 요청마다 재생성할 필요 없음
 _local_llm_service: "LLMService | None" = None

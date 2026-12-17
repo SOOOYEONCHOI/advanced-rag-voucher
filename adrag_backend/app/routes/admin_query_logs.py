@@ -121,7 +121,7 @@ async def export_query_logs(
     filename = build_filename(scope_name, start_date.isoformat(), end_date.isoformat())
     stream = build_query_log_workbook(repo.fetch_page(where, params, MAX_EXPORT_ROWS))
     logger.info(
-        "질의 로그 엑셀 다운로드: user=%s department=%s rows=%s period=%s~%s",
+        "event=admin.query_log_export status=completed user_id=%s department=%s rows=%s period=%s~%s",
         viewer["user_id"], scope or "ALL", total, start_date, end_date,
     )
     return StreamingResponse(

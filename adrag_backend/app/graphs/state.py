@@ -97,6 +97,7 @@ class PipelineState(TypedDict):
 
     # ── 관측성 ──
     timing: Dict[str, float]                              # 각 노드별 처리 시간 (s)
+    node_path: List[str]                                  # 실제 실행한 노드 순서(재시도 포함)
 
     # ── 통계 ──
     # LLM 토큰 사용량 (비스트리밍 generate_answer에서 설정)
@@ -169,6 +170,7 @@ def make_initial_state(
         "error_message_type": None,
         "preprocess_result": {},
         "timing": {},
+        "node_path": [],
         "usage": None,
         "outcome_code": "unknown",
         "retrieval_status": "not_run",

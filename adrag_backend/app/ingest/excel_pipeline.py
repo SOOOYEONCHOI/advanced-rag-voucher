@@ -55,7 +55,7 @@ def build_excel_parse_result(
     # 장식·양식 머리글을 뺀 모든 사진을 셀 위치 기준으로 청크에 연결
     image_links = link_excel_images(output.result, image_plan)
     if image_links.summary["unlinked"]:
-        logger.warning("[INGEST][excel] 청크에 연결하지 못한 사진 %d건: %s",
+        logger.warning("event=ingest.excel step=image_link status=degraded unlinked=%d resource_ids=%s",
                        image_links.summary["unlinked"], image_links.summary["unlinked_resource_ids"])
     chunks = excel_chunks_to_documents(
         output.result.chunks,

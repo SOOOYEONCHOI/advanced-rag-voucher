@@ -22,15 +22,15 @@ class PdfPlumberLoader(BaseDocumentLoader):
         except ImportError:
             raise RuntimeError("pdfplumber가 설치되지 않았습니다. pip install pdfplumber")
 
-        logger.info(f"pdfplumber로 PDF 로드 시작: {file_path}")
+        logger.debug("event=parse.pdfplumber status=started")
         result: MdMeta = []
 
         with pdfplumber.open(file_path) as pdf:
             total_pages = len(pdf.pages)
-            logger.info(f"총 페이지 수: {total_pages}")
+            logger.debug("event=parse.pdfplumber pages=%s", total_pages)
 
             for page_num, page in enumerate(pdf.pages, start=1):
-                logger.debug(f"페이지 {page_num}/{total_pages} 처리 중")
+                logger.debug("event=parse.pdfplumber page=%s/%s", page_num, total_pages)
                 try:
                     edges = page.edges or []
                     if edges:
@@ -65,10 +65,10 @@ class PdfPlumberLoader(BaseDocumentLoader):
                         },
                     })
                 except Exception as e:
-                    logger.error(f"페이지 {page_num} 처리 실패: {e}", exc_info=True)
+                    logger.warning("event=parse.pdfplumber status=page_failed page=%s error=%s", page_num, e, exc_info=True)
                     raise
 
-        logger.info(f"pdfplumber 로드 완료: {len(result)}페이지")
+        logger.debug("event=parse.pdfplumber status=completed pages=%s", len(result))
         return result
 
 
@@ -95,7 +95,7 @@ def _extract_page_content_with_tables(page, found_tables: List) -> str:
                 if text_segment:
                     content_parts.append(text_segment.strip())
             except Exception as e:
-                logger.info(f"텍스트 crop 실패: {e}")
+                logger.debug("event=parse.pdfplumber step=crop status=failed error=%s", e)
 
         try:
             table_data = table_obj.extract()
@@ -104,7 +104,7 @@ def _extract_page_content_with_tables(page, found_tables: List) -> str:
                 if md_table:
                     content_parts.append(md_table)
         except Exception as e:
-            logger.info(f"테이블 추출 실패: {e}")
+            logger.debug("event=parse.pdfplumber step=table status=failed error=%s", e)
 
         last_bottom = max(last_bottom, table_bottom)
 
@@ -115,7 +115,7 @@ def _extract_page_content_with_tables(page, found_tables: List) -> str:
             if text_segment:
                 content_parts.append(text_segment.strip())
         except Exception as e:
-            logger.info(f"마지막 텍스트 crop 실패: {e}")
+            logger.debug("event=parse.pdfplumber step=last_crop status=failed error=%s", e)
 
     result = "\n\n".join(content_parts)
     return "\n".join(line for line in result.splitlines() if line.strip() or line == "")

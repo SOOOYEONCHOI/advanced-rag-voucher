@@ -18,7 +18,9 @@ from pathlib import Path
 # Add app directory to path
 sys.path.insert(0, str(Path(__file__).parent))
 
-from app.utils.log.log import LoggingLogger
+import logging
+
+from app.utils.log import configure_logging
 from app.repositories.database import (
     alembic_head,
     close_database_manager,
@@ -26,9 +28,8 @@ from app.repositories.database import (
     initialize_database,
 )
 
-# 로거 초기화
-logger_instance = LoggingLogger()
-logger = logger_instance.getLogger()
+configure_logging()
+logger = logging.getLogger("init_database")
 
 
 def _env_on(name: str) -> bool:
@@ -46,9 +47,9 @@ def _reset_qdrant_unregistered(manager) -> None:
     client = QdrantClient(host=settings.qdrant_host, port=settings.qdrant_port)
     result, plan, message = cleanup_unregistered(manager, client, apply=True)
     log = logger.warning if result == "refused" else logger.info
-    log(f"[Qdrant 정리] {message}")
+    log("event=startup.qdrant_reset status=%s detail=%r", result, message)
     for line in plan.describe() if plan and result == "applied" else []:
-        logger.info(f"[Qdrant 정리] {line}")
+        logger.info("event=startup.qdrant_reset status=applied detail=%r", line)
 
 
 if __name__ == "__main__":
@@ -60,10 +61,9 @@ if __name__ == "__main__":
         try:
             fresh_db = is_fresh_database(get_database_manager())
         except Exception as exc:
-            logger.warning(f"[Qdrant 정리] 빈 DB 여부 확인 실패(정리 건너뜀): {exc}")
-    logger.info("Initializing database (alembic upgrade head)...")
+            logger.warning("event=startup.qdrant_reset status=skipped reason=fresh_db_check_failed error=%s", exc)
     manager = initialize_database()
-    logger.info(f"✓ Database ready: {manager.url.render_as_string(hide_password=True)} @ {alembic_head()}")
+    logger.info("event=startup.migrate status=completed revision=%s", alembic_head())
     # 2026.10.20(sooyeon.choi) 수정 - dev 관리자 자동 생성. 기본값 꺼짐 = 기존 동작
     if os.environ.get("DEV_BOOTSTRAP_ADMIN", "").strip().lower() in ("1", "true", "yes"):
         from app.services.admin_bootstrap import ensure_dev_admin
@@ -76,14 +76,14 @@ if __name__ == "__main__":
                 os.environ.get("ADMIN_PASSWORD"),
             )
             if result in ("created", "skipped_admin_exists"):
-                logger.info(f"[dev 관리자] {message}")
+                logger.info("event=startup.dev_admin status=%s detail=%r", result, message)
             else:
-                logger.warning(f"[dev 관리자] {message}")
+                logger.warning("event=startup.dev_admin status=%s detail=%r", result, message)
         except Exception as exc:
-            logger.warning(f"[dev 관리자] 자동 생성 실패(기동은 계속): {exc}")
+            logger.warning("event=startup.dev_admin status=failed error=%s", exc)
     if fresh_db:
         try:
             _reset_qdrant_unregistered(manager)
         except Exception as exc:
-            logger.warning(f"[Qdrant 정리] 실패(기동은 계속): {exc}")
+            logger.warning("event=startup.qdrant_reset status=failed error=%s", exc)
     close_database_manager()

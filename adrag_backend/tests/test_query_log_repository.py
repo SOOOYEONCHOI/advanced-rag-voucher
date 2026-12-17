@@ -13,18 +13,6 @@ config_module = types.ModuleType("app.core.config")
 config_module.get_settings = lambda: types.SimpleNamespace(instance_dir="")
 sys.modules["app.core.config"] = config_module
 
-log_module = types.ModuleType("app.utils.log.log")
-
-
-class _TestLoggingLogger:
-    # 2026.07.16(sooyeon.choi) 수정 - named logger 지원 API 변경 반영 (B16)
-    def getLogger(self, name=None):
-        return logging.getLogger("test.query_log")
-
-
-log_module.LoggingLogger = _TestLoggingLogger
-sys.modules["app.utils.log.log"] = log_module
-
 from app.repositories import database
 from app.repositories import stats_repository as stats_repository_module
 from app.models.data_models import DocumentMetadata, DocumentStatus

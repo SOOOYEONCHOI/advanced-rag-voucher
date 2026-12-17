@@ -9,9 +9,9 @@ import json
 from typing import Any, Dict, List, Optional
 
 from app.repositories.database import get_database_manager
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def _row_to_dict(row) -> Optional[Dict[str, Any]]:

@@ -53,7 +53,6 @@ class DocumentRepository:
 
     def __init__(self):
         self.db = get_database_manager()
-        logger.debug("DocumentRepository initialized")
 
     def store(self, metadata: DocumentMetadata) -> bool:
         """문서 메타데이터를 tb_documents에 INSERT한다."""
@@ -95,10 +94,10 @@ class DocumentRepository:
                     metadata.updated_at or now,
                 ),
             )
-            logger.info("Document stored: %s", metadata.document_id)
+            logger.debug("event=document.store status=completed document_id=%s", metadata.document_id)
             return True
         except Exception as e:
-            logger.error("Document store failed: %s", e)
+            logger.exception("event=document.store status=failed error=%s", e)
             return False
 
     def get_by_id(self, document_id: str, include_deleted: bool = False) -> Optional[DocumentMetadata]:
@@ -228,6 +227,6 @@ class DocumentRepository:
             )
             return True
         except Exception as e:
-            logger.error("Document event record failed: %s", e)
+            logger.exception("event=document.event status=failed error=%s", e)
             return False
 

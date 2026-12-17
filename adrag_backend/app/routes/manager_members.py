@@ -90,6 +90,6 @@ async def update_member_permissions(
             status_code=400,
             detail={"error": "BLOCKED_TOPICS_EXCEED_DEPT", "message": f"부서 주제에 없는 항목입니다: {exc.args[0]}"},
         ) from exc
-    logger.info("사용자 권한 저장(운영관리자): manager=%s user=%s blocked=%s",
-                manager["user_id"], user_id, body.blocked_topics)
+    logger.info("event=user.permission status=completed user_id=%s blocked=%s actor=%s",
+                user_id, body.blocked_topics, manager["user_id"])
     return result

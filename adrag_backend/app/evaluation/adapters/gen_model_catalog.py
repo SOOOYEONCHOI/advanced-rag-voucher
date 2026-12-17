@@ -9,9 +9,9 @@ from typing import Any, Dict, List, Optional
 
 from app.core.config import Settings, get_settings
 from app.core.http import get_shared_async_client
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _HEALTH_TIMEOUT_S = 3.0
 
@@ -26,7 +26,7 @@ def _parse_extra_models(raw: str) -> List[Dict[str, str]]:
         name, sep, url = part.partition("=")
         name, url = name.strip(), url.strip().rstrip("/")
         if not sep or not name or not url:
-            logger.warning("EVAL_GEN_VLLM_MODELS 항목 형식 오류(모델명=주소): 건너뜀")
+            logger.warning("event=config.eval_gen_models status=invalid detail='모델명=주소 형식이 아닌 항목 건너뜀'")
             continue
         entries.append({"model": name, "url": url})
     return entries
@@ -71,7 +71,7 @@ async def is_model_served(candidate: Dict[str, Any], settings: Optional[Settings
         served = {item.get("id") for item in resp.json().get("data", [])}
         return candidate["model"] in served
     except Exception as e:
-        logger.info("데이터셋 생성 모델 응답 없음: model=%s (%s)", candidate["model"], type(e).__name__)
+        logger.info("event=eval.gen_model status=unavailable model=%s error=%s", candidate["model"], type(e).__name__)
         return False
 
 

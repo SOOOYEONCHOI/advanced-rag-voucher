@@ -39,7 +39,6 @@ class CollectionRepository:
 
     def __init__(self):
         self.db = get_database_manager()
-        logger.debug("CollectionRepository initialized")
 
     def create(
         self,

@@ -92,7 +92,7 @@ def enrich_flowcharts(
                                      filename)
         except Exception as exc:  # 시트 단위로 XML 결과 유지
             target.update(status="failed", error=type(exc).__name__, total_ms=_ms(t0))
-            logger.warning("[EXCEL][step=flowchart] 실패(XML 결과 유지) filename=%s sheet=%s error=%s total_ms=%d",
+            logger.warning("event=ingest.excel step=flowchart status=degraded detail='XML 결과 유지' filename=%s sheet=%s error=%s total_ms=%d",
                            filename, sheet, type(exc).__name__, target["total_ms"], exc_info=True)
             targets.append(target)
             continue
@@ -104,8 +104,8 @@ def enrich_flowcharts(
             edges_geom=geom["edges_added"], labels=f"{geom['labels_attached']}/{geom['labels_total']}",
             stage_geom=geom["stage_changed"], stage_name=by_name, vlm_status=graph["vlm_status"], **counts,
         )
-        logger.info(
-            "[EXCEL][step=flowchart] 대상 완료 filename=%s sheet=%s status=done geom_ms=%d name_ms=%d chunk_ms=%d total_ms=%d "
+        logger.debug(
+            "event=ingest.excel step=flowchart status=target_done filename=%s sheet=%s geom_ms=%d name_ms=%d chunk_ms=%d total_ms=%d "
             "unresolved=%d->%d edges_geom=%d labels=%s stage_geom=%d stage_name=%d branches=%d stage_lines=%d "
             "overview_replaced=%d vlm=%s reason=%s images=%s image_ms=%s",
             filename, sheet, target["geom_ms"], target["name_ms"], target["chunk_ms"], target["total_ms"],
@@ -147,7 +147,7 @@ def _add_images(enrichment, target, chunks, source_path, section, graph, drawing
             node_key.update({sid: key for sid in segment["node_ids"]})
     except Exception as exc:  # 그림은 부가 정보 — 청크는 그대로
         target.update(images=0, image_ms=_ms(started), image_error=type(exc).__name__)
-        logger.warning("[EXCEL][step=flowchart] 그림 렌더링 실패(그림 없이 계속) filename=%s sheet=%s error=%s image_ms=%d",
+        logger.warning("event=ingest.excel step=flowchart status=degraded reason=render_failed filename=%s sheet=%s error=%s image_ms=%d",
                        filename, sheet, type(exc).__name__, target["image_ms"])
         return chunks
     for chunk in chunks:
@@ -177,4 +177,4 @@ def write_flow_markdown(md_dir: Optional[str], graphs: dict[str, dict[str, Any]]
         try:
             write_markdown(Path(md_dir), sheet, graph)
         except OSError as exc:
-            logger.warning("[EXCEL][step=flowchart] 확인용 md 실패(무시) filename=%s sheet=%s: %s", filename, sheet, exc)
+            logger.warning("event=ingest.excel step=flowchart status=md_failed filename=%s sheet=%s error=%s", filename, sheet, exc)

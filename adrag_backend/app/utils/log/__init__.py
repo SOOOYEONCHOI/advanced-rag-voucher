@@ -1,3 +1,3 @@
-from .log import LoggingLogger
+from .log import configure_logging, request_id_var
 
-__all__ = ["LoggingLogger"]
+__all__ = ["configure_logging", "request_id_var"]

@@ -1,7 +1,7 @@
 """
 LangGraph 파이프라인 공통 유틸리티.
 
-timed_node 데코레이터: 노드 실행 시간을 timing 딕셔너리에 기록하고 로그를 출력한다.
+timed_node 데코레이터: 노드 실행 시간을 timing 딕셔너리에, 실행 순서를 node_path 목록에 기록한다.
 """
 
 import functools
@@ -9,10 +9,9 @@ import hashlib
 import time
 from typing import Any, Dict, Iterable, List
 
-from app.core.config import get_settings
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 # 텍스트 해시 기반 청크 중복 제거 공통 헬퍼
@@ -49,17 +48,6 @@ def effective_threshold(state, settings) -> float:
     return settings.relevance_threshold
 
 
-def rag_diag_enabled() -> bool:
-    """RAG 디버깅 로그 출력 활성화 여부 반환 (.env)"""
-    return bool(get_settings().rag_diagnostic_log)
-
-
-def rag_diag(log, message: str, *args, **kwargs) -> None:
-    """RAG 디버그 로그가 활성화된 경우만 로그 출력"""
-    if rag_diag_enabled():
-        log.info(message, *args, **kwargs)
-
-
 def preview_list(items: Iterable[Any] | None, limit: int = 10, max_len: int = 80) -> list[str]:
     """로그 출력용으로 일부 데이터만 잘라서 문자열 목록으로 반환"""
     if not items:
@@ -67,8 +55,8 @@ def preview_list(items: Iterable[Any] | None, limit: int = 10, max_len: int = 80
     return [str(item)[:max_len] for item in list(items)[:limit]]
 
 
-def chunk_log_payload(chunks: Iterable[dict] | None, text_limit: int = 500) -> list[dict]:
-    """RAG 결과 로그용 청크 요약 정보를 만든다."""
+def chunk_log_payload(chunks: Iterable[dict] | None) -> list[dict]:
+    """RAG 결과 로그용 청크 요약 정보를 만든다(본문은 넣지 않고 길이만)."""
     payload: list[dict] = []
     for idx, chunk in enumerate(chunks or [], start=1):
         metadata = chunk.get("metadata") or {}
@@ -82,7 +70,6 @@ def chunk_log_payload(chunks: Iterable[dict] | None, text_limit: int = 500) -> l
                 "section_name": metadata.get("section_name"),
                 "page_number": metadata.get("page_number"),
                 "score": chunk.get("score"),
-                "text_preview": text[:text_limit],
                 "text_length": len(text),
             }
         )
@@ -90,31 +77,33 @@ def chunk_log_payload(chunks: Iterable[dict] | None, text_limit: int = 500) -> l
 
 
 def timed_node(node_name: str):
-    """노드 실행 시간을 timing 딕셔너리에 기록하는 데코레이터.
+    """노드 실행 시간을 timing 딕셔너리에, 실행 순서를 node_path에 기록하는 데코레이터.
 
-        node_name: 노드 이름(timing 키 및 로그에 사용)
+        node_name: 노드 이름(timing 키, node_path 항목)
+    예외가 나면 예외 객체에 rag_failed_node·rag_node_path를 붙여 다시 올린다
+    (그래프 밖에서 질의 완료 로그 1줄에 실패 노드를 남기기 위해, 여기서는 로그를 남기지 않는다).
     """
     def decorator(func):
         @functools.wraps(func)
         async def wrapper(state, *args, **kwargs):
             start = time.perf_counter()
-            logger.info("[RAG][node=%s] 시작", node_name)
+            node_path = [*(state.get("node_path") or []), node_name]
+            logger.debug("event=rag.node node=%s status=started", node_name)
             try:
                 result = await func(state, *args, **kwargs)
-                elapsed_seconds = time.perf_counter() - start
-                timing = state.get("timing", {})
-                timing[f"{node_name}_s"] = elapsed_seconds
-                result["timing"] = timing
-                logger.info("[RAG][node=%s] 완료 elapsed=%.1fs", node_name, elapsed_seconds)
-                return result
             except Exception as e:
-                elapsed_seconds = time.perf_counter() - start
-                logger.error(
-                    "[RAG][node=%s] 오류 elapsed=%.1fs error=%s",
-                    node_name,
-                    elapsed_seconds,
-                    e,
-                )
+                if not hasattr(e, "rag_failed_node"):
+                    e.rag_failed_node = node_name
+                    e.rag_node_path = node_path
                 raise
+            elapsed_seconds = time.perf_counter() - start
+            timing = state.get("timing", {})
+            timing[f"{node_name}_s"] = elapsed_seconds
+            result["timing"] = timing
+            result["node_path"] = node_path
+            logger.debug(
+                "event=rag.node node=%s status=completed elapsed_ms=%s", node_name, int(elapsed_seconds * 1000)
+            )
+            return result
         return wrapper
     return decorator

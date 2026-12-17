@@ -17,9 +17,10 @@ import numpy as np
 
 from app.core.config import Settings
 from app.core.http import get_shared_async_client
-from app.utils.log.log import LoggingLogger
+from app.services.dependency_health import tracked_call
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class EmbeddingClient:
@@ -57,8 +58,7 @@ class EmbeddingClient:
         for text in texts:
             if len(text) > self._max_chars:
                 logger.warning(
-                    f"[EmbeddingClient] 텍스트 트런케이션: {len(text)}자 → {self._max_chars}자 "
-                    f"(embedding_max_model_len={self._max_chars // 3} tokens 기준)"
+                    "event=embedding.truncate status=degraded chars=%s max_chars=%s", len(text), self._max_chars
                 )
                 result.append(text[: self._max_chars])
             else:
@@ -79,18 +79,20 @@ class EmbeddingClient:
             payload["truncate_prompt_tokens"] = self.truncate_prompt_tokens
 
         client = get_shared_async_client()
-        resp = await client.post(
-            f"{self.base_url}/v1/embeddings",
-            json=payload,
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        if resp.status_code >= 400:
-            logger.error(
-                f"Embedding API 오류 {resp.status_code}: {resp.text} "
-                f"(texts={len(texts)}, max_len={max(len(t) for t in texts)}chars)"
+        async with tracked_call("embedding"):
+            resp = await client.post(
+                f"{self.base_url}/v1/embeddings",
+                json=payload,
+                headers=self._headers(),
+                timeout=self.timeout,
             )
-        resp.raise_for_status()
+            if resp.status_code >= 400:
+                # raise_for_status 예외에는 응답 본문이 없어서 여기서 남긴다
+                logger.warning(
+                    "event=embedding.request status=failed http_status=%s texts=%s max_chars=%s body=%r",
+                    resp.status_code, len(texts), max(len(t) for t in texts), resp.text[:200],
+                )
+            resp.raise_for_status()
         data = resp.json()
 
         items = sorted(data["data"], key=lambda x: x["index"])
@@ -122,38 +124,20 @@ class EmbeddingClient:
             total_chars = sum(len(text) for text in batch)
             max_chars = max((len(text) for text in batch), default=0)
             started_at = time.perf_counter()
-            logger.info(
-                "[EMBEDDING][batch] 시작 batch=%s/%s texts=%s total_chars=%s max_chars=%s",
-                batch_index,
-                batch_count,
-                len(batch),
-                total_chars,
-                max_chars,
-            )
             try:
                 embeddings = await self._request_embeddings(batch)
-            except httpx.TimeoutException as exc:
-                logger.error(
-                    "[EMBEDDING][batch] timeout batch=%s/%s texts=%s "
-                    "total_chars=%s max_chars=%s elapsed=%.2fs timeout=%ss "
-                    "endpoint=%s exception=%s",
-                    batch_index,
-                    batch_count,
-                    len(batch),
-                    total_chars,
-                    max_chars,
-                    time.perf_counter() - started_at,
-                    self.timeout,
-                    f"{self.base_url}/v1/embeddings",
-                    type(exc).__name__,
+            except httpx.TimeoutException:
+                logger.warning(
+                    "event=embedding.batch status=timeout batch=%s/%s texts=%s total_chars=%s max_chars=%s "
+                    "elapsed_ms=%s timeout_s=%s",
+                    batch_index, batch_count, len(batch), total_chars, max_chars,
+                    int((time.perf_counter() - started_at) * 1000), self.timeout,
                 )
                 raise
-            logger.info(
-                "[EMBEDDING][batch] 완료 batch=%s/%s texts=%s elapsed=%.2fs",
-                batch_index,
-                batch_count,
-                len(batch),
-                time.perf_counter() - started_at,
+            logger.debug(
+                "event=embedding.batch status=completed batch=%s/%s texts=%s total_chars=%s elapsed_ms=%s",
+                batch_index, batch_count, len(batch), total_chars,
+                int((time.perf_counter() - started_at) * 1000),
             )
             all_embeddings.extend(embeddings)
 
@@ -187,6 +171,5 @@ class EmbeddingClient:
                 timeout=10.0,
             )
             return resp.status_code == 200
-        except Exception as e:
-            logger.error(f"Embedding health check failed: {e}")
+        except Exception:
             return False

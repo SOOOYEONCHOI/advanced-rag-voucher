@@ -30,9 +30,9 @@ from app.evaluation.dataset.sampler import sample_chunks, sample_multihop_pairs
 from app.evaluation.dataset import single_source as ss
 from app.evaluation.dataset.validator import self_validate
 from app.repositories.evaluation_repository import EvalRepository
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _DEFAULT_TYPE_RATIO = {"factual": 5, "procedural": 3, "comparative": 1, "multihop": 1}
 _DEFAULT_SAMPLING_SEED = 42
@@ -143,8 +143,8 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
         total = len(jobs)
         repo.update_dataset_progress(dataset_id, 0, total)
         logger.info(
-            f"[eval] dataset {dataset_id} 생성 시작 — {total}건 "
-            f"(컬렉션: {collection_name}, sampling_seed: {sampling_seed})"
+            "event=eval.dataset_generate status=started dataset_id=%s target=%s collection=%s sampling_seed=%s",
+            dataset_id, total, collection_name, sampling_seed,
         )
 
         llm = EvalLLM(
@@ -171,7 +171,7 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
                         return False
                     question, answer = qa
                     if has_deictic_reference(question):
-                        logger.info(f"[eval] 지시어 포함 질문 자동 제외: {question[:50]}")
+                        logger.debug("event=eval.qa_filter status=dropped reason=demonstrative question=%r", question[:50])
                         return False
 
                     gold_chunk_ids = [chunk["chunk_id"]]
@@ -188,9 +188,8 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
                         retriever, question, gold_chunk_ids, collection_name
                     )
                     if rank is None:
-                        logger.info(
-                            "[eval] dataset %s 검색 미검출로 QA 1회 재생성: "
-                            "type=%s gold_chunk_ids=%s question=%s",
+                        logger.debug(
+                            "event=eval.qa_regenerate status=started reason=not_retrieved dataset_id=%s type=%s gold_chunk_ids=%s question=%r",
                             dataset_id,
                             qtype,
                             gold_chunk_ids,
@@ -205,18 +204,16 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
                             previous_question=question,
                         )
                         if regenerated is None:
-                            logger.warning(
-                                "[eval] dataset %s 검색 미검출 QA 재생성 실패; 최초 QA 유지: "
-                                "gold_chunk_ids=%s",
+                            logger.debug(
+                                "event=eval.qa_regenerate status=failed detail='최초 QA 유지' dataset_id=%s gold_chunk_ids=%s",
                                 dataset_id,
                                 gold_chunk_ids,
                             )
                         else:
                             regenerated_question, regenerated_answer = regenerated
                             if has_deictic_reference(regenerated_question):
-                                logger.warning(
-                                    "[eval] dataset %s 검색 미검출 QA 재생성 질문에 지시어 포함; "
-                                    "최초 QA 유지: question=%s",
+                                logger.debug(
+                                    "event=eval.qa_regenerate status=dropped reason=demonstrative detail='최초 QA 유지' dataset_id=%s question=%r",
                                     dataset_id,
                                     regenerated_question[:100],
                                 )
@@ -232,9 +229,8 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
                                     regenerated_answer,
                                     regenerated_rank,
                                 )
-                                logger.info(
-                                    "[eval] dataset %s 검색 미검출 QA 재생성 완료: "
-                                    "gold_chunk_ids=%s rank=%s question=%s",
+                                logger.debug(
+                                    "event=eval.qa_regenerate status=completed dataset_id=%s gold_chunk_ids=%s rank=%s question=%r",
                                     dataset_id,
                                     gold_chunk_ids,
                                     rank,
@@ -263,7 +259,7 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
                     repo.update_dataset_progress(dataset_id, generated, total)
                     return True
                 except Exception as e:
-                    logger.error(f"[eval] dataset {dataset_id} QA 생성 실패 ({qtype}): {e}")
+                    logger.warning("event=eval.qa_generate status=failed dataset_id=%s type=%s error=%s", dataset_id, qtype, e)
                     return False
 
         pending_jobs = jobs
@@ -273,8 +269,8 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
             if not pending_jobs:
                 break
             logger.warning(
-                f"[eval] dataset {dataset_id} {round_no}차 생성 후 "
-                f"{len(pending_jobs)}건 미완료 — 보충 생성 시도"
+                "event=eval.dataset_generate status=retry_round dataset_id=%s round=%s pending=%s",
+                dataset_id, round_no, len(pending_jobs),
             )
 
         if generated == 0:
@@ -283,13 +279,13 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
             repo.update_dataset_status(dataset_id, "review")
             if generated < total:
                 logger.warning(
-                    f"[eval] dataset {dataset_id} 생성 일부 완료 — {generated}/{total}건 "
-                    f"(최대 {_MAX_GENERATION_ROUNDS}회 시도)"
+                    "event=eval.dataset_generate status=partial dataset_id=%s generated=%s target=%s max_rounds=%s",
+                    dataset_id, generated, total, _MAX_GENERATION_ROUNDS,
                 )
             else:
-                logger.info(f"[eval] dataset {dataset_id} 생성 완료 — {generated}/{total}건")
+                logger.info("event=eval.dataset_generate status=completed dataset_id=%s generated=%s target=%s", dataset_id, generated, total)
     except Exception as e:
-        logger.error(f"[eval] dataset {dataset_id} 생성 오류: {e}")
+        logger.exception("event=eval.dataset_generate status=failed dataset_id=%s error=%s", dataset_id, e)
         repo.update_dataset_status(dataset_id, "failed", str(e)[:500])
 
 
@@ -460,12 +456,12 @@ async def _run_single_source_generation(
     total = len(primaries)
     repo.update_dataset_progress(dataset_id, 0, total)
     logger.info(
-        "[eval] dataset %s 단일 출처 생성 시작 — mode=%s 목표 %s건(후보 %s, 단위 %s+보충 %s) "
-        "제외: 고아·비활성 %s, %s",
-        dataset_id, mode, total, len(plan), len(units), len(supplement), orphan_count, skipped,
+        "event=eval.dataset_generate status=started mode=%s dataset_id=%s target=%s candidates=%s units=%s "
+        "supplement=%s orphan_or_inactive=%s skipped=%s",
+        mode, dataset_id, total, len(plan), len(units), len(supplement), orphan_count, skipped,
     )
     if total < target_count:
-        logger.warning("[eval] dataset %s 후보가 목표보다 적음 — %s/%s건", dataset_id, total, target_count)
+        logger.warning("event=eval.dataset_generate status=short_candidates dataset_id=%s candidates=%s target=%s", dataset_id, total, target_count)
 
     llm = EvalLLM(
         openai_api_key=gen_config.get("openai_api_key"),
@@ -507,7 +503,7 @@ async def _run_single_source_generation(
             retry_reason = ss.check_single_source(question, answer, chunk_text)
             if retry_reason is None:
                 break
-            logger.info("[eval] dataset %s 단일 출처 검사 실패: %s (%s)", dataset_id, retry_reason, question[:60])
+            logger.debug("event=eval.single_source_check status=failed dataset_id=%s reason=%s question=%r", dataset_id, retry_reason, question[:60])
         if retry_reason is not None:
             return False
 
@@ -541,7 +537,7 @@ async def _run_single_source_generation(
                     if await _generate(current, mention):
                         return True
                 except Exception as e:
-                    logger.error(f"[eval] dataset {dataset_id} 단일 출처 QA 생성 실패: {e}")
+                    logger.warning("event=eval.qa_generate status=failed mode=single_source dataset_id=%s error=%s", dataset_id, e)
             current = reserves.popleft() if reserves else None
         return False
 
@@ -554,9 +550,9 @@ async def _run_single_source_generation(
         return
     repo.update_dataset_status(dataset_id, "review")
     if generated < target_count:
-        logger.warning(f"[eval] dataset {dataset_id} 단일 출처 생성 일부 완료 — {generated}/{target_count}건")
+        logger.warning("event=eval.dataset_generate status=partial mode=single_source dataset_id=%s generated=%s target=%s", dataset_id, generated, target_count)
     else:
-        logger.info(f"[eval] dataset {dataset_id} 단일 출처 생성 완료 — {generated}/{target_count}건")
+        logger.info("event=eval.dataset_generate status=completed mode=single_source dataset_id=%s generated=%s target=%s", dataset_id, generated, target_count)
 
 
 class RegenerationError(Exception):
@@ -644,7 +640,7 @@ async def regenerate_single_source_item(
         int(item["qa_id"]), question=question, gold_answer=answer,
         self_valid_rank=rank, tags=tags, source_meta=new_meta,
     )
-    logger.info("[eval] QA %s 같은 근거로 다시 생성 — rank=%s", item["qa_id"], rank)
+    logger.debug("event=eval.qa_regenerate status=started qa_id=%s rank=%s", item["qa_id"], rank)
     return {
         "qa_id": item["qa_id"], "question": question, "gold_answer": answer,
         "self_valid_rank": rank, "tags": tags, "source_meta": new_meta, "review_status": "pending",

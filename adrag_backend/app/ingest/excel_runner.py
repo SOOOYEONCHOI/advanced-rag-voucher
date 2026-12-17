@@ -188,7 +188,7 @@ def run_excel_ingest(
         except ExcelIngestError:
             raise
         except Exception as exc:
-            logger.error("[EXCEL][step=parse] 실패 filename=%s: %s", filename, exc, exc_info=True)
+            logger.debug("event=ingest.excel step=parse status=failed filename=%s error=%s", filename, exc)
             raise ExcelIngestError(f"엑셀 파일을 읽지 못했습니다: {exc}") from exc
         # 일반 엑셀 자동 분기: SOP 시트가 없는 문서는 표 청크(table_section)만 다시 만든다.
         #   변환본(.xls)이 남아 있는 이 안에서, md 출력 전에(chunks.md에 반영). 실패하면 excel_ingest 청크 유지
@@ -200,9 +200,9 @@ def run_excel_ingest(
                     excel_profile.update(rebuild_table_chunks(
                         source, result, model=model or None, chunk_chars=options.general_chunk_chars,
                     ))
-                    logger.info("[EXCEL][step=general] 완료 filename=%s %s", filename, excel_profile)
+                    logger.info("event=ingest.excel step=general status=completed filename=%s profile=%s", filename, excel_profile)
                 except Exception as exc:  # 일반 처리 실패는 적재를 막지 않는다(기존 청크 유지)
-                    logger.warning("[EXCEL][step=general] 실패(기존 청크 유지) filename=%s: %s", filename, exc, exc_info=True)
+                    logger.warning("event=ingest.excel step=general status=degraded detail='기존 청크 유지' filename=%s error=%s", filename, exc, exc_info=True)
                     excel_profile["error"] = str(exc)
         # 흐름도 보강은 변환본(.xls)이 남아 있는 이 안에서, md 출력 전에(chunks.md에 반영)
         if options.flowchart_geom:
@@ -213,13 +213,13 @@ def run_excel_ingest(
                     image_options=options.flowchart_image,
                 )
                 enrichment.summary["parse_ms"] = parse_ms
-                logger.info("[EXCEL][step=flowchart] 완료 filename=%s targets=%d done=%d failed=%d total_ms=%d parse_ms=%d",
+                logger.info("event=ingest.excel step=flowchart status=completed filename=%s targets=%d done=%d failed=%d total_ms=%d parse_ms=%d",
                             filename, len(enrichment.summary["targets"]),
                             sum(1 for t in enrichment.summary["targets"] if t["status"] == "done"),
                             sum(1 for t in enrichment.summary["targets"] if t["status"] == "failed"),
                             enrichment.summary["total_ms"], parse_ms)
             except Exception as exc:  # 보강 실패는 적재를 막지 않는다(XML 결과 유지)
-                logger.warning("[EXCEL][step=flowchart] 실패(XML 결과 유지) filename=%s: %s", filename, exc, exc_info=True)
+                logger.warning("event=ingest.excel step=flowchart status=degraded detail='XML 결과 유지' filename=%s error=%s", filename, exc, exc_info=True)
                 enrichment = None
 
     md_dir = None
@@ -227,13 +227,13 @@ def run_excel_ingest(
         try:
             md_dir = _export(result, doc_key, job_id, filename, md_save_dir, options.keep_last)
         except Exception as exc:  # 확인용 출력 실패는 적재를 막지 않는다
-            logger.warning("[EXCEL][step=md_export] 실패(무시) filename=%s job_id=%s: %s", filename, job_id, exc)
+            logger.warning("event=ingest.excel step=md_export status=failed filename=%s job_id=%s error=%s", filename, job_id, exc)
     output = ExcelIngestOutput(result=result, doc_key=doc_key, md_dir=md_dir, excel_profile=excel_profile)
     if enrichment is not None:
         output.flow_graphs, output.flowchart = enrichment.graphs, enrichment.summary
         output.flow_images = enrichment.images
         write_flow_markdown(md_dir, enrichment.graphs, filename)
-    logger.info("[EXCEL][step=parse] 완료 filename=%s summary=%s", filename, output.summary())
+    logger.info("event=ingest.excel step=parse status=completed filename=%s summary=%s", filename, output.summary())
     return output
 
 
@@ -256,7 +256,7 @@ def _export(result: ParseResult, doc_key: str, job_id: str, filename: str, md_sa
                 os.replace(latest_tmp, base / "LATEST")
                 _export_md_module._cleanup(str(base), keep_last)
             except OSError as exc:
-                logger.warning("[EXCEL][step=md_export] LATEST·보관 정리 실패(무시) job_id=%s: %s", job_id, exc)
+                logger.warning("event=ingest.excel step=md_export status=cleanup_failed job_id=%s error=%s", job_id, exc)
         return str(final)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

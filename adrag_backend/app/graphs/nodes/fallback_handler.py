@@ -25,10 +25,10 @@ from app.graphs.retrieval_engine import (
     get_retrieval_config,
 )
 from app.graphs.state import PipelineState
-from app.graphs.utils import rag_diag, timed_node
-from app.utils.log.log import LoggingLogger
+from app.graphs.utils import timed_node
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 @timed_node("fallback_handler")
 async def fallback_handler(state: PipelineState, deps: GraphDependencies | None = None) -> dict:
@@ -40,9 +40,7 @@ async def fallback_handler(state: PipelineState, deps: GraphDependencies | None 
     # 진입 원인 파악: LLM 생성 오류 vs 검색 관련성 미달
     # (검색 시스템 오류는 check_retrieval에서 차단되어 여기 도달하지 않음)
     prior_error = state.get("error")
-    if prior_error:
-        logger.warning(f"fallback 진입 원인 — LLM 생성 오류: {prior_error}")
-    else:
+    if not prior_error:
         outcome_code = "no_context"
 
     if current_retry < max_retries:
@@ -57,11 +55,10 @@ async def fallback_handler(state: PipelineState, deps: GraphDependencies | None 
         current_config = get_retrieval_config(state, settings)
         expanded_override = expand_retrieval_config_for_fallback(current_config, settings)
         fallback_threshold = settings.fallback_relevance_threshold
-        rag_diag(
-            logger,
-            "[RAG][diag][node=fallback_handler] retry=재시도 reason=%s retry_count=%s max_retries=%s "
+        logger.debug(
+            "event=rag.fallback status=retry reason=%s retry_count=%s max_retries=%s "
             "config=%s expanded=%s threshold=%s fallback_threshold=%s",
-            "LLM오류" if prior_error else "관련 청크없음",
+            "llm_error" if prior_error else "no_context",
             current_retry + 1,
             max_retries,
             current_config,
@@ -86,9 +83,6 @@ async def fallback_handler(state: PipelineState, deps: GraphDependencies | None 
     else:
         # 최대 재시도 초과: 원인 유형에 따라 메시지 구분(query_stream 안내 문구와 같게)
         if prior_error:
-            logger.warning(
-                f"최대 재시도 횟수({max_retries}) 도달 — LLM 오류로 인한 종료: {prior_error}"
-            )
             final_answer = get_user_message(UserMessageType.TEMPORARY_ERROR)
         else:
             final_answer = get_user_message(UserMessageType.NO_CONTEXT)
@@ -98,10 +92,9 @@ async def fallback_handler(state: PipelineState, deps: GraphDependencies | None 
             "error": None,
             "retry_target": None,
         }
-        rag_diag(
-            logger,
-            "[RAG][diag][node=fallback_handler] retry=종료 reason=%s retry_count=%s max_retries=%s",
-            "LLM오류" if prior_error else "관련 청크없음",
+        logger.debug(
+            "event=rag.fallback status=exhausted reason=%s retry_count=%s max_retries=%s",
+            "llm_error" if prior_error else "no_context",
             current_retry,
             max_retries,
         )

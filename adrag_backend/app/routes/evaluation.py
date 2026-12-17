@@ -38,10 +38,10 @@ from app.evaluation.schemas import (
     RunCreateRequest,
 )
 from app.utils.encryption import decrypt_api_key, encrypt_api_key
-from app.utils.log.log import LoggingLogger
+import logging
 from app.utils.security import get_current_admin
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _METRIC_VERSION = "rule-v1.3"
 _ANSWER_NORMALIZATION_VERSION = "v2"
@@ -64,7 +64,7 @@ def resolve_dataset_generation_openai_key(admin_id: str) -> Optional[str]:
     try:
         return decrypt_api_key(enc)
     except Exception:
-        logger.warning("평가 OpenAI 키 복호화 실패: admin=%s", admin_id)
+        logger.warning("event=eval.api_key status=failed reason=decrypt admin_id=%s", admin_id)
         return None
 
 
@@ -274,7 +274,7 @@ async def import_dataset_from_queryset(
             file_info=file_info,
         )
         logger.info(
-            "[eval-import] 질의셋 자동 채움 시작 admin=%s dataset=%s rows=%s",
+            "event=eval.dataset_autofill status=started admin_id=%s dataset_id=%s rows=%s",
             admin.get("admin_id"), dataset_id, len(parsed.rows),
         )
         return {
@@ -311,7 +311,7 @@ async def import_dataset_from_queryset(
             detail="질의 수와 청크 수가 많아 한 번에 대조할 수 없습니다. 질의셋을 나눠 올려 주세요.",
         ) from exc
     logger.info(
-        "[eval-import] 질의셋 업로드 admin=%s dataset=%s rows=%s",
+        "event=eval.dataset_import status=completed admin_id=%s dataset_id=%s rows=%s",
         admin.get("admin_id"), summary["dataset_id"], summary["total"],
     )
     return summary
@@ -398,7 +398,7 @@ async def merge_datasets(body: DatasetMergeRequest, admin: dict = Depends(get_cu
         created_by=admin.get("admin_id"),
     )
     logger.info(
-        "합본 데이터셋 생성: admin=%s dataset_id=%s sources=%s items=%s",
+        "event=eval.dataset_merge status=completed admin_id=%s dataset_id=%s sources=%s items=%s",
         admin.get("admin_id"), result["dataset_id"], body.dataset_ids, result["item_count"],
     )
     return result
@@ -453,7 +453,7 @@ async def update_dataset_query_id_prefix(
     if raw and not prefix:
         raise HTTPException(status_code=400, detail="접두어에는 한글·영문·숫자·_·- 만 쓸 수 있습니다.")
     repo.update_dataset_query_id_prefix(dataset_id, prefix)
-    logger.info("질의ID 접두어 변경: admin=%s dataset_id=%s prefix=%s", admin.get("admin_id"), dataset_id, prefix or "Q")
+    logger.info("event=eval.dataset_prefix status=completed admin_id=%s dataset_id=%s prefix=%s", admin.get("admin_id"), dataset_id, prefix or "Q")
     return {"dataset_id": dataset_id, "query_id_prefix": prefix or "Q"}
 
 
@@ -479,7 +479,7 @@ async def download_approved_dataset_excel(
         f'attachment; filename="{ascii_filename}"; filename*=UTF-8\'\'{quote(filename)}'
     )
     logger.info(
-        "평가 데이터셋 Excel 생성 완료: admin=%s dataset_id=%s items=%s elapsed_ms=%s",
+        "event=eval.dataset_export status=completed admin_id=%s dataset_id=%s items=%s elapsed_ms=%s",
         admin.get("admin_id"), dataset_id, len(items), round((perf_counter() - started_at) * 1000),
     )
     return StreamingResponse(
@@ -516,7 +516,7 @@ async def download_testset_excel(
     content_disposition = (
         f'attachment; filename="eval_testset_{dataset_id}.xlsx"; filename*=UTF-8\'\'{quote(filename)}'
     )
-    logger.info("시험 데이터셋 Excel 생성: admin=%s dataset_id=%s items=%s", admin.get("admin_id"), dataset_id, len(items))
+    logger.info("event=eval.testset_export status=completed admin_id=%s dataset_id=%s items=%s", admin.get("admin_id"), dataset_id, len(items))
     return StreamingResponse(
         stream,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -890,7 +890,7 @@ async def download_run_results_excel(
         f'attachment; filename="eval_run_{run_id}.xlsx"; filename*=UTF-8\'\'{quote(filename)}'
     )
     logger.info(
-        "평가 실행 Excel 생성 완료: admin=%s run_id=%s items=%s elapsed_ms=%s",
+        "event=eval.run_export status=completed admin_id=%s run_id=%s items=%s elapsed_ms=%s",
         admin.get("admin_id"), run_id, len(items), round((perf_counter() - started_at) * 1000),
     )
     return StreamingResponse(

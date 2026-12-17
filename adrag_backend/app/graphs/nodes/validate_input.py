@@ -15,16 +15,16 @@ from app.core.config import get_settings
 from app.graphs.dependencies import GraphDependencies
 from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 @timed_node("validate_input")
 async def validate_input(state: PipelineState, deps: GraphDependencies | None = None) -> dict:
     """user_id, original_query 필수 필드 및 길이 검증."""
     if not state.get("user_id") or not state["user_id"].strip():
-        logger.warning("[validate_input 출력] 검증 실패 | reason=user_id 누락")
+        logger.debug("event=rag.validate status=rejected reason=no_user_id")
         return {
             "error": "user_id는 필수 입력입니다",
             "outcome_code": "validation_error",
@@ -32,7 +32,7 @@ async def validate_input(state: PipelineState, deps: GraphDependencies | None = 
 
     query = (state.get("original_query") or "").strip()
     if not query:
-        logger.warning("[validate_input 출력] 검증 실패 | reason=original_query 누락")
+        logger.debug("event=rag.validate status=rejected reason=empty_query")
         return {
             "error": "질의 내용은 필수 입력입니다",
             "outcome_code": "validation_error",
@@ -40,13 +40,13 @@ async def validate_input(state: PipelineState, deps: GraphDependencies | None = 
 
     settings = deps.settings if deps else get_settings()
     if len(query) < settings.query_min_length:
-        logger.warning(f"[validate_input 출력] 검증 실패 | reason=질의 너무 짧음({len(query)}자)")
+        logger.debug("event=rag.validate status=rejected reason=too_short query_len=%s", len(query))
         return {
             "error": f"질문이 너무 짧습니다. {settings.query_min_length}자 이상 입력해주세요.",
             "outcome_code": "validation_error",
         }
     if len(query) > settings.query_max_length:
-        logger.warning(f"[validate_input 출력] 검증 실패 | reason=질의 너무 김({len(query)}자)")
+        logger.debug("event=rag.validate status=rejected reason=too_long query_len=%s", len(query))
         return {
             "error": f"질문이 너무 깁니다. {settings.query_max_length}자 이내로 입력해주세요.",
             "outcome_code": "validation_error",

@@ -9,7 +9,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from app.utils.log.log import LoggingLogger
+import logging
 from app.services.collection_service import (
     CollectionDeletionConflict,
     CollectionService,
@@ -30,7 +30,7 @@ from app.utils.security import (
     require_department_scope,
 )
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/collections", tags=["collections"])
 
@@ -137,9 +137,9 @@ async def create_collection(
                     department_id=department_id,
                     allowed_topics=dept["allowed_topics"] + [topic_name],
                 )
-                logger.info("부서 allowed_topics 자동 반영: dept=%s topic=%s", department_id, topic_name)
+                logger.info("event=department.topic_add status=completed department_id=%s topic=%s", department_id, topic_name)
 
-        logger.info("컬렉션 생성 완료: %s (topic=%s)", config.display_name, topic_name)
+        logger.info("event=collection.create status=completed collection=%s topic=%s user_id=%s", config.display_name, topic_name, principal["user_id"])
 
         return CollectionConfigResponse(
             collection_id=config.collection_id,
@@ -170,7 +170,7 @@ async def create_collection(
             raise HTTPException(status_code=409, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
     except Exception as e:
-        logger.error(f"컬렉션 생성 실패: {e}", exc_info=True)
+        logger.exception("event=collection.create status=failed error=%s", e)
         raise HTTPException(status_code=503, detail="벡터 데이터베이스 연결에 실패했습니다")
 
 
@@ -209,7 +209,7 @@ async def list_collections(
             # tb_collections와 실제 Qdrant 컬렉션 교집합만 노출
             if col.qdrant_name not in qdrant_names:
                 logger.warning(
-                    "DB 컬렉션이 Qdrant에 없어 목록에서 제외: collection_id=%s qdrant_name=%s",
+                    "event=collection.list status=missing_in_qdrant collection_id=%s qdrant_name=%s",
                     col.collection_id,
                     col.qdrant_name,
                 )
@@ -257,7 +257,7 @@ async def list_collections(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"컬렉션 목록 조회 실패: {e}", exc_info=True)
+        logger.exception("event=collection.list status=failed error=%s", e)
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")
 
 
@@ -299,7 +299,7 @@ async def update_collection(
             raise HTTPException(status_code=404, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
     except Exception as e:
-        logger.error(f"컬렉션 수정 실패: {e}", exc_info=True)
+        logger.exception("event=collection.update status=failed error=%s", e)
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")
 
 
@@ -313,7 +313,7 @@ async def get_start_question_settings(
     try:
         return StartQuestionService().get_settings(collection_id)
     except Exception as e:
-        logger.error(f"시작 화면 질문 조회 실패: {e}", exc_info=True)
+        logger.exception("event=collection.start_questions status=failed reason=read error=%s", e)
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")
 
 
@@ -333,7 +333,7 @@ async def save_start_question_settings(
             user_id=principal["user_id"],
         )
         logger.info(
-            "시작 화면 질문 저장: collection_id=%s actor=%s recommended=%s hidden=%s",
+            "event=collection.start_questions status=completed collection_id=%s user_id=%s recommended=%s hidden=%s",
             collection_id,
             principal["user_id"],
             len(result["recommended"]),
@@ -343,7 +343,7 @@ async def save_start_question_settings(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logger.error(f"시작 화면 질문 저장 실패: {e}", exc_info=True)
+        logger.exception("event=collection.start_questions status=failed reason=save error=%s", e)
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")
 
 
@@ -378,7 +378,7 @@ async def delete_collection(
         service = CollectionService()
         result = service.delete_collection(collection_id)
         logger.info(
-            "컬렉션 삭제 완료: collection=%s actor=%s documents=%s other_user_documents=%s",
+            "event=collection.delete status=completed collection=%s user_id=%s documents=%s other_user_documents=%s",
             result["collection_name"],
             principal["user_id"],
             result["deleted_document_count"],
@@ -398,7 +398,7 @@ async def delete_collection(
         raise
     except CollectionDeletionConflict as e:
         logger.info(
-            "컬렉션 삭제 차단: collection_id=%s code=%s details=%s",
+            "event=collection.delete status=blocked collection_id=%s code=%s details=%s",
             collection_id,
             e.error_code,
             e.details,
@@ -415,8 +415,8 @@ async def delete_collection(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except RuntimeError as e:
-        logger.error(f"컬렉션 삭제 실패: {e}", exc_info=True)
+        logger.exception("event=collection.delete status=failed error=%s", e)
         raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
-        logger.error(f"컬렉션 삭제 실패: {e}", exc_info=True)
+        logger.exception("event=collection.delete status=failed error=%s", e)
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")

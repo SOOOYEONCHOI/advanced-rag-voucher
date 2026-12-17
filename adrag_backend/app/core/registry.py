@@ -9,9 +9,9 @@ from typing import Any, Callable, Dict, Optional
 from app.core.config import Settings
 from app.interfaces.llm import LLMProvider
 from app.services.llm_service import LLMService, get_local_llm_service
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # 프로바이더 팩토리: (settings, model, api_key) → LLMProvider
 _LLMFactory = Callable[[Settings, Optional[str], Optional[str]], LLMProvider]
@@ -22,7 +22,7 @@ _llm_providers: Dict[str, _LLMFactory] = {}
 def register_llm_provider(name: str, factory: _LLMFactory) -> None:
     """LLM 프로바이더 팩토리를 등록한다. 동일 이름은 마지막 등록이 우선."""
     _llm_providers[name] = factory
-    logger.info("[registry] LLM 프로바이더 등록: %s", name)
+    logger.debug("event=startup.llm_provider status=registered name=%s", name)
 
 
 def create_llm_provider(

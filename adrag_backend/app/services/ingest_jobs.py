@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import time
 from typing import Optional
 
 from app.repositories.ingest_job_repository import IngestJobRepository
@@ -9,9 +10,10 @@ from app.services.ingest_service import IngestService
 from app.parsers.document_types import DocumentTypeMismatchError
 from app.ingest.drawing.common import DrawingError
 from app.services.error_log_service import get_error_log_service
-from app.utils.log.log import LoggingLogger
+from app.utils.log import request_id_var
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class IngestJobManager:
@@ -27,8 +29,9 @@ class IngestJobManager:
         try:
             await asyncio.to_thread(_record_repo().reconcile_pending)
         except Exception:
-            logger.exception("pending_job_id 정합성 복구 실패")
+            logger.exception("event=startup.ingest_reconcile status=failed")
         for job_id in await asyncio.to_thread(self._repository.requeue_interrupted):
+            logger.info("event=ingest.job status=resumed job_id=%s", job_id)
             await self._queue.put(job_id)
         self._worker = asyncio.create_task(self._run(), name="ingest-worker")
 
@@ -65,9 +68,12 @@ class IngestJobManager:
     async def _run(self) -> None:
         while True:
             job_id = await self._queue.get()
+            # 작업 중 남는 로그 줄을 job-<id>로 묶는다
+            token = request_id_var.set(f"job-{job_id}")
             try:
                 await self._execute(job_id)
             finally:
+                request_id_var.reset(token)
                 self._queue.task_done()
 
     async def _execute(self, job_id: str) -> None:
@@ -95,6 +101,8 @@ class IngestJobManager:
         async def progress(step: str) -> None:
             await asyncio.to_thread(self._repository.update, job_id, status="running", step=step)
 
+        started = time.perf_counter()
+        logger.debug("event=ingest.job status=started job_id=%s resume_from=%s", job_id, resume_from)
         try:
             result = await IngestService().ingest(
                 **{**request, "job_id": job_id},  # 확인용 md 폴더 이름
@@ -105,6 +113,14 @@ class IngestJobManager:
             await asyncio.to_thread(
                 self._repository.update, job_id, status="completed", step="completed", result=result
             )
+            result = result or {}
+            logger.info(
+                "event=ingest.job status=completed job_id=%s document_id=%s version_no=%s filename=%s "
+                "collection=%s doc_type=%s engine=%s pages=%s chunks=%s elapsed_ms=%s",
+                job_id, result.get("document_id"), result.get("version_no"), request.get("filename"),
+                request.get("collection_name"), result.get("doc_type"), result.get("processing_engine"),
+                result.get("total_pages"), result.get("chunk_count"), int((time.perf_counter() - started) * 1000),
+            )
             try:
                 os.unlink(request["file_path"])
             except FileNotFoundError:
@@ -112,7 +128,10 @@ class IngestJobManager:
         except Exception as exc:
             current = await asyncio.to_thread(self._repository.get, job_id)
             step = current["current_step"] if current else "unknown"
-            logger.error("ingest job failed job_id=%s step=%s: %s", job_id, step, exc, exc_info=True)
+            logger.error(
+                "event=ingest.job status=failed job_id=%s step=%s filename=%s error=%s",
+                job_id, step, request.get("filename"), exc, exc_info=True,
+            )
             # 최신본 변경 실패: 파이프라인 밖에서 실패해도 버전을 failed로(기존 최신본 유지)
             if request.get("target_document_id"):
                 try:
@@ -122,12 +141,12 @@ class IngestJobManager:
                         from_statuses=("building", "ready"),
                     )
                 except Exception:
-                    logger.exception("version failed 표시 실패 job_id=%s", job_id)
+                    logger.exception("event=ingest.job status=mark_version_failed_error job_id=%s", job_id)
                 # 최신본 변경 실패: 이 작업의 문서 점유 표식 해제
                 try:
                     await asyncio.to_thread(_record_repo().release_pending, request["target_document_id"], job_id)
                 except Exception:
-                    logger.exception("pending_job_id 해제 실패 job_id=%s", job_id)
+                    logger.exception("event=ingest.job status=release_pending_error job_id=%s", job_id)
             await asyncio.to_thread(
                 self._repository.update,
                 job_id,

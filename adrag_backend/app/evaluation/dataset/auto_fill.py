@@ -33,9 +33,9 @@ from app.evaluation.dataset.prompts import (
 )
 from app.evaluation.dataset.queryset_reader import QuerysetRow
 from app.repositories.evaluation_repository import EvalRepository
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # '근거 없음' 유형의 정답 답변을 비워 두면 채점 기준이 없으므로 기본 문구를 넣는다
 NO_EVIDENCE_ANSWER = "작업표준 문서에서 찾을 수 없습니다."
@@ -134,12 +134,12 @@ async def _llm_answer(
                 backend=backend,
             )
         except Exception as exc:
-            logger.warning("[eval-import] 정답 초안 생성 호출 실패: %s", exc)
+            logger.warning("event=eval.autofill_answer status=failed error=%s", exc)
             return None
         answer = _parse_answer_json(content)
         if answer:
             return answer
-    logger.warning("[eval-import] 정답 초안 응답을 읽지 못했습니다(질문 %s자)", len(question))
+    logger.warning("event=eval.autofill_answer status=failed reason=unparsable question_len=%s", len(question))
     return None
 
 
@@ -399,8 +399,8 @@ async def run_auto_fill(
         )
         for row, result in zip(batch, results):
             if isinstance(result, BaseException):
-                logger.error(
-                    "[eval-import] 자동 채움 실패 dataset=%s row=%s: %s",
+                logger.warning(
+                    "event=eval.dataset_autofill status=row_failed dataset_id=%s row=%s error=%s",
                     dataset_id, row.row_no, result,
                 )
                 result = _build_item(
@@ -436,7 +436,7 @@ async def run_auto_fill(
     repo.update_dataset_import_summary(dataset_id, summary)
     repo.update_dataset_status(dataset_id, "review")
     logger.info(
-        "[eval-import] 자동 채움 완료 dataset=%s rows=%s 검색근거=%s 확정=%s 못찾음=%s 정답LLM=%s",
+        "event=eval.dataset_autofill status=completed dataset_id=%s rows=%s matched=%s confirmed=%s unmatched=%s answer_llm=%s",
         dataset_id, summary["total"], summary["matched"], summary["confirmed"],
         summary["unmatched"], summary["answer_llm"],
     )
@@ -447,7 +447,7 @@ async def _run_auto_fill_task(dataset_id: int, rows: Sequence[QuerysetRow], **kw
     try:
         await run_auto_fill(dataset_id, rows, **kwargs)
     except Exception as exc:
-        logger.error("[eval-import] 자동 채움 오류 dataset=%s: %s", dataset_id, exc)
+        logger.exception("event=eval.dataset_autofill status=failed dataset_id=%s error=%s", dataset_id, exc)
         EvalRepository().update_dataset_status(dataset_id, "failed", str(exc)[:500])
 
 

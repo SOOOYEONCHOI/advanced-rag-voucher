@@ -16,9 +16,9 @@ from typing import Any, Dict, List, Optional
 from app.core.config import get_settings
 from app.evaluation.batch.text_clean import clean_answer_text
 from app.repositories.eval_batch_repository import EvalBatchRepository
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 INPUT_MODE = "batch_eval"
 # 답변 오류도 경과 시간과 검색·재랭킹 결과를 독립적으로 보존한다.
@@ -64,7 +64,7 @@ async def _worker_loop() -> None:
         try:
             await run_job(job_id, repo)
         except Exception as exc:  # 실행기 자체 오류도 작업 실패로 남기고 다음 작업으로
-            logger.exception("[eval-batch] job=%s 실행기 오류", job_id)
+            logger.exception("event=eval.batch_job status=failed job_id=%s", job_id)
             await asyncio.to_thread(repo.finish_job, job_id, "failed", error_message=str(exc)[:500])
 
 
@@ -169,7 +169,7 @@ async def run_job(job_id: int, repo: Optional[EvalBatchRepository] = None) -> No
     timeout_s = float(settings.eval_batch_query_timeout_s)
     top_n = int(settings.eval_batch_top_n_record)
     items = await asyncio.to_thread(repo.list_pending_items, job_id)
-    logger.info("[eval-batch] job=%s 시작 items=%s warmup=%s", job_id, len(items), job["warmup_count"])
+    logger.info("event=eval.batch_job status=started job_id=%s items=%s warmup=%s", job_id, len(items), job["warmup_count"])
 
     # 워밍업: 앞 N건을 먼저 실행하고 결과는 버린다. 실패하면 LLM·검색 서버 이상으로 보고 중단.
     for warm in items[: int(job["warmup_count"] or 0)]:
@@ -200,7 +200,7 @@ async def run_job(job_id: int, repo: Optional[EvalBatchRepository] = None) -> No
             fields = {"status": "error", "outcome_code": "timeout",
                       "error_message": f"제한 시간 {timeout_s:g}초 초과"}
         except Exception as exc:
-            logger.warning("[eval-batch] job=%s seq=%s 실패 type=%s", job_id, item["seq"], type(exc).__name__)
+            logger.warning("event=eval.batch_item status=failed job_id=%s seq=%s error=%s", job_id, item["seq"], type(exc).__name__)
             fields = {"status": "error", "outcome_code": "system_error",
                       "error_message": f"{type(exc).__name__}: {str(exc)[:300]}"}
         # 성공·오류·타임아웃을 같은 요청 경계로 측정한다.
@@ -211,10 +211,10 @@ async def run_job(job_id: int, repo: Optional[EvalBatchRepository] = None) -> No
     summary = compute_summary(rows)
     if await _is_cancelled(repo, job_id):
         await asyncio.to_thread(repo.finish_job, job_id, "cancelled", summary=summary)
-        logger.info("[eval-batch] job=%s 취소(완료 %s건 보존)", job_id, summary["done"])
+        logger.info("event=eval.batch_job status=cancelled job_id=%s done=%s", job_id, summary["done"])
     else:
         await asyncio.to_thread(repo.finish_job, job_id, "completed", summary=summary)
-        logger.info("[eval-batch] job=%s 완료 ok=%s error=%s", job_id, summary["ok"], summary["error"])
+        logger.info("event=eval.batch_job status=completed job_id=%s ok=%s error=%s", job_id, summary["ok"], summary["error"])
 
 
 # ── 요약 통계 ─────────────────────────────────────────────────────

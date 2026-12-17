@@ -32,10 +32,10 @@ from app.models.data_models import DocumentMetadata, DocumentEvent, DocumentEven
 from app.repositories.spreadsheet_resource_repository import SpreadsheetResourceRepository
 from app.services.spreadsheet_resource_service import SpreadsheetResourceService
 
-from app.utils.log.log import LoggingLogger
+import logging
 from app.utils.datetime import now_kst, now_kst_iso
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _BATCH_SIZE = 100
 # 청크 결과는 컬렉션별/문서별 하위 폴더 구조로 저장한다
@@ -117,9 +117,9 @@ class ChunkResultWriter:
 
                     f.write("### Text 본문\n\n")
                     f.write(f"```\n{p.get('text', '')}\n```\n\n---\n\n")
-            logger.info(f"[Ingest] 청크 결과 저장: {chunk_file}")
+            logger.debug("event=ingest.chunk_dump status=completed document_id=%s", document_id)
         except Exception as e:
-            logger.warning(f"[Ingest] 청크 결과 파일 저장 실패 (무시): {e}")
+            logger.warning("event=ingest.chunk_dump status=failed error=%s", e)
 
     def delete(self, filename: str, document_id: str, collection_name: str = "") -> None:
         """청크 결과 디렉토리를 삭제한다. 실패 시 WARNING 로그만 출력."""
@@ -128,9 +128,9 @@ class ChunkResultWriter:
             chunk_dir = self.output_dir / collection_name / document_id
             if chunk_dir.exists():
                 shutil.rmtree(chunk_dir)
-                logger.info(f"[Ingest] 청크 결과 디렉토리 삭제: {chunk_dir}")
+                logger.debug("event=ingest.chunk_dump status=deleted document_id=%s", document_id)
         except Exception as e:
-            logger.warning(f"[Ingest] 청크 결과 디렉토리 삭제 실패 (무시): {e}")
+            logger.warning("event=ingest.chunk_dump status=delete_failed document_id=%s error=%s", document_id, e)
 
 
 class FileStorageManager:
@@ -176,12 +176,12 @@ class FileStorageManager:
             path = self.resolve(source_path)
             if path.exists():
                 path.unlink()
-                logger.info(f"[Ingest] 저장 파일 삭제: {path}")
+                logger.debug("event=ingest.source_file status=deleted filename=%s", path.name)
                 for parent in (path.parent, path.parent.parent):
                     if parent.exists() and not any(parent.iterdir()):
                         parent.rmdir()
         except Exception as e:
-            logger.warning(f"[Ingest] 저장 파일 삭제 실패 (무시): {e}")
+            logger.warning("event=ingest.source_file status=delete_failed error=%s", e)
 
 
 def get_original_file_storage(settings) -> FileStorageManager:
@@ -260,7 +260,7 @@ class IngestService:
 
         processor = DocumentChunkingProcessor(ChunkingConfig(**config_kwargs))
         parse_start = time.perf_counter()
-        logger.info("[PARSE][step=process] 시작 filename=%s parser=%s", filename, parser_type)
+        logger.debug("event=parse.process status=started filename=%s parser=%s", filename, parser_type)
         parse_result = processor.process(file_path)
 
         if not parse_result["chunks"]:
@@ -272,12 +272,12 @@ class IngestService:
             raise ValueError("청킹 결과가 없습니다. 문서 내용을 확인해주세요.")
 
         logger.info(
-            "[PARSE][step=process] 완료 filename=%s pages=%s chunks=%s doc_type=%s elapsed=%.2fs",
+            "event=parse.process status=completed filename=%s pages=%s chunks=%s doc_type=%s elapsed_ms=%s",
             filename,
             parse_result.get("total_pages"),
             len(parse_result["chunks"]),
             parse_result.get("doc_type"),
-            time.perf_counter() - parse_start,
+            int((time.perf_counter() - parse_start) * 1000),
         )
         return parse_result
 
@@ -285,8 +285,8 @@ class IngestService:
         """청크 텍스트를 임베딩한다. 결과 정합성 검증 포함."""
         texts = [c.page_content for c in chunks]
         embed_start = time.perf_counter()
-        logger.info(
-            "[INGEST][step=embedding] 시작 chunks=%s total_chars=%s max_chars=%s",
+        logger.debug(
+            "event=ingest.embedding status=started chunks=%s total_chars=%s max_chars=%s",
             len(texts),
             sum(len(text) for text in texts),
             max((len(text) for text in texts), default=0),
@@ -300,11 +300,11 @@ class IngestService:
                 f"임베딩 수({len(embeddings)})와 청크 수({len(chunks)})가 일치하지 않습니다."
             )
 
-        logger.info(
-            "[INGEST][step=embedding] 완료 chunks=%s dim=%s elapsed=%.2fs",
+        logger.debug(
+            "event=ingest.embedding status=completed chunks=%s dim=%s elapsed_ms=%s",
             len(embeddings),
             len(embeddings[0]),
-            time.perf_counter() - embed_start,
+            int((time.perf_counter() - embed_start) * 1000),
         )
         return embeddings
 
@@ -316,20 +316,20 @@ class IngestService:
         texts = [c.page_content for c in chunks]
         try:
             sparse_start = time.perf_counter()
-            logger.info(
-                "[INGEST][step=sparse_encoding] 시작 chunks=%s encoder=%s",
+            logger.debug(
+                "event=ingest.sparse_encoding status=started chunks=%s encoder=%s",
                 len(texts),
                 self.settings.sparse_encoder_type,
             )
             result = await self.sparse_encoder.encode_batch(texts)
-            logger.info(
-                "[INGEST][step=sparse_encoding] 완료 chunks=%s elapsed=%.2fs",
+            logger.debug(
+                "event=ingest.sparse_encoding status=completed chunks=%s elapsed_ms=%s",
                 len(texts),
-                time.perf_counter() - sparse_start,
+                int((time.perf_counter() - sparse_start) * 1000),
             )
             return result
         except Exception as e:
-            logger.warning(f"[Ingest] sparse 인코딩 실패, 건너뜀: {e}")
+            logger.warning("event=ingest.sparse_encoding status=degraded detail='sparse 벡터 없이 적재' error=%s", e)
             return None
 
     def _encode_kiwi_bm25(self, chunks: list) -> list:
@@ -348,19 +348,19 @@ class IngestService:
                 model_name=self.settings.vllm_model_name,
                 api_key=self.settings.vllm_api_key,
             )
-            logger.info("[INGEST][step=semantic_enrichment] 시작 chunks=%s", len(texts))
+            logger.debug("event=ingest.semantic_enrichment status=started chunks=%s", len(texts))
             _t0 = time.perf_counter()
             results = await enricher.extract_batch(texts)
             _elapsed = time.perf_counter() - _t0
             logger.info(
-                "[INGEST][step=semantic_enrichment] 완료 chunks=%s elapsed=%.2fs avg=%.2fs",
+                "event=ingest.semantic_enrichment status=completed chunks=%s elapsed_ms=%s avg_ms=%s",
                 len(texts),
-                _elapsed,
-                _elapsed / len(texts),
+                int(_elapsed * 1000),
+                int(_elapsed / len(texts) * 1000),
             )
             return results
         except Exception as e:
-            logger.warning(f"[Ingest] 시맨틱 보강 실패 (건너뜀): {e}")
+            logger.warning("event=ingest.semantic_enrichment status=degraded detail='보강 없이 적재' error=%s", e)
             return None
 
     def _build_points(
@@ -449,19 +449,19 @@ class IngestService:
     ) -> None:
         """컬렉션 보장 후 포인트를 VectorRepository를 통해 Qdrant에 upsert한다."""
         store_start = time.perf_counter()
-        logger.info(
-            "[INGEST][step=vector_store] 시작 collection=%s points=%s vector_size=%s",
+        logger.debug(
+            "event=ingest.vector_store status=started collection=%s points=%s vector_size=%s",
             collection_name,
             len(points),
             vector_size,
         )
         self.vector_repo.ensure_collection(collection_name, vector_size)
         self.vector_repo.upsert_points(collection_name, points, batch_size=_BATCH_SIZE)
-        logger.info(
-            "[INGEST][step=vector_store] 완료 collection=%s points=%s elapsed=%.2fs",
+        logger.debug(
+            "event=ingest.vector_store status=completed collection=%s points=%s elapsed_ms=%s",
             collection_name,
             len(points),
-            time.perf_counter() - store_start,
+            int((time.perf_counter() - store_start) * 1000),
         )
 
     def _save_history(
@@ -652,9 +652,10 @@ class IngestService:
         # 이미 삭제된 문서는 Qdrant 정합성만 확인하고 멱등 성공한다.
         if already_deleted:
             logger.info(
-                "[Ingest] 이미 삭제된 문서 확인 완료: %s (컬렉션: %s)",
+                "event=document.delete status=already_deleted document_id=%s collection=%s user_id=%s",
                 document_id,
                 source_collection,
+                actor_id,
             )
             return {
                 "status": "already_deleted",
@@ -714,11 +715,14 @@ class IngestService:
                 resource_deletion = self.resource_service.delete_document_resources(document_id)
             except Exception as e:
                 resource_deletion = "pending"
-                logger.error(
-                    "[RESOURCE][delete] 재시도 대기 document_id=%s error=%s", document_id, e
+                logger.warning(
+                    "event=document.delete status=resource_pending document_id=%s error=%s", document_id, e
                 )
 
-        logger.info(f"[Ingest] 문서 삭제 완료: {document_id} (컬렉션: {source_collection})")
+        logger.info(
+            "event=document.delete status=completed document_id=%s collection=%s vectors=%s user_id=%s",
+            document_id, source_collection, deleted_vector_count, actor_id,
+        )
         return {
             "status": "deleted",
             "document_id": document_id,
@@ -774,7 +778,7 @@ class IngestService:
                     results.append(d)
                 return results
         except Exception as e:
-            logger.error(f"[Ingest] 문서 목록 조회 실패: {e}")
+            logger.exception("event=document.list status=failed error=%s", e)
             return []
 
     def list_collections(self) -> List[str]:
@@ -782,5 +786,5 @@ class IngestService:
         try:
             return self.vector_repo.list_collections()
         except Exception as e:
-            logger.error(f"[Ingest] 컬렉션 목록 조회 실패: {e}")
+            logger.exception("event=collection.list status=failed error=%s", e)
             return []

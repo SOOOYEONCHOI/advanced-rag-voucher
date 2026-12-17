@@ -23,9 +23,9 @@ from app.evaluation.metrics.similarity import (
     InvalidEmbeddingVector,
     normalize_answer_v2,
 )
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _pipeline = None
 
@@ -263,11 +263,11 @@ async def _evaluate_answer_alignment(
         return result(v2["value"], "evaluated", None)
     except InvalidEmbeddingVector as exc:
         reason = str(exc)
-        logger.warning("[eval][e2e] Answer Correctness 계산 불가: %s", reason)
+        logger.warning("event=eval.answer_correctness status=skipped reason=%s", reason)
         return result(None, "error", reason)
     except Exception as exc:
         logger.warning(
-            "[eval][e2e] Answer Correctness 임베딩 실패 type=%s",
+            "event=eval.answer_correctness status=failed reason=embedding error=%s",
             type(exc).__name__,
         )
         metadata["error_type"] = type(exc).__name__

@@ -18,9 +18,9 @@ from app.evaluation.batch.gold_matcher import match_all, normalize_text
 from app.evaluation.dataset.queryset_reader import QuerysetFileResult, QuerysetRow
 from app.repositories.eval_batch_repository import EvalBatchRepository
 from app.repositories.evaluation_repository import EvalRepository
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # 원본 유형(정규화 후 부분 일치) → (question_type, expected_behavior, tag)
 # 위에 적은 규칙이 먼저 걸린다('근거 없음'이 가장 특수하므로 맨 위)
@@ -285,7 +285,7 @@ def import_queryset(
         items=[{k: v for k, v in item.items() if not k.startswith("_")} for item in items],
     )
     logger.info(
-        "[eval-import] 데이터셋 생성 dataset=%s rows=%s auto=%s weak=%s unmatched=%s",
+        "event=eval.dataset_import status=stored dataset_id=%s rows=%s matched=%s weak=%s unmatched=%s",
         dataset_id, summary["total"], summary["matched"], summary["matched_weak"], summary["unmatched"],
     )
     return {"dataset_id": dataset_id, "name": name, "columns": parsed.columns, "file": file_info, **summary}

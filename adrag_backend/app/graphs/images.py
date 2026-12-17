@@ -22,9 +22,9 @@ from typing import Any, Iterable, Optional
 
 from app.repositories.database import get_database_manager
 from app.services.resource_labels import DISPLAYABLE_MIME_TYPES, EXCLUDED_ROLES, resource_title
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 ROLE_PRIORITY = {
     "step_photo": 0, "same_image_as_step_photo": 0, "detail_view": 1, "drawing": 2,
@@ -145,7 +145,7 @@ def collect_image_candidates(
                 if current is None or key < current[0]:
                     best[image_key] = (key, {**resource, "context_no": order + 1, "query_match": match})
     except Exception as exc:  # 사진은 부가 정보 — 답변은 계속
-        logger.warning("[RAG][images] 후보 조회 실패: %s", exc)
+        logger.warning("event=rag.images status=degraded reason=candidates_failed error=%s", exc)
         return []
     ordered = [(image_key, entry[1]) for image_key, entry in sorted(best.items(), key=lambda pair: pair[1][0])]
     ordered = ordered[:limit]
@@ -214,7 +214,7 @@ def collect_citation_images(
                 if image_key not in seen:
                     seen[image_key] = {**resource, "context_no": citation_id, "citation_id": citation_id}
     except Exception as exc:  # 사진은 부가 정보 — 답변은 계속
-        logger.warning("[RAG][images] 출처 사진 조회 실패: %s", exc)
+        logger.warning("event=rag.images status=degraded reason=source_images_failed error=%s", exc)
         return [], 0
 
     # 같은 그림이면 후보 ref를 그대로 쓴다(후보가 대표로 고른 배치와 resource_id가 달라도 같은 그림)
@@ -318,7 +318,7 @@ def validate_answer_images(
     cleaned = IMG_TAG.sub(keep_or_drop, answer)
     if removed:
         cleaned = re.sub(r"[ \t]+([.,。])", r"\1", re.sub(r"[ \t]{2,}", " ", cleaned))
-        logger.warning("[RAG][images] 후보에 없는 사진 인용 제거: %s", removed)
+        logger.debug("event=rag.images status=dropped reason=not_in_candidates refs=%s", removed)
     images = [{**item, "cited": True} for item in cited]
     if max_images <= 0:
         return cleaned, []

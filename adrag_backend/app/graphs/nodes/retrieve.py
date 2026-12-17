@@ -29,12 +29,12 @@ from app.graphs.retrieval_engine import (
 )
 from app.graphs.state import ChunkResult, PipelineState
 from app.graphs.dependencies import GraphDependencies
-from app.graphs.utils import chunk_log_payload, rag_diag, timed_node
+from app.graphs.utils import chunk_log_payload, timed_node
 from app.interfaces import EmbeddingProvider, VectorStore
 from app.services.collection_service import CollectionService
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 # 아래 getter들은 기존 호출부 호환용이며 app/core/container.py에 위임한다.
@@ -103,8 +103,8 @@ async def _search_qdrant_hybrid(
         query_bundle.kiwi_bm25_query,
     )
     # Kiwi로 쪼갠 실제 BM25 질의 토큰(Qdrant로 넘어가는 값). 문서 쪽은 payload kiwi_text와 비교
-    logger.info(
-        "[RAG][kiwi_bm25_tokens] encoder=%s input=%r tokens=%r",
+    logger.debug(
+        "event=rag.kiwi_bm25 encoder=%s input=%r tokens=%r",
         getattr(kiwi_bm25_encoder, "version", None),
         query_bundle.kiwi_bm25_query,
         getattr(sparse_query, "text", None),
@@ -145,7 +145,7 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
     collection_name = state.get("collection_name")
 
     if not collection_name:
-        logger.warning("[RAG][node=retrieve] collection 미지정")
+        logger.debug("event=rag.retrieve status=rejected reason=no_collection")
         return {
             "retrieved_chunks": [],
             "error": "검색할 컬렉션을 선택해주세요",
@@ -157,7 +157,7 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
 
     collection_service = deps.container.collection_service if deps else get_collection_service()
     if not collection_service.validate_collection_name(collection_name):
-        logger.error("[RAG][node=retrieve] 등록되지 않은 컬렉션: %s", collection_name)
+        logger.warning("event=rag.retrieve status=failed reason=unknown_collection collection=%s", collection_name)
         return {
             "retrieved_chunks": [],
             "error": "등록되지 않은 컬렉션입니다",
@@ -176,13 +176,13 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
     query_bundle = build_query_bundle(state)
     profile_name = settings.retrieval_profile
 
-    logger.info(
-        "[RAG][query_compare] original_query=%r rewritten_queries=%r",
+    logger.debug(
+        "event=rag.query_compare original_query=%r rewritten_queries=%r",
         query_bundle.original_query,
         query_bundle.rewritten_queries,
     )
-    logger.info(
-        "[RAG][query_preprocess] original_query=%r normalized_query=%r "
+    logger.debug(
+        "event=rag.query_preprocess original_query=%r normalized_query=%r "
         "expanded_terms=%r law_references=%r extracted_keywords=%r "
         "kiwi_bm25_query=%r dense_queries=%r retry_count=%s",
         query_bundle.original_query,
@@ -200,8 +200,8 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
     # legacy 엔진 경로도 같은 가중치 프로필 사용
     rrf_weights = get_rrf_weights(query_type, settings) or None
 
-    logger.info(
-        "[RAG][node=retrieve] collection=%s profile=%s dense_queries=%s candidate_top_k=%s filters=%s query_type=%s",
+    logger.debug(
+        "event=rag.node node=retrieve collection=%s profile=%s dense_queries=%s candidate_top_k=%s filters=%s query_type=%s",
         collection_name,
         profile_name,
         len(query_bundle.dense_queries),
@@ -258,9 +258,8 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
             "step_numbers": extract_step_numbers(state.get("original_query", "")),
         }
         raw_results = apply_soft_boost(merged_results, query_metadata, settings)[:top_k]
-        rag_diag(
-            logger,
-            "[RAG][diag][node=retrieve] collection=%s profile=%s channels=%s counts=%s merged=%s rrf_k=%s query_type=%s",
+        logger.debug(
+            "event=rag.node node=retrieve collection=%s profile=%s channels=%s counts=%s merged=%s rrf_k=%s query_type=%s",
             collection_name,
             profile_name,
             list(channel_results),
@@ -271,7 +270,9 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
         )
 
     except asyncio.TimeoutError:
-        logger.error(f"검색 타임아웃 (제한: {retrieve_timeout}초, 컬렉션: '{collection_name}')")
+        logger.error(
+            "event=rag.retrieve status=failed reason=timeout collection=%s timeout_s=%s", collection_name, retrieve_timeout
+        )
         return {
             "retrieved_chunks": [],
             "error": f"검색 타임아웃 ({retrieve_timeout}초 초과)",
@@ -280,7 +281,7 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
             "outcome_code": "retrieval_error",
         }
     except Exception as e:
-        logger.error(f"검색 실패 (컬렉션: '{collection_name}'): {e}")
+        logger.exception("event=rag.retrieve status=failed collection=%s error=%s", collection_name, e)
         return {
             "retrieved_chunks": [],
             "error": str(e),
@@ -301,14 +302,13 @@ async def retrieve(state: PipelineState, deps: GraphDependencies | None = None) 
         ))
 
     scores = [c["score"] for c in chunks]
-    logger.info(
-        "[RAG][results][pre_rerank] count=%s chunks=%s",
+    logger.debug(
+        "event=rag.node node=retrieve count=%s chunks=%s",
         len(chunks),
         json.dumps(chunk_log_payload(chunks), ensure_ascii=False),
     )
-    rag_diag(
-        logger,
-        "[RAG][diag][node=retrieve] returned=%s max_score=%.4f min_score=%.4f",
+    logger.debug(
+        "event=rag.node node=retrieve returned=%s max_score=%.4f min_score=%.4f",
         len(chunks),
         max(scores, default=0.0),
         min(scores, default=0.0),

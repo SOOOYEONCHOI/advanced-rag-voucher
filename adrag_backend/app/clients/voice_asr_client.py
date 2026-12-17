@@ -6,6 +6,7 @@ import httpx
 
 from app.core.config import Settings
 from app.core.http import get_shared_async_client
+from app.services.dependency_health import record_call
 
 
 class VoiceAsrError(RuntimeError):
@@ -51,7 +52,9 @@ class VoiceAsrClient:
             )
             response.raise_for_status()
         except httpx.HTTPError as exc:
+            record_call("asr", exc)
             raise VoiceAsrError("ASR server request failed") from exc
+        record_call("asr")
 
         try:
             payload = response.json()

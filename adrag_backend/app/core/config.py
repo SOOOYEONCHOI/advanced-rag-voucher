@@ -46,6 +46,7 @@ REMOVED_ENV_KEYS = frozenset({
     "resource_max_upload_bytes", # 파서 resource 업로드 크기 상한
     "resource_staging_ttl_hours",  # 파서 staging 보관 시간
     "resource_delivery",         # 파서 resource 전달 방식(로더는 pull 고정)
+    "rag_diagnostic_log",        # 진단 로그는 LOG_LEVEL=DEBUG로 본다
 })
 
 _INTERNAL_SCOPE = {"scope": "internal"}
@@ -173,9 +174,6 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(ge=0)
     # ── 시맨틱 보강 (LLM enrichment) ────────────────────
     enable_semantic_enrichment: bool
-
-    # 진단 로그(검색 단계별 후보·점수). 운영 장애 분석 때만 켠다
-    rag_diagnostic_log: bool = False
 
     # ═════════════════════════════════════════════════════
     # ③ 내부 기본값 (.env 로 바꿀 수 없음)

@@ -229,7 +229,7 @@ def _authenticate_login(body: UserLoginRequest, request: Request) -> UserAuthRes
     meta_repo = MetadataRepository()
     if not meta_repo.get_user_permissions(account["user_id"]):
         _create_default_permission(account["user_id"])
-        logger.info("로그인 시 기본 권한 자동 생성: %s", account["user_id"])
+        logger.info("event=user.permission status=created reason=first_login user_id=%s", account["user_id"])
 
     token = create_user_access_token(account["user_id"], account["user_name"])
     _record_login_history(

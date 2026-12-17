@@ -28,9 +28,9 @@ from app.interfaces import (
 from app.repositories.vector_repository import VectorRepository
 from app.services.collection_service import CollectionService
 from app.services.llm_service import get_local_llm_service
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # AI+ 시험 소스 코드 확인 위치
 # [AI+ 시험] Recall@10 - 2) 임베딩 모델 및 하이브리드 검색에 필요한 구성 요소를 불러오는 코드 (④ 임베딩 클라이언트 생성(처음 한 번 생성 후 재사용))
@@ -131,5 +131,5 @@ def get_container() -> PipelineContainer:
     global _container
     if _container is None:
         _container = PipelineContainer()
-        logger.info("[container] PipelineContainer 생성")
+        logger.debug("event=startup.container status=created")
     return _container

@@ -12,9 +12,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Dict, FrozenSet, List, NamedTuple, Optional, Set
 
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 # 한자 계열 Unicode 범위(부수·통합 한자·확장·호환 문자·반복 기호). 평가 QA 생성기 금지 범위와 같다(서로게이트 제외).
 CJK_PATTERN = re.compile(
@@ -78,7 +78,7 @@ def load_cjk_tokens(tokenizer_path: str) -> List[_CjkToken]:
             lead_bytes = frozenset(b for b in raw if _CJK_LEAD_BYTE_MIN <= b <= _CJK_LEAD_BYTE_MAX)
         if chars or lead_bytes:
             result.append(_CjkToken(token_id, chars, lead_bytes))
-    logger.info(f"한자 차단 토큰 {len(result)}개 준비 (어휘 {tokenizer.get_vocab_size(with_added_tokens=True)}개)")
+    logger.info("event=startup.warmup target=cjk_tokens status=completed tokens=%s vocab=%s", len(result), tokenizer.get_vocab_size(with_added_tokens=True))
     return result
 
 

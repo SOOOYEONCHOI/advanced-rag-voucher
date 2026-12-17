@@ -8,9 +8,9 @@
 from app.core.user_messages import UserMessageType, get_user_message
 from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 @timed_node("build_response")
@@ -21,9 +21,7 @@ async def build_response(state: PipelineState) -> dict:
         and state.get("error")
         and not state.get("generated_answer")
     ):
-        logger.warning(
-            "[RAG][node=build_response] 입력 검증 실패 error=%r", state.get("error")
-        )
+        logger.debug("event=rag.node node=build_response reason=validation_error error=%r", state.get("error"))
         return {
             "error": get_user_message(UserMessageType.INVALID_QUESTION),
             "citations": [],
@@ -39,9 +37,7 @@ async def build_response(state: PipelineState) -> dict:
         and state.get("error")
         and not state.get("generated_answer")
     ):
-        logger.warning(
-            "[RAG][node=build_response] 검색 오류 종료 error=%r", state.get("error")
-        )
+        logger.debug("event=rag.node node=build_response reason=retrieve_error error=%r", state.get("error"))
         # 권한 없음·컬렉션 없음은 원인별 안내(그 밖의 검색 오류는 일시 오류 안내)
         message_type = state.get("error_message_type")
         if message_type not in (UserMessageType.PERMISSION_DENIED.value, UserMessageType.COLLECTION_UNAVAILABLE.value):

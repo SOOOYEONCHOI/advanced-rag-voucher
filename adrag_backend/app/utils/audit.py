@@ -38,7 +38,7 @@ def log_auth_event(
     result: str = "success",
     reason: Optional[str] = None,
 ) -> None:
-    """`[AUTH][<event>]` 형식의 감사 로그를 남긴다.
+    """`event=auth.<event>` 형식의 감사 로그를 남긴다.
 
             event: login / logout 등 이벤트 이름
             request: 호출 API·IP·User-Agent 추출용 요청 객체
@@ -54,7 +54,7 @@ def log_auth_event(
 
     logger.log(
         logging.INFO if result == "success" else logging.WARNING,
-        "[AUTH][%s] result=%s user_id=%s role=%s ip=%s api=%s ua=%s reason=%s",
+        "event=auth.%s status=%s user_id=%s role=%s ip=%s api=%s ua=%s reason=%s",
         event,
         result,
         user_id or UNKNOWN,

@@ -119,17 +119,17 @@ async def parse_preview(
         processor = DocumentChunkingProcessor(config=config)
         result = processor.process(tmp_path)
     except DocumentTypeMismatchError as e:
-        logger.exception("파싱/청킹 중 유형 불일치")
+        logger.warning("event=parse.preview status=rejected reason=document_type_mismatch", exc_info=True)
         raise HTTPException(status_code=422, detail={
             "error_code": e.error_code,
             "requested_doc_type": document_type,
             "detail": str(e),
         }) from e
     except ValueError as e:
-        logger.exception("파싱/청킹 중 오류 발생")
+        logger.exception("event=parse.preview status=failed")
         raise HTTPException(status_code=500, detail=f"처리 실패: {e}") from e
     except Exception as e:
-        logger.exception("파싱/청킹 중 오류 발생")
+        logger.exception("event=parse.preview status=failed")
         raise HTTPException(status_code=500, detail=f"처리 실패: {e}")
     finally:
         Path(tmp_path).unlink(missing_ok=True)

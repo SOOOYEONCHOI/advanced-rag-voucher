@@ -52,5 +52,5 @@ class UiSettingsService:
                 )
             raise UiSettingsNotFoundError("사용자 정보를 찾을 수 없습니다.")
 
-        logger.info("UI 연동 방식 최초 확정: user=%s ui_type=%s", user_id, ui_type)
+        logger.info("event=user.ui_type status=completed user_id=%s ui_type=%s", user_id, ui_type)
         return ui_type

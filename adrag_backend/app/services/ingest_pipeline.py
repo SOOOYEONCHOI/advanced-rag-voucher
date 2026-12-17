@@ -85,7 +85,7 @@ def _profile_id_or_none(db) -> Optional[int]:
         return ensure_current_profile_id(db)
     except Exception:
         # 프로필을 기록하지 못해도 적재는 계속한다(그 버전은 복원 시 PROFILE_UNKNOWN으로 차단)
-        logger.exception("event=embedding_profile status=failed")
+        logger.exception("event=ingest.embedding_profile status=failed")
         return None
 
 
@@ -402,8 +402,8 @@ class IngestPipeline:
             for step in self.steps[start:]:
                 log_step = _LOG_STEP_NAMES[step.name]
                 started = time.perf_counter()
-                logger.info(
-                    "event=ingest_step step=%s status=started document_id=%s",
+                logger.debug(
+                    "event=ingest.step status=started step=%s document_id=%s",
                     log_step,
                     context.document_id,
                 )
@@ -412,7 +412,7 @@ class IngestPipeline:
                 await step.run(service, context)
                 self._save(checkpoint_path, context)
                 logger.info(
-                    "event=ingest_step step=%s status=completed document_id=%s elapsed_ms=%s",
+                    "event=ingest.step status=completed step=%s document_id=%s elapsed_ms=%s",
                     log_step,
                     context.document_id,
                     int((time.perf_counter() - started) * 1000),
@@ -440,13 +440,13 @@ class IngestPipeline:
                 data["vector_stored"] = not vectors_deleted
                 if not vectors_deleted:
                     logger.error(
-                        "event=ingest_step step=compensation vector_delete=failed document_id=%s collection=%s "
-                        "(Qdrant에 남음 — scripts/cleanup_qdrant_unregistered.py로 정리)",
+                        "event=ingest.compensation status=failed target=vectors document_id=%s collection=%s "
+                        "detail='Qdrant에 남음, scripts/cleanup_qdrant_unregistered.py로 정리'",
                         context.document_id, config.qdrant_name,
                     )
             self._save(checkpoint_path, context)
             logger.exception(
-                "event=ingest_step step=compensation status=%s document_id=%s",
+                "event=ingest.compensation status=%s document_id=%s",
                 compensation_status,
                 context.document_id,
             )
@@ -480,9 +480,9 @@ class IngestPipeline:
             if data.get("stored_path"):
                 repo.set_version_source(document_id, version_no, data["stored_path"], data.get("stored_filename"))
         except Exception:
-            logger.exception("event=version_replace status=mark_failed_error document_id=%s", document_id)
+            logger.exception("event=document.replace status=mark_failed_error document_id=%s", document_id)
         logger.error(
-            "event=version_replace status=failed document_id=%s version_no=%s vectors_purged=%s",
+            "event=document.replace status=failed document_id=%s version_no=%s vectors_purged=%s",
             document_id, version_no, purged,
         )
 

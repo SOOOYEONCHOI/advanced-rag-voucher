@@ -30,7 +30,6 @@ class MetadataRepository:
         self._perm = PermissionsRepository()
         self._session = SessionRepository()
         self._log = QueryLogRepository()
-        logger.debug("MetadataRepository (facade) initialized")
 
     def list_documents(
         self,

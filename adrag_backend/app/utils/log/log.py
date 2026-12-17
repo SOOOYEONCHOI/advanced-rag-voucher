@@ -1,4 +1,8 @@
-"""날짜별 애플리케이션 로그 설정."""
+"""날짜별 애플리케이션 로그 설정.
+
+진입점(main.py, init_database.py)에서 configure_logging()을 한 번 호출하고,
+각 모듈은 logging.getLogger(__name__)만 쓴다.
+"""
 
 import json
 import logging
@@ -6,10 +10,21 @@ import logging.config
 import os
 import re
 import sys
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from app.core.config import LOG_ERROR_RETENTION_DAYS, LOG_PATH, LOG_RETENTION_DAYS
+# 요청·작업 단위로 로그 줄을 묶는 값(HTTP 요청은 미들웨어, 적재 작업은 job-<id>)
+request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
+
+# 접근 로그에서 뺄 경로(헬스 체크, 답변 사진·원문 파일, 적재 진행 조회). 실패 응답은 남긴다
+_ACCESS_LOG_SKIP_PREFIXES = (
+    "/health",
+    "/api/health",
+    "/api/spreadsheet-resources/",
+    "/api/ingest/manual-display/file/",
+    "/api/ingest/jobs/",
+)
 
 
 class DailyFileHandler(logging.Handler):
@@ -77,46 +92,62 @@ class InfoWarningFilter(logging.Filter):
         return logging.INFO <= record.levelno < logging.ERROR
 
 
-class LoggingLogger:
-    _instance = None
-    _initialized = False
+class RequestIdFilter(logging.Filter):
+    """레코드에 request_id를 붙인다(포맷의 %(request_id)s)."""
 
-    def __new__(cls, *args, **kwargs):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
+    def filter(self, record):
+        record.request_id = request_id_var.get()
+        return True
 
-    def __init__(self, data=None):
-        if type(self)._initialized:
-            return
-        self.data = data
-        self._configure()
-        type(self)._initialized = True
 
-    def _configure(self) -> None:        
+class AccessLogPathFilter(logging.Filter):
+    """uvicorn 접근 로그에서 자주 호출되는 정상 응답 경로를 뺀다."""
+
+    def filter(self, record):
+        args = record.args
+        if not isinstance(args, tuple) or len(args) < 5:
+            return True
+        path, status = str(args[2]), args[4]
         try:
-            level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
-            if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
-                raise ValueError(f"Invalid LOG_LEVEL: {level}")
-            with (Path(__file__).parent / "logger.json").open(encoding="utf-8") as handle:
-                config = json.load(handle)
-            for name in ("file_debug", "file_info", "file_error"):
-                config["handlers"][name]["directory"] = LOG_PATH
+            if int(status) >= 400:
+                return True
+        except (TypeError, ValueError):
+            return True
+        return not path.startswith(_ACCESS_LOG_SKIP_PREFIXES)
 
-            config["handlers"]["file_debug"]["retention_days"] = LOG_RETENTION_DAYS
-            config["handlers"]["file_info"]["retention_days"] = LOG_RETENTION_DAYS
-            config["handlers"]["file_error"]["retention_days"] = LOG_ERROR_RETENTION_DAYS
-            config["handlers"]["console"]["level"] = level
-            config["root"]["level"] = level
-            logging.config.dictConfig(config)
-        except Exception as exc:
-            logging.basicConfig(
-                level=logging.INFO,
-                format="[%(asctime)s][%(levelname)s][%(name)s] %(message)s",
-                handlers=[logging.StreamHandler(sys.stderr)],
-                force=True,
-            )
-            logging.getLogger(__name__).exception("Logging configuration failed: %s", exc)
 
-    def getLogger(self, name: str | None = None):
-        return logging.getLogger(name)
+_configured = False
+
+
+def configure_logging() -> None:
+    """logger.json을 읽어 로그를 설정한다. 두 번째 호출부터는 아무것도 하지 않는다."""
+    global _configured
+    if _configured:
+        return
+    from app.core.config import LOG_ERROR_RETENTION_DAYS, LOG_PATH, LOG_RETENTION_DAYS
+
+    try:
+        level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+        if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError(f"Invalid LOG_LEVEL: {level}")
+        with (Path(__file__).parent / "logger.json").open(encoding="utf-8") as handle:
+            config = json.load(handle)
+        for name in ("file_debug", "file_info", "file_error"):
+            config["handlers"][name]["directory"] = LOG_PATH
+
+        config["handlers"]["file_debug"]["retention_days"] = LOG_RETENTION_DAYS
+        config["handlers"]["file_info"]["retention_days"] = LOG_RETENTION_DAYS
+        config["handlers"]["file_error"]["retention_days"] = LOG_ERROR_RETENTION_DAYS
+        config["handlers"]["console"]["level"] = level
+        config["root"]["level"] = level
+        logging.config.dictConfig(config)
+        logging.getLogger("uvicorn.access").addFilter(AccessLogPathFilter())
+    except Exception as exc:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="[%(asctime)s][%(levelname)s][%(name)s] %(message)s",
+            handlers=[logging.StreamHandler(sys.stderr)],
+            force=True,
+        )
+        logging.getLogger(__name__).exception("event=config.logging status=failed error=%s", exc)
+    _configured = True

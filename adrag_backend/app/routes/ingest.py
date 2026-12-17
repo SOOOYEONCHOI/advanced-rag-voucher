@@ -296,12 +296,18 @@ async def upload_document(
         repository = IngestJobRepository()
         await asyncio.to_thread(repository.create, job_id, request, principal["user_id"])
         await get_ingest_job_manager().enqueue(job_id)
+        logger.info(
+            "event=ingest.upload status=accepted mode=new job_id=%s collection=%s filename=%s size_kb=%s "
+            "document_type=%s user_id=%s",
+            job_id, collection_name, file.filename, os.path.getsize(tmp_path) // 1024, document_type,
+            principal["user_id"],
+        )
         return IngestJobResponse(job_id=job_id, status="queued", current_step="queued")
 
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"문서 수집 실패: {e}", exc_info=True)
+        logger.exception("event=ingest.upload status=failed filename=%s error=%s", file.filename, e)
         raise HTTPException(
             status_code=500,
             detail=f"문서 처리 중 오류가 발생했습니다: {str(e)}",
@@ -391,7 +397,7 @@ async def list_collections(principal: dict = Depends(get_current_principal)):
             all_cols = [c for c in all_cols if c in accessible]
         return CollectionsResponse(collections=all_cols)
     except Exception as e:
-        logger.error(f"컬렉션 목록 조회 실패: {e}")
+        logger.exception("event=collection.list status=failed error=%s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -502,7 +508,7 @@ async def list_documents(
             item.drawing = drawings.get(item.document_id)
         return DocumentsResponse(documents=docs, total=len(docs))
     except Exception as e:
-        logger.error(f"문서 목록 조회 실패: {e}")
+        logger.exception("event=document.list status=failed error=%s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -728,15 +734,17 @@ async def replace_document_version(
             Path(tmp_path).unlink(missing_ok=True)
             raise
         await get_ingest_job_manager().enqueue(job_id)
-        logger.info("event=version_replace status=queued document_id=%s version_no=%s job_id=%s",
-                    document_id, version_no, job_id)
+        logger.info(
+            "event=ingest.upload status=accepted mode=replace job_id=%s document_id=%s version_no=%s filename=%s user_id=%s",
+            job_id, document_id, version_no, file.filename, principal["user_id"],
+        )
         return VersionJobResponse(
             job_id=job_id, status="queued", current_step="queued", document_id=document_id, version_no=version_no
         )
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"최신본 변경 접수 실패: {e}", exc_info=True)
+        logger.exception("event=ingest.upload status=failed mode=replace document_id=%s error=%s", document_id, e)
         raise HTTPException(status_code=500, detail=f"새 버전 등록 접수 중 오류가 발생했습니다: {str(e)}")
     finally:
         await file.close()
@@ -868,7 +876,7 @@ async def restore_document_version(
             await get_ingest_job_manager().enqueue(job["job_id"])
         except Exception:
             # 접수(DB 저장)는 끝났다 — 실패로 위장하지 않고 재기동 시 queued 작업으로 이어서 처리한다
-            logger.exception("event=version_restore status=enqueue_failed job_id=%s", job["job_id"])
+            logger.exception("event=document.restore status=enqueue_failed job_id=%s", job["job_id"])
     elif job["status"] in ("completed", "failed"):
         response.status_code = 200
     payload = job_payload(job)
@@ -979,7 +987,7 @@ def _resolve_accessible_document_file(document_id: str, principal: dict) -> tupl
     except ValueError:
         raise HTTPException(status_code=400, detail="잘못된 문서 경로입니다.")
     if not file_path.is_file():
-        logger.warning(f"[Ingest] 원본 파일 없음: document_id={document_id}, path={file_path}")
+        logger.warning("event=document.file status=missing document_id=%s", document_id)
         raise HTTPException(status_code=404, detail="원본 파일을 찾을 수 없습니다.")
     return doc_info, file_path
 
@@ -1042,13 +1050,13 @@ async def open_spreadsheet_sheet_preview(
     except SheetPreviewValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SheetPreviewTimeoutError as exc:
-        logger.error("시트 미리보기 변환 시간 초과 document_id=%s: %s", document_id, exc)
+        logger.warning("event=document.sheet_preview status=timeout document_id=%s error=%s", document_id, exc)
         raise HTTPException(status_code=504, detail="시트 미리보기 생성 시간이 초과되었습니다.") from exc
     except SheetPreviewError as exc:
-        logger.exception("시트 미리보기 생성 실패 document_id=%s", document_id)
+        logger.exception("event=document.sheet_preview status=failed document_id=%s", document_id)
         raise HTTPException(status_code=500, detail="시트 미리보기를 생성할 수 없습니다.") from exc
     except Exception as exc:
-        logger.exception("시트 미리보기 처리 중 예기치 않은 오류 document_id=%s", document_id)
+        logger.exception("event=document.sheet_preview status=failed document_id=%s", document_id)
         raise HTTPException(status_code=500, detail="시트 미리보기를 생성할 수 없습니다.") from exc
 
     filename = doc_info.get("original_filename") or file_path.name
@@ -1126,8 +1134,8 @@ async def delete_document(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except RuntimeError as e:
-        logger.error(f"문서 삭제 실패: {e}", exc_info=True)
+        logger.exception("event=document.delete status=failed document_id=%s error=%s", document_id, e)
         raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
-        logger.error(f"문서 삭제 중 오류: {e}", exc_info=True)
+        logger.exception("event=document.delete status=failed document_id=%s error=%s", document_id, e)
         raise HTTPException(status_code=500, detail=f"문서 삭제 중 오류가 발생했습니다: {str(e)}")

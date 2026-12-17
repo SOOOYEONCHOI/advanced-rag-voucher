@@ -8,9 +8,9 @@ vLLM LLMClient와 동일한 인터페이스를 제공하여 교체 가능합니�
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from app.core.http import get_shared_async_client
-from app.utils.log.log import LoggingLogger
+import logging
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 OPENAI_BASE_URL = "https://api.openai.com"
 
@@ -68,8 +68,8 @@ class OpenAILLMClient:
         resp.raise_for_status()
         data = resp.json()
         logger.debug(
-            f"OpenAI response: model={data.get('model')}, "
-            f"tokens={data.get('usage', {}).get('total_tokens', '?')}"
+            "event=llm.chat status=completed provider=openai model=%s tokens=%s",
+            data.get("model"), (data.get("usage") or {}).get("total_tokens"),
         )
         return data
 
@@ -119,5 +119,5 @@ class OpenAILLMClient:
             )
             return resp.status_code == 200
         except Exception as e:
-            logger.error(f"OpenAI health check failed: {e}")
+            logger.warning("event=dependency.check target=openai status=failed error=%s", e)
             return False

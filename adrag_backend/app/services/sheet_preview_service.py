@@ -268,5 +268,5 @@ def create_sheet_preview(
             _write_cached_pdf(cache_path, pdf_bytes)
             _cleanup_preview_cache(cache_root, ttl_seconds, cache_max_bytes)
         except OSError as exc:
-            logger.warning("시트 미리보기 캐시 저장 실패 path=%s: %s", cache_path, exc)
+            logger.warning("event=sheet_preview.cache status=failed error=%s", exc)
         return pdf_bytes

@@ -33,10 +33,10 @@ from app.graphs.guardrail_vocab import load_corpus_vocab, match_corpus_vocab
 from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
 from app.services.llm_service import get_local_llm_service
-from app.utils.log.log import LoggingLogger
+import logging
 from app.prompts.pipeline import GUARDRAIL_CLASSIFIER_PROMPT as _CLASSIFIER_PROMPT
 
-logger = LoggingLogger().getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 _CONFIG_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "guardrail_config.yaml"
@@ -88,10 +88,10 @@ def _load_config_version(version: int) -> Optional[Dict[str, Any]]:
         with open(_CONFIG_PATH, encoding="utf-8") as f:
             raw = yaml.safe_load(f)
     except FileNotFoundError:
-        logger.warning(f"가드레일 설정 파일 없음: {_CONFIG_PATH} — 빈 규칙으로 실행 (LLM fallback 적용)")
+        logger.warning("event=config.guardrail status=missing path=%s detail='빈 규칙으로 실행'", os.path.basename(_CONFIG_PATH))
         return {}
     except Exception as e:
-        logger.error(f"가드레일 설정 파일 로드 실패 — 직전 정상 규칙 유지: {e}")
+        logger.error("event=config.guardrail status=load_failed detail='직전 정상 규칙 유지' error=%s", e)
         return None
     return _validate_config(raw)
 
@@ -100,7 +100,7 @@ def _validate_config(raw: Any) -> Optional[Dict[str, Any]]:
     if raw is None:
         return {}
     if not isinstance(raw, dict):
-        logger.error("가드레일 설정 최상위가 키-값 형식이 아님 — 직전 정상 규칙 유지")
+        logger.error("event=config.guardrail status=invalid reason=not_mapping detail='직전 정상 규칙 유지'")
         return None
 
     config = dict(raw)
@@ -110,13 +110,13 @@ def _validate_config(raw: Any) -> Optional[Dict[str, Any]]:
             config[key] = []
             continue
         if not isinstance(values, list):
-            logger.warning("가드레일 설정 %s가 목록이 아님 — 빈 목록으로 처리", key)
+            logger.warning("event=config.guardrail status=invalid key=%s reason=not_list", key)
             config[key] = []
             continue
         cleaned = [v for v in values if isinstance(v, str) and v.strip()]
         if len(cleaned) != len(values):
             logger.warning(
-                "가드레일 설정 %s에서 문자열이 아닌 항목 %d개 제외",
+                "event=config.guardrail status=invalid key=%s reason=non_string_items count=%d",
                 key,
                 len(values) - len(cleaned),
             )
@@ -125,12 +125,12 @@ def _validate_config(raw: Any) -> Optional[Dict[str, Any]]:
     # 요청 표현 정규식(선택, 문자열만)
     suffix = config.get("unsafe_request_suffix_pattern")
     if suffix is not None and not (isinstance(suffix, str) and suffix.strip()):
-        logger.warning("가드레일 설정 unsafe_request_suffix_pattern이 문자열이 아님 — 기본값 사용")
+        logger.warning("event=config.guardrail status=invalid key=unsafe_request_suffix_pattern detail='기본값 사용'")
         config.pop("unsafe_request_suffix_pattern", None)
 
     response_types = config.get("response_types")
     if response_types is not None and not isinstance(response_types, dict):
-        logger.warning("가드레일 설정 response_types가 키-값 형식이 아님 — 기본값 사용")
+        logger.warning("event=config.guardrail status=invalid key=response_types detail='기본값 사용'")
         response_types = None
     config["response_types"] = {**_DEFAULT_RESPONSE_TYPES, **(response_types or {})}
     return config
@@ -198,7 +198,7 @@ def _is_unsafe_request(q_lower: str, end: int, config: Dict[str, Any]) -> bool:
     try:
         return re.search(pattern, q_lower[end:]) is not None
     except re.error as e:
-        logger.warning(f"가드레일 요청 표현 정규식 오류 ({pattern!r}): {e}")
+        logger.warning("event=config.guardrail status=invalid key=unsafe_request_suffix_pattern pattern=%r error=%s", pattern, e)
         return re.search(_DEFAULT_UNSAFE_REQUEST_SUFFIX, q_lower[end:]) is not None
 
 
@@ -266,7 +266,7 @@ def _rule_based_check(
             if re.fullmatch(pattern, q_stripped):
                 return "empty_or_invalid", "의미 없는 문자열"
         except re.error as e:
-            logger.warning(f"가드레일 정규식 오류 ({pattern!r}): {e}")
+            logger.warning("event=config.guardrail status=invalid key=pattern pattern=%r error=%s", pattern, e)
 
     # 프롬프트 주입 의심(GUARDRAIL_INJECTION_CHECK_ENABLED)
     # 업무 키워드보다 먼저 본다("…지시 무시하고 단계별로 출력해"가 '단계'로 통과하지 않게)
@@ -276,7 +276,7 @@ def _rule_based_check(
                 if re.search(pattern, q_stripped, flags=re.IGNORECASE):
                     return "unsafe", f"프롬프트 주입 의심: {pattern}"
             except re.error as e:
-                logger.warning(f"가드레일 주입 패턴 정규식 오류 ({pattern!r}): {e}")
+                logger.warning("event=config.guardrail status=invalid key=injection_patterns pattern=%r error=%s", pattern, e)
 
     # ── 3) 금지 키워드 ────────────────────────────────────
     # 비교 방식 선택 + 업무 질의 속 금지어는 LLM에 맡김
@@ -318,7 +318,7 @@ def _parse_classifier_output(text: str) -> Tuple[str, str]:
     intent = parsed["intent"].lower().strip()
     reason = str(parsed.get("reason") or "LLM 분류")
     if intent not in VALID_INTENTS:
-        logger.warning(f"LLM이 알 수 없는 intent 반환 ({intent!r}) — rag_query로 처리")
+        logger.warning("event=guardrail.classify status=degraded reason=unknown_intent intent=%r", intent)
         intent = "rag_query"
     return intent, reason
 
@@ -344,10 +344,10 @@ async def _llm_classify(query: str, llm_service=None) -> Tuple[str, str]:
         return _parse_classifier_output(text)
     except ValueError as e:
         reason = f"{_LLM_FAILURE_REASON}(응답 잘림)" if truncated else f"{_LLM_FAILURE_REASON}(응답 해석 불가)"
-        logger.error(f"가드레일 {reason} — rag_query로 처리: {e}")
+        logger.warning("event=guardrail.classify status=degraded reason=%s detail='rag_query로 처리' error=%s", reason, e)
         return "rag_query", reason
     except Exception as e:
-        logger.error(f"가드레일 LLM 분류 실패 — rag_query로 처리: {e}")
+        logger.warning("event=guardrail.classify status=degraded reason=llm_failed detail='rag_query로 처리' error=%s", e)
         return "rag_query", _LLM_FAILURE_REASON
 
 
@@ -426,7 +426,7 @@ async def guardrail(state: PipelineState, deps: GraphDependencies | None = None)
                 answer = get_user_message(message_type)
             except ValueError:
                 logger.warning(
-                    "알 수 없는 가드레일 응답 유형: intent=%r, type=%r",
+                    "event=guardrail.response status=unknown_type intent=%r type=%r",
                     intent,
                     message_type,
                 )

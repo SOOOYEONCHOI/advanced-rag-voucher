@@ -13,18 +13,6 @@ config_module.get_settings = lambda: types.SimpleNamespace(
 )
 sys.modules["app.core.config"] = config_module
 
-log_module = types.ModuleType("app.utils.log.log")
-
-
-class _TestLoggingLogger:
-    # 2026.07.16(sooyeon.choi) 수정 - named logger 지원 API 변경 반영 (B16)
-    def getLogger(self, name=None):
-        return logging.getLogger("test.llm_stream")
-
-
-log_module.LoggingLogger = _TestLoggingLogger
-sys.modules["app.utils.log.log"] = log_module
-
 from app.services.llm_service import LLMService
 
 

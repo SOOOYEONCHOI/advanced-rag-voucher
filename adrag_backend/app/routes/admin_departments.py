@@ -178,7 +178,7 @@ async def update_department(
         removed_topics = set(existing["allowed_topics"]) - set(body.topic_names)
         for topic in removed_topics:
             repo.remove_topic_and_clean_users(department_id, topic)
-            logger.info("부서 주제 제거 및 사용자 blocked_topics 정리: dept=%s topic=%s",
+            logger.info("event=department.topic_remove status=completed department_id=%s topic=%s",
                         department_id, topic)
 
     dept = repo.update(
@@ -236,7 +236,7 @@ async def change_department_manager(
             (now, body.new_manager_id),
         )
     logger.info(
-        "운영관리자 변경: dept=%s %s → %s (기존 처리=%s, actor=%s)",
+        "event=department.manager_change status=completed department_id=%s from_user=%s to_user=%s previous_action=%s actor=%s",
         department_id, current["user_id"], body.new_manager_id, body.previous_action, admin.get("admin_id"),
     )
     return _to_response(repo.get_by_id(department_id))
