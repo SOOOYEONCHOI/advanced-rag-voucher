@@ -213,10 +213,15 @@ def run_excel_ingest(
                     image_options=options.flowchart_image,
                 )
                 enrichment.summary["parse_ms"] = parse_ms
-                logger.info("event=ingest.excel step=flowchart status=completed filename=%s targets=%d done=%d failed=%d total_ms=%d parse_ms=%d",
-                            filename, len(enrichment.summary["targets"]),
-                            sum(1 for t in enrichment.summary["targets"] if t["status"] == "done"),
-                            sum(1 for t in enrichment.summary["targets"] if t["status"] == "failed"),
+                targets = enrichment.summary["targets"]
+                logger.info("event=ingest.excel step=flowchart status=completed filename=%s targets=%d done=%d failed=%d "
+                            "vlm_needed=%d vlm_called=%d vlm_ms=%d total_ms=%d parse_ms=%d",
+                            filename, len(targets),
+                            sum(1 for t in targets if t["status"] == "done"),
+                            sum(1 for t in targets if t["status"] == "failed"),
+                            sum(1 for t in targets if t.get("vlm_needed")),
+                            sum(1 for t in targets if t.get("vlm_called")),
+                            sum(t.get("vlm_ms", 0) for t in targets),
                             enrichment.summary["total_ms"], parse_ms)
             except Exception as exc:  # 보강 실패는 적재를 막지 않는다(XML 결과 유지)
                 logger.warning("event=ingest.excel step=flowchart status=degraded detail='XML 결과 유지' filename=%s error=%s", filename, exc, exc_info=True)

@@ -83,6 +83,12 @@ def enrich_flowcharts(
             need, reason = needs_vlm(graph)
             graph["vlm_status"] = ("pending(vlm)" if vlm_enabled else "skipped:disabled") if need else "skipped:not_needed"
             graph["vlm_reason"] = reason
+            # 적재 중 VLM 호출은 아직 없다. 호출을 연결하면 vlm_called·vlm_ms를 실제 값으로 채운다.
+            target.update(vlm_needed=need, vlm_called=False, vlm_ms=0)
+            logger.info(
+                "event=ingest.excel step=flowchart_vlm status=%s filename=%s sheet=%s needed=%s called=%s vlm_ms=%d reason='%s'",
+                graph["vlm_status"], filename, sheet, need, target["vlm_called"], target["vlm_ms"], reason,
+            )
             t2 = time.perf_counter()
             chunks, counts = build_flow_chunks(result.chunks, section, graph, doc_key=doc_key, model=model,
                                                append_stage_flow=append_stage_flow)

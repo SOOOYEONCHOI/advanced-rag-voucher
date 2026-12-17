@@ -35,8 +35,9 @@ ERROR 계열(error+exception)이 96건에서 70건으로 줄었다. 예외를 �
 | RAG 경로 | `app/graphs/utils.py`(`timed_node`가 `node_path` 기록, `rag_diag` 삭제, `chunk_log_payload` 본문 제거), `app/graphs/state.py`(`node_path` 필드), `app/graphs/edges.py`, `app/graphs/nodes/*.py` 11개, `app/services/rag_service.py`(`_log_query_summary`), `app/routes/query.py` |
 | 문서 등록 | `app/routes/ingest.py`, `app/services/ingest_jobs.py`(작업 ID를 `request_id`로, 완료·재개 줄), `ingest_pipeline.py`, `ingest_service.py`, `drawing_pipeline.py`, `document_version_restore.py`, `app/parsers/processor.py`, `app/parsers/loaders/pdf_loader.py`, `app/ingest/excel_*.py` |
 | 나머지 형식 통일 | `app/repositories/*.py` 10개, `app/routes/*.py` 13개, `app/services/*.py`, `app/evaluation/**` 9개, `app/core/container.py`, `registry.py`, `app/utils/audit.py`(감사 로그 `event=auth.<사건>`), `kiwi_tokenizer.py`, `cjk_guard.py`, `init_database.py` |
+| 기동 시간 | `app/repositories/spreadsheet_resource_repository.py`(`usage_summary()`), `app/services/spreadsheet_resource_service.py`(`usage()`를 DB 집계로), `tests/test_spreadsheet_resource_service.py`, `app/repositories/database.py`(`startup.migrate` 중복 줄을 DEBUG로) |
 | 설정 | `app/core/config.py`(`rag_diagnostic_log` 삭제, `REMOVED_ENV_KEYS` 추가), `.env.example`, `scripts/make_flow_answer_compare_form.py`(안내 문구) |
-| 테스트 | **새 파일** `tests/test_logging_cleanup.py`(16개), `tests/test_auth_audit.py`(감사 로그 형식), `tests/test_citation_mapping.py`·`tests/test_flow_chunk_filter.py`(삭제한 설정 패치 제거) |
+| 테스트 | **새 파일** `tests/test_logging_cleanup.py`(16개), `tests/test_auth_audit.py`(감사 로그 형식), `tests/test_citation_mapping.py`·`tests/test_flow_chunk_filter.py`(삭제한 설정 패치 제거), `tests/test_collection_service.py`·`test_llm_stream_usage.py`·`test_query_log_repository.py`(로그 모듈 가짜 등록 제거) |
 | 문서 | `docs/design/로그_정리_설계_v0.3.md` |
 
 ## 3. 완료 기준 충족 근거
@@ -45,7 +46,7 @@ ERROR 계열(error+exception)이 96건에서 70건으로 줄었다. 예외를 �
 
 - `tests/test_logging_cleanup.py` 16개: 로컬 14 passed / 2 skipped(LangGraph 필요), dev 컨테이너에서 16개 모두 통과
 - dev 컨테이너(`rag-backend-dev`): `test_logging_cleanup`, `test_citation_mapping`, `test_flow_chunk_filter`, `test_answer_cjk_guard`, `test_auth_audit` 85 passed
-- 전체 실행: 6절에 결과를 적는다
+- 전체 실행: 933 passed / 35 failed / 35 skipped / 14 errors. 기준선 대비 새 실패 없음(6절)
 
 ### 3.2 dev 실측
 
@@ -82,13 +83,17 @@ ERROR 계열(error+exception)이 96건에서 70건으로 줄었다. 예외를 �
 
 ## 6. 전체 테스트 결과
 
-(실행 중 — 결과를 받으면 채운다)
+**933 passed / 35 failed / 35 skipped / 14 errors**(33분). 기준선은 12-16 엑셀 경로 정리 후 918 / 35 / 33 / 14다.
+
+- 새로 생긴 실패·오류: 없음(`baseline_g0_fail.txt`와 비교)
+- passed +15: 새 테스트 16개 중 14개가 통과했다. 2개는 로컬에 LangGraph가 없어 건너뛰었고, dev 컨테이너에서는 통과했다. 나머지 +1은 `test_parse_regression::test_no_fixture_disappeared_silently`가 통과로 바뀐 것인데, 12-15에도 같은 테스트가 통과로 바뀐 적이 있어서 이번 변경과는 무관한 것으로 본다
+- 첫 실행에서는 `test_logging_cleanup.py`가 수집 오류였다. 기존 테스트 3개(`test_collection_service`, `test_llm_stream_usage`, `test_query_log_repository`)가 `app.utils.log.log` 모듈을 `LoggingLogger`만 있는 가짜 모듈로 바꿔치기했기 때문이다. 이제 `LoggingLogger`를 쓰는 곳이 없으므로 그 가짜 모듈 등록을 지웠다. 같은 테스트들이 `app.core.config`도 가짜 모듈로 바꾸기 때문에, `log.py`가 설정 상수를 import 시점이 아니라 `configure_logging()` 안에서 읽도록 바꿨다
 
 ## 7. 남은 이슈
 
 1. **문서 등록 실측**: dev에서 엑셀·PDF·도면을 1건씩 등록해 `ingest.upload` → `ingest.step` → `ingest.job status=completed` 흐름을 확인해야 한다. 어느 대화 주제에 넣을지 정해 주면 진행한다.
 2. **`ingest.job` 완료 줄의 사진 수**: 작업 결과에 사진 수가 없어 넣지 못했다. 필요하면 엑셀 적재 결과에 사진 수를 추가해야 한다.
-3. **기동 시 resource 정리 시간**: dev 재기동 로그에서 `event=scheduler.resource_cleanup … resource_count=1032 elapsed_ms=64024`가 보였다. 기동 완료가 약 64초 늦어진다. 이번 변경과는 무관하며, 로그 형식이 바뀌어 눈에 띈 것이다.
+3. **기동 시 resource 정리 시간(B안 적용 완료)**: 원인은 사용량 집계 `usage()`였다. 이 함수가 저장소 파일 1,032개를 전부 훑었는데, dev에서는 저장소가 WSL을 거쳐 연결한 Windows 폴더(`9p`)라서 42~105초가 걸렸다. 이 값은 로그 1줄에만 쓰인다. 사용자 결정(B안)에 따라 DB(`tb_spreadsheet_resources`, `status != 'deleted'`)의 건수·`file_size` 합계로 집계하도록 바꿨다(`SpreadsheetResourceRepository.usage_summary()`). 집계 값은 바꾸기 전과 같다(1,032건, 274,611,711바이트). dev 실측: 정리 42,697ms → 226ms, 기동 46,528ms → 6,846ms. 테스트 `test_usage_counts_committed_resources_from_db`를 추가했다. 정리를 기동 뒤로 미루는 A안은 적용하지 않았다.
 4. **이전 설계 문서의 로그 예시**: `엑셀_일반엑셀_분기_설계_v1.0.md`, `흐름도_VLM_보강_설계_v0.2.md`, 이전 보고서들은 옛 머리표(`[EXCEL][step=…]` 등)를 예시로 쓴다. 이력 문서라 고치지 않았다. 인수인계 문서에 로그 확인 방법이 있다면 새 형식으로 고쳐야 한다.
 5. **PostgreSQL·Qdrant 런타임 감시**: 기동 점검과 `/api/health` 재점검만 한다. 운영 중 장애는 질의·등록 ERROR 줄로 드러난다.
 

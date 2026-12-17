@@ -38,6 +38,16 @@ class SpreadsheetResourceRepository:
         )
         return [dict(row)["document_id"] for row in rows]
 
+    # 저장소 사용량(삭제되지 않은 resource 건수·파일 크기 합계). 디스크를 훑지 않는다
+    def usage_summary(self) -> dict[str, int]:
+        rows = self.db.execute_query(
+            """SELECT COUNT(*) AS resource_count, COALESCE(SUM(file_size), 0) AS disk_bytes
+               FROM tb_spreadsheet_resources
+               WHERE status != 'deleted'""",
+        )
+        row = dict(rows[0]) if rows else {}
+        return {"resource_count": int(row.get("resource_count") or 0), "disk_bytes": int(row.get("disk_bytes") or 0)}
+
     def mark_deleted_by_document(self, document_id: str) -> None:
         self.db.execute_update(
             """UPDATE tb_spreadsheet_resources

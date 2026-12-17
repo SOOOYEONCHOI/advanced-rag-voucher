@@ -59,6 +59,25 @@ def _commit(service, db, resource_id="resource-1", content=b"image-bytes"):
     )
 
 
+def test_usage_counts_committed_resources_from_db(tmp_path):
+    service, db = _service(tmp_path)
+    try:
+        before = service.usage()
+        _commit(service, db, resource_id="resource-usage-1", content=b"a" * 10)
+        _commit(service, db, resource_id="resource-usage-2", content=b"b" * 7)
+        db.execute_update(
+            "UPDATE tb_spreadsheet_resources SET status='deleted' WHERE resource_id='resource-usage-2'"
+        )
+        after = service.usage()
+        assert after["resource_count"] - before["resource_count"] == 1
+        assert after["disk_bytes"] - before["disk_bytes"] == 10
+    finally:
+        db.execute_update(
+            "DELETE FROM tb_spreadsheet_resources WHERE resource_id IN ('resource-usage-1', 'resource-usage-2')"
+        )
+        _close(db)
+
+
 @pytest.mark.asyncio
 async def test_download_applies_document_permission_and_hides_absolute_path(monkeypatch, tmp_path):
     from app.routes import spreadsheet_resources as resource_routes

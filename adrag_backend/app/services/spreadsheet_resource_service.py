@@ -104,8 +104,11 @@ class SpreadsheetResourceService:
         return metadata, path
 
     def usage(self) -> dict[str, int]:
-        files = [path for path in self.root.rglob("*") if path.is_file()]
-        return {"resource_count": len(files), "disk_bytes": sum(path.stat().st_size for path in files)}
+        """resource 건수·용량. DB 기준으로 센다(파일 전체 탐색은 마운트 폴더에서 수십 초가 걸린다).
+
+        DB에 없는 폴더는 retry_pending_deletions()가 먼저 지우므로 디스크 값과 거의 같다.
+        """
+        return self.repository.usage_summary()
 
     def resolve_relative_path(self, relative_path: str) -> Path:
         candidate = (self.root / relative_path).resolve()

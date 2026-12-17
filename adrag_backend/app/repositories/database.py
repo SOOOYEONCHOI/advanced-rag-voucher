@@ -341,5 +341,5 @@ def initialize_database() -> DatabaseManager:
     config.set_main_option("sqlalchemy.url", manager.url.render_as_string(hide_password=False).replace("%", "%%"))
     command.upgrade(config, "head")
     ensure_schema_ready()
-    logger.info("event=startup.migrate status=completed revision=%s", alembic_head())
+    logger.debug("event=startup.migrate status=completed revision=%s", alembic_head())
     return manager
