@@ -1,4 +1,3 @@
-# 2026.09.17(woojin.jung) 추가 - 사용자 UI 연동 설정 조회 및 수정 Repository 추가
 """사용자 UI 연동 설정 데이터 접근 계층."""
 
 from typing import Optional

@@ -1,4 +1,3 @@
-# 2026.06.29(sooyeon.choi) 추가 - 사용자 권한 관리: tb_departments CRUD Repository
 """
 부서 Repository — tb_departments CRUD.
 """
@@ -24,7 +23,7 @@ def _row_to_dict(row) -> Dict[str, Any]:
     }
 
 
-# 2026.11.20(woojin.jung) 추가 - 부서 화면(왼쪽 부서 목록·부서 요약)용 운영관리자·인원 집계
+# 부서 화면(왼쪽 부서 목록·부서 요약)용 운영관리자·인원 집계
 #   user_count 는 관리자 계정을 뺀 부서 소속 계정 수(운영관리자 포함)
 _DEPT_SELECT = """
     SELECT d.*,
@@ -51,12 +50,10 @@ def _row_with_stats(row) -> Dict[str, Any]:
 
 
 class DepartmentRepository:
-    """tb_departments CRUD Repository."""
+    """tb_departments CRUD 저장소."""
 
     def __init__(self):
         self.db = get_database_manager()
-
-    # ── 채번 ────────────────────────────────────────────────────────────────
 
     def _next_dept_id(self, conn) -> str:
         """트랜잭션 내에서 호출해야 한다. 경쟁조건 방지."""
@@ -66,8 +63,6 @@ class DepartmentRepository:
         ).fetchone()
         n = (row["n"] or 0) + 1
         return f"D{n:03d}"
-
-    # ── 생성 ────────────────────────────────────────────────────────────────
 
     def create(self, department_name: str) -> Dict[str, Any]:
         """부서를 생성하고 생성된 레코드를 반환한다."""
@@ -83,8 +78,6 @@ class DepartmentRepository:
                 (dept_id, department_name, now, now),
             )
         return self.get_by_id(dept_id)
-
-    # ── 조회 ────────────────────────────────────────────────────────────────
 
     def get_all(self, search: Optional[str] = None) -> List[Dict[str, Any]]:
         """전체 부서 목록. search가 주어지면 department_name LIKE 필터 적용."""
@@ -107,8 +100,6 @@ class DepartmentRepository:
         )
         return _row_to_dict(rows[0]) if rows else None
 
-    # ── 수정 ────────────────────────────────────────────────────────────────
-
     def update(
         self,
         department_id: str,
@@ -130,7 +121,7 @@ class DepartmentRepository:
         new_active = is_active if is_active is not None else existing["is_active"]
         now = now_kst_iso()
 
-        # 2026.06.30(sooyeon.choi) 추가 - 부서명 변경을 사용자·컬렉션에 한 트랜잭션으로 동기화
+        # 부서명 변경을 사용자·컬렉션에 한 트랜잭션으로 동기화
         with self.db.get_connection() as conn:
             conn.execute(
                 "UPDATE tb_departments "
@@ -157,7 +148,7 @@ class DepartmentRepository:
                 )
         return self.get_by_id(department_id)
 
-    # ── 연쇄 처리 (규칙 1) — 부서 주제 축소 시 소속 사용자 blocked_topics 정리 ──
+    # 연쇄 처리: 부서 주제 축소 시 소속 사용자 blocked_topics 정리
 
     def remove_topic_and_clean_users(
         self,
@@ -165,9 +156,7 @@ class DepartmentRepository:
         topic_name: str,
         conn=None,
     ) -> None:
-        """2026.06.29(sooyeon.choi) 추가
-        부서 allowed_topics에서 주제 제거 + 소속 사용자 blocked_topics에서 동일 주제 자동 삭제.
-        """
+        """부서 allowed_topics에서 주제 제거 + 소속 사용자 blocked_topics에서 동일 주제 자동 삭제."""
         if conn is None:
             with self.db.get_connection() as transaction:
                 self.remove_topic_and_clean_users(
@@ -207,13 +196,11 @@ class DepartmentRepository:
                     (json.dumps(blocked, ensure_ascii=False), now, user["user_id"]),
                 )
 
-    # ── 대화 주제 목록 ────────────────────────────────────────────────────────
-
     def get_all_topics(self, department_id: Optional[str] = None) -> List[str]:
-        """대화 주제 목록 (tb_collections.topic_name DISTINCT).
+        """대화 주제 목록(tb_collections.topic_name DISTINCT).
 
-        2026.11.23(woojin.jung) 수정 - department_id 를 주면 그 부서 대화 주제만
-        (채팅 검색은 사용자 부서의 대화 주제만 쓰므로 다른 부서 주제를 허용해도 효과가 없다)
+                department_id를 주면 그 부서 대화 주제만
+                (채팅 검색은 사용자 부서의 대화 주제만 쓰므로 다른 부서 주제를 허용해도 효과가 없다)
         """
         sql = "SELECT DISTINCT topic_name FROM tb_collections WHERE topic_name IS NOT NULL AND topic_name != ''"
         params: tuple = ()

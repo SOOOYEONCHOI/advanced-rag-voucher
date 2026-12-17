@@ -1,4 +1,3 @@
-# 2026.11.12(woojin.jung) 추가 - 채팅 시작 화면 질문 Repository (tb_collection_questions + tb_query_logs 집계)
 """
 Collection start-question repository.
 
@@ -14,7 +13,7 @@ from app.utils.datetime import now_kst_iso
 
 logger = logging.getLogger(__name__)
 
-# 2026.11.12(woojin.jung) 추가 - 로그 질문 묶음 기준(공백·문장부호 제거 + 소문자)
+# 로그 질문 묶음 기준(공백·문장부호 제거 + 소문자)
 _GROUP_KEY_SQL = "lower(regexp_replace(query_text, '[[:space:][:punct:]]+', '', 'g'))"
 
 

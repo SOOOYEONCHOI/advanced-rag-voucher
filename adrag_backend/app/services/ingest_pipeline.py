@@ -1,4 +1,4 @@
-"""Checkpointed step pipeline for document ingestion."""
+"""체크포인트 기반 문서 적재 단계 파이프라인."""
 
 import asyncio
 import hashlib
@@ -14,8 +14,6 @@ from uuid import uuid4
 
 from app.parsers.metadata_extractor import detect_file_format, extract_doc_title
 from app.core.config import get_settings
-# 2026.10.16 추가 - Phase 1 엑셀 전용 처리기 분기
-# 2026.12.16(sooyeon.choi) 수정 - 엑셀 조립 로직은 app/ingest/excel_pipeline.py로 옮김, 파서 resource 회수(pull) 삭제
 from app.ingest.excel_chunks import EXCEL_ENGINE
 from app.ingest.excel_images import write_excel_images
 from app.ingest.excel_pipeline import build_excel_parse_result
@@ -29,7 +27,6 @@ from app.ingest.records import (
 from app.repositories.database import get_database_manager
 from app.repositories.ingest_record_repository import IngestRecordRepository
 from app.ingest.file_router import ROUTE_EXCEL_INGEST, resolve_parse_route
-# 2026.11.06(sooyeon.choi) 수정 - 이전 버전 복원: 버전 봉인(임베딩 프로필)
 from app.services.embedding_profile import ensure_current_profile_id
 
 logger = logging.getLogger(__name__)
@@ -39,7 +36,7 @@ _LOG_STEP_NAMES = {
     "chunk": "parse_chunk",
     "embed": "embed",
     "index": "index",
-    # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - 도면 파이프라인 단계(app/services/drawing_pipeline.py)
+    # 도면 파이프라인 단계(app/services/drawing_pipeline.py)
     "drawing_convert": "drawing_convert",
     "drawing_extract": "drawing_extract",
     "drawing_render": "drawing_render",
@@ -58,7 +55,7 @@ def _sha256_of(path: str) -> Optional[str]:
     return digest.hexdigest()
 
 
-# 2026.10.19 추가 - 최신본 변경: 요청에 target_document_id가 있으면 기존 문서의 다음 버전으로 적재한다.
+# 최신본 변경: 요청에 target_document_id가 있으면 기존 문서의 다음 버전으로 적재한다.
 #   새 버전 포인트는 저장 직후 검증하고, 활성 전환(tb_documents.version_no)은 IndexStep의 한 트랜잭션에서만 한다.
 #   전환 전·실패 시에는 검색 제외 조건(version_visibility)이 새 버전 포인트를 가리므로 기존 최신본으로 검색된다.
 def _version_of(request: Dict[str, Any]) -> int:
@@ -69,12 +66,12 @@ def _is_new_version(request: Dict[str, Any]) -> bool:
     return bool(request.get("target_document_id"))
 
 
-# 2026.11.06(sooyeon.choi) 수정 - 이전 버전 복원(UI-12, 설계 v1.1 7.1): 보존이 켜져 있으면 정상 버전 포인트를 지우지 않는다
+# 이전 버전 복원: 보존이 켜져 있으면 정상 버전 포인트를 지우지 않는다
 def _retention_enabled() -> bool:
     return bool(getattr(get_settings(), "document_version_vector_retention_enabled", False))
 
 
-# 2026.11.06(sooyeon.choi) 수정 - 버전 봉인 값: 벡터 명세(포인트 수·ID 해시)와 문서 행 재구성 값(snapshot)
+# 버전 봉인 값: 벡터 명세(포인트 수·ID 해시)와 문서 행 재구성 값(snapshot)
 def _vector_manifest(chunks) -> Dict[str, Any]:
     point_ids = sorted(str(chunk.metadata.get("point_id")) for chunk in chunks)
     return {
@@ -98,7 +95,7 @@ def _record_repo(service) -> IngestRecordRepository:
     )
 
 
-# 2026.08.27(sooyeon.choi) 추가 - resource service가 없는 stub service에서도 보상 단계가 원인 예외를 가리지 않는다.
+# resource service가 없는 stub service에서도 보상 단계가 원인 예외를 가리지 않는다.
 def _resource_service(service):
     return getattr(service, "resource_service", None)
 
@@ -118,7 +115,7 @@ class ParseStep:
         if context.data.get("stored_path"):
             return
         config = service._validate_collection(request["collection_name"])
-        # 2026.10.19 수정 - 최신본 변경은 버전별 원본 파일명(이전 버전 원본 보존)
+        # 최신본 변경은 버전별 원본 파일명(이전 버전 원본 보존)
         save_args = (request["file_path"], request["filename"], context.document_id)
         if _is_new_version(request):
             save_args += (_version_of(request),)
@@ -128,7 +125,7 @@ class ParseStep:
             stored_filename=stored_filename,
             stored_path=stored_path,
             file_size=file_size,
-            # 2026.10.16 추가 - Phase 2: 버전 행의 원본 해시(중복 업로드 확인은 Phase 3)
+            # 버전 행의 원본 해시
             file_sha256=await asyncio.to_thread(_sha256_of, request["file_path"]),
         )
 
@@ -138,9 +135,7 @@ class ChunkStep:
 
     async def run(self, service, context: IngestContext) -> None:
         request = context.request
-        # 2026.10.16 추가 - Phase 1: 엑셀은 excel_ingest로 처리(docling 미호출, D-16)
-        # 2026.12.16(sooyeon.choi) 수정 - EXCEL_PARSE_MODE 삭제(서식 파일·.xls 포함 엑셀은 모두 excel_ingest).
-        #   docling 결과의 파서 resource(parse_job_id) 회수·staging 표시 삭제: resource를 만드는 것은 파서의 스프레드시트 경로뿐이었다
+        # 엑셀은 excel_ingest로 처리한다(docling 미호출)
         route = resolve_parse_route(request["file_path"], request["filename"])
         if route.handler == ROUTE_EXCEL_INGEST:
             await self._run_excel_ingest(request, context)
@@ -154,8 +149,7 @@ class ChunkStep:
             requested_doc_type=request.get("document_type", "auto"),
         )
 
-    # 2026.10.16 추가 - Phase 1: excel_ingest 결과를 기존 임베딩·적재 단계가 쓰는 parse_result 형식으로 바꾼다.
-    # 2026.12.16(sooyeon.choi) 수정 - 조립 로직을 app/ingest/excel_pipeline.build_excel_parse_result로 옮김(동작 동일)
+    # excel_ingest 결과를 임베딩·적재 단계가 쓰는 parse_result 형식으로 바꾼다(app/ingest/excel_pipeline.py).
     @staticmethod
     async def _run_excel_ingest(request, context: IngestContext) -> None:
         excel = await asyncio.to_thread(
@@ -212,8 +206,8 @@ class IndexStep:
         config = data["collection_config"]
         title = extract_doc_title(chunks[0].page_content, parse_result["doc_type"]) if chunks else ""
         file_format = detect_file_format(request["file_path"])
-        # 2026.10.16 추가 - Phase 2: 청크 식별자·결정적 포인트 ID(uuid5) — 재시도해도 같은 포인트
-        # 2026.10.19 수정 - 최신본 변경이면 다음 버전 번호(포인트 ID·payload version_no가 버전별로 다름)
+        # 청크 식별자·결정적 포인트 ID(uuid5) — 재시도해도 같은 포인트
+        # 최신본 변경이면 다음 버전 번호(포인트 ID·payload version_no가 버전별로 다름)
         version_no = _version_of(request)
         new_version = _is_new_version(request)
         assign_chunk_identity(chunks, context.document_id, version_no)
@@ -239,7 +233,7 @@ class IndexStep:
         db = getattr(service, "db", None) or get_database_manager()
         record_repo = getattr(service, "record_repo", None) or IngestRecordRepository(db)
         if new_version:
-            # 2026.10.19 추가 - 검증: 새 버전 포인트가 모두 저장됐는지 확인한 뒤 ready(전환 대기)
+            # 검증: 새 버전 포인트가 모두 저장됐는지 확인한 뒤 ready(전환 대기)
             stored = await asyncio.to_thread(
                 service.vector_repo.count_document_version_points, context.document_id, version_no, config.qdrant_name
             )
@@ -274,14 +268,14 @@ class IndexStep:
             md_dir=(data.get("excel_ingest") or {}).get("md_dir"),
             summary_json=data.get("excel_ingest") or {},
         )
-        # 2026.10.16 수정 - Phase 2: 문서 행·리소스 확정·버전·청크·사진·흐름도를 한 트랜잭션으로 기록.
+        # 문서 행·리소스 확정·버전·청크·사진·흐름도를 한 트랜잭션으로 기록.
         #   실패하면 DB는 함께 롤백되고, 파이프라인 보상 단계가 Qdrant 포인트·리소스 파일을 지운다.
         with db.get_connection():
             previous_version_no = None
             if new_version:
-                # 2026.10.19 추가 - 최신본 전환: 이전 active → retired, 새 버전 → active, 문서 행 표시 정보·version_no 갱신
+                # 최신본 전환: 이전 active → retired, 새 버전 → active, 문서 행 표시 정보·version_no 갱신
                 #   (모델명·doc_key·업로더·대화 주제는 유지). 이 트랜잭션이 실패하면 기존 최신본이 그대로 남는다.
-                # 2026.11.06(sooyeon.choi) 수정 - 이전 적용 버전(적용 이력 from_version_no)을 돌려받는다
+                # 이전 적용 버전(적용 이력 from_version_no)을 돌려받는다
                 previous_version_no = record_repo.activate_version(
                     context.document_id, version_no, **version_fields,
                     doc_type=parse_result.get("doc_type"),
@@ -303,8 +297,8 @@ class IndexStep:
             record_repo.insert_chunks(chunk_rows(chunks, context.document_id, version_no, config.collection_id))
             record_repo.insert_chunk_resources(chunk_resource_links(chunks))
             record_repo.insert_flow_graphs(context.document_id, version_no, data.get("excel_flow_graphs") or [])
-            # 2026.11.06(sooyeon.choi) 수정 - 버전 봉인(프로필·벡터 명세·문서 snapshot)과 적용 이력(upload·replace)을
-            #   같은 전환 트랜잭션에 기록한다(설계 v1.1 5.2·5.3·6.5)
+            # 버전 봉인(프로필·벡터 명세·문서 snapshot)과 적용 이력(upload·replace)을
+            # 같은 전환 트랜잭션에 기록한다
             record_repo.seal_version(
                 context.document_id, version_no,
                 embedding_profile_id=_profile_id_or_none(db),
@@ -323,11 +317,11 @@ class IndexStep:
                 job_id=request.get("job_id"), initial=not new_version,
             )
         data["activated"] = True
-        # 2026.11.06(sooyeon.choi) 수정 - 보존이 켜져 있으면 이전 정상 버전 포인트를 지우지 않는다
+        # 보존이 켜져 있으면 이전 정상 버전 포인트를 지우지 않는다
         if new_version and not _retention_enabled():
-            # 2026.10.19 추가 - 전환 후 이전 버전 포인트 정리(실패해도 검색 제외 조건이 가리고, 주기 작업이 다시 시도)
-            # 2026.11.06(sooyeon.choi) 수정 - 방금 교체된 이전 버전만 지운다. 보존 기간에 남긴 다른 정상 버전은
-            #   설정을 꺼도 지우지 않는다(설계 v1.1 10절). 그 밖의 미정리 포인트는 기동 시 주기 정리가 맡는다
+            # 전환 후 이전 버전 포인트 정리(실패해도 검색 제외 조건이 가리고, 주기 작업이 다시 시도)
+            # 방금 교체된 이전 버전만 지운다. 보존 기간에 남긴 다른 정상 버전은
+            # 설정을 꺼도 지우지 않는다. 그 밖의 미정리 포인트는 기동 시 주기 정리가 맡는다
             purged = previous_version_no is not None and await asyncio.to_thread(
                 service.vector_repo.delete_document_version_points,
                 context.document_id, config.qdrant_name, version_no=previous_version_no,
@@ -337,9 +331,9 @@ class IndexStep:
         data["result"] = service._build_response(
             context.document_id, request["filename"], parse_result, request["collection_name"]
         )
-        # 2026.10.16 추가 - Phase 1: 처리기·확인용 md 위치를 작업 결과(tb_ingest_jobs.result_json)에 남긴다
+        # 처리기·확인용 md 위치를 작업 결과(tb_ingest_jobs.result_json)에 남긴다
         data["result"]["processing_engine"] = data.get("processing_engine") or "docling"
-        # 2026.10.19 추가 - 적용된 버전(최신본 변경 결과 표시)
+        # 적용된 버전(최신본 변경 결과 표시)
         data["result"]["version_no"] = version_no
         if data.get("excel_ingest"):
             data["result"]["excel_ingest"] = data["excel_ingest"]
@@ -358,7 +352,7 @@ class IndexStep:
             parse_result=parse_result,
             doc_title=title,
             file_fmt=file_format,
-            # 2026.10.16 수정 - Phase 1: excel_ingest로 처리한 문서는 처리기 이름을 기록(파서 선택 무시, D-16)
+            # excel_ingest로 처리한 문서는 처리기 이름을 기록(파서 선택 무시)
             parser_type=data.get("processing_engine") or request.get("parser_type", "docling"),
             security_level=request.get("security_level", "public"),
         )
@@ -374,7 +368,6 @@ class IndexStep:
         if not resource_service:
             return
         new_resource_ids = data.setdefault("new_resource_ids", [])
-        # 2026.12.16(sooyeon.choi) 삭제 - 파서 staging resource commit(docling 스프레드시트 경로 삭제)
         image_plan = data.get("excel_image_plan")
         if image_plan and image_plan.rows:
             data["resource_commit_started"] = True  # 실패 시 보상 단계가 리소스 파일을 지운다
@@ -397,7 +390,7 @@ class IngestPipeline:
         resume_from: Optional[str] = None,
         progress_callback=None,
     ) -> Dict[str, Any]:
-        # 2026.10.19 수정 - 최신본 변경은 기존 document_id를 그대로 쓴다
+        # 최신본 변경은 기존 document_id를 그대로 쓴다
         if resume_from:
             context = self._load(checkpoint_path)
         elif _is_new_version(request):
@@ -428,20 +421,20 @@ class IngestPipeline:
             return context.data["result"]
         except Exception:
             data = context.data
-            # 2026.10.19 추가 - 최신본 변경 실패는 이 버전만 정리(기존 최신본의 포인트·리소스·문서 행은 그대로)
+            # 최신본 변경 실패는 이 버전만 정리(기존 최신본의 포인트·리소스·문서 행은 그대로)
             if _is_new_version(context.request):
                 self._compensate_new_version(service, context)
                 self._save(checkpoint_path, context)
                 raise
             resource_service = _resource_service(service)
             compensation_status = "not_required"
-            # 2026.12.16(sooyeon.choi) 수정 - 파서 staging rollback 삭제. 사진 파일 저장을 시작했으면 문서 resource를 지운다
+            # 사진 파일 저장을 시작했으면 문서 resource를 지운다
             if resource_service and data.get("resource_commit_started"):
                 compensation_status = "rolled_back"
                 resource_service.delete_document_resources(context.document_id)
             if data.get("vector_stored"):
                 config = data.get("collection_config")
-                # 2026.12.01(sooyeon.choi) 수정 - 삭제 결과를 확인한다. 실패하면 재시도 때 다시 지우도록 표시를 남기고,
+                # 삭제 결과를 확인한다. 실패하면 재시도 때 다시 지우도록 표시를 남기고,
                 #   DB에 없는 문서의 포인트로 남으므로 정리 도구(scripts/cleanup_qdrant_unregistered.py) 대상임을 로그로 알린다
                 vectors_deleted = service.vector_repo.delete_by_document_id(context.document_id, config.qdrant_name)
                 data["vector_stored"] = not vectors_deleted
@@ -459,7 +452,7 @@ class IngestPipeline:
             )
             raise
 
-    # 2026.10.19 추가 - 최신본 변경 실패: 이 버전의 포인트·리소스만 지우고 failed로 처리.
+    # 최신본 변경 실패: 이 버전의 포인트·리소스만 지우고 failed로 처리.
     @staticmethod
     def _compensate_new_version(service, context: IngestContext) -> None:
         data, request = context.data, context.request

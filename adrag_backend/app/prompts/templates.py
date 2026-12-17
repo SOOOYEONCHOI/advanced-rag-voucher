@@ -7,8 +7,6 @@ RAG, 일반 채팅, 요약 등 용도별 시스템 프롬프트를 중앙에서 
 
 from app.core.user_messages import UserMessageType, get_user_message
 
-# ── 기본 시스템 프롬프트 ─────────────────────────────────
-
 DEFAULT_SYSTEM_PROMPT = (
     "You are a professional AI assistant specializing in industrial safety. "
     "Provide accurate and well-grounded answers to the user's questions. "
@@ -17,8 +15,6 @@ DEFAULT_SYSTEM_PROMPT = (
     "Do NOT use or output the tokens: 'Thinking Process:', 'Reasoning:', '<think>', '</think>'. "
     "Provide only the final answer directly."
 )
-
-# ── RAG 시스템 프롬프트 ──────────────────────────────────
 
 RAG_SYSTEM_PROMPT = """
 ### ROLE
@@ -63,7 +59,7 @@ Your goal is to provide clear, structured, and highly readable explanations base
 """
 
 
-# 2026.12.07(sooyeon.choi) 수정 - 답변 한자·중국어 금지 규칙(ANSWER_CJK_GUARD_ENABLED=true일 때만 추가)
+# 답변 한자·중국어 금지 규칙(ANSWER_CJK_GUARD_ENABLED=true일 때만 추가)
 RAG_CJK_RULE = (
     "\n- **No Chinese Characters**: Do NOT output Chinese characters (漢字/中文) or Chinese words. "
     "Write every word in Hangul. Chinese characters are allowed ONLY when copied verbatim from [CONTEXT] "
@@ -71,8 +67,8 @@ RAG_CJK_RULE = (
 )
 
 
-# 2026.12.09(sooyeon.choi) 추가 - 인용 규칙 판(CITATION_STYLE). sentence는 기존 프롬프트 문구 그대로
-#   paragraph: 문단·목록 항목·표 행 끝에 한 번, 같은 번호 반복 금지, 한 자리 최대 2개("모두 인용" 규칙 삭제)
+# 인용 규칙 판(CITATION_STYLE)
+# paragraph: 문단·목록 항목·표 행 끝에 한 번, 같은 번호 반복 금지, 한 자리 최대 2개
 CITATION_STYLE_RULES: dict[str, dict[str, str]] = {
     "sentence": {
         "citation_rules": """### CITATION RULES (CRITICAL - MUST FOLLOW)
@@ -104,7 +100,6 @@ CITATION_STYLE_RULES: dict[str, dict[str, str]] = {
 7. Do NOT add citation markers to headings or to sentences stating that the information is not available in the documents.
 """,
         "table_citation_rule": "cite document numbers once after the table (not in every cell or row).",
-        # 2026.12.10(sooyeon.choi) 수정 - 목록 항목마다 → 목록·표 전체 끝에 한 번(묶음 단위 정리와 같은 기준)
         "style_citation_rule": (
             "- 근거 문서 번호는 문단·목록·표 끝에 한 번만 표기한다 (사용 가능한 번호: {available_numbers}). "
             "목록에 없는 번호는 절대 생성하지 않는다.\n"
@@ -123,7 +118,7 @@ def build_rag_messages(
     citation_style: str = "sentence",
 ) -> list[dict[str, str]]:
     """RAG용 메시지 리스트를 생성합니다."""
-    # 2026.12.09(sooyeon.choi) 추가 - 인용 규칙 판을 먼저 채운 뒤(번호 목록 포함) 프롬프트에 넣는다
+    # 인용 규칙 판을 먼저 채운 뒤(번호 목록 포함) 프롬프트에 넣는다
     style_rules = CITATION_STYLE_RULES.get(citation_style, CITATION_STYLE_RULES["sentence"])
     citation_rules = {
         key: value.format(available_numbers=available_numbers) for key, value in style_rules.items()
@@ -133,7 +128,6 @@ def build_rag_messages(
         question=question,
         available_numbers=available_numbers,
         no_context_message=get_user_message(UserMessageType.NO_CONTEXT),
-        # 2026.12.07(sooyeon.choi) 수정 - 꺼져 있으면 빈 문자열이라 기존 프롬프트와 같다
         cjk_rule=RAG_CJK_RULE if cjk_guard else "",
         **citation_rules,
     )

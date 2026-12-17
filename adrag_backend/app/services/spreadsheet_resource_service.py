@@ -1,9 +1,5 @@
-"""Spreadsheet resource lookup and cleanup."""
+"""스프레드시트 resource 조회·정리."""
 
-# 2026.08.27(sooyeon.choi) 추가 - backend resource 저장 서비스
-# 2026.12.16(sooyeon.choi) 삭제 - 파서 staging 수신·commit·rollback·만료 정리, 실행 중 job 표시, 분석 결과 등록·조회.
-#   resource를 보내는 것은 docling 스프레드시트 경로뿐이었고(엑셀은 excel_ingest가 사진을 바로 확정 저장),
-#   분석 등록 API는 호출하는 곳이 없었다. 확정 resource 조회·삭제·경로 계산만 남긴다.
 from __future__ import annotations
 
 import logging
@@ -31,7 +27,7 @@ class SpreadsheetResourceService:
         self.repository = repository
         self.root.mkdir(parents=True, exist_ok=True)
 
-    # 2026.08.27(sooyeon.choi) 수정 - 삭제 실패를 재시도 가능한 상태로 기록한다.
+    # 삭제 실패를 재시도 가능한 상태로 기록한다.
     def delete_document_resources(self, document_id: str) -> str:
         """document resource 파일과 metadata를 삭제하고 결과 상태를 반환한다.
 
@@ -52,7 +48,7 @@ class SpreadsheetResourceService:
         logger.info("[RESOURCE][delete] 완료 document_id=%s", document_id)
         return "deleted"
 
-    # 2026.08.27(sooyeon.choi) 추가 - 실패로 남은 삭제 대상과 고아 디렉터리를 정리한다.
+    # 실패로 남은 삭제 대상과 고아 디렉터리를 정리한다.
     def retry_pending_deletions(self) -> dict[str, int]:
         retried = 0
         removed_orphans = 0
@@ -73,7 +69,6 @@ class SpreadsheetResourceService:
                     )
         return {"retried_documents": retried, "removed_orphan_dirs": removed_orphans}
 
-    # 2026.08.27(sooyeon.choi) 추가 - 서버 절대 경로를 노출하지 않는 조회 응답 변환
     def list_document_resources(self, document_id: str) -> list[dict[str, Any]]:
         self._validate_id("document_id", document_id)
         fields = (
@@ -81,7 +76,7 @@ class SpreadsheetResourceService:
             "file_size", "sheet_id", "sheet_name", "from_cell", "to_cell", "linked_block_id",
             "linked_record_ids", "surrounding_range", "surrounding_text", "status", "created_at",
         )
-        # 2026.10.19 추가 - 출처 패널 "연결된 이미지"(UI-05·ANS-03): 답변 사진과 같은 제목·역할·표시 가능 여부
+        # 출처 패널 "연결된 이미지": 답변 사진과 같은 제목·역할·표시 가능 여부
         return [
             {
                 **{field: item.get(field) for field in fields},

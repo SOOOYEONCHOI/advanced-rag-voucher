@@ -1,7 +1,7 @@
-"""Local dev HTTP verification: R4-3 / SC-01 / UI-02..05 / ANS-01..04.
+"""로컬 dev 환경의 챗봇 화면 API HTTP 검증.
 
-Run only in rag-backend-dev. Never writes source documents or raw responses.
-Creates an isolated user and removes that user's records on completion.
+rag-backend-dev 안에서만 실행한다. 원본 문서나 응답 원문을 기록하지 않는다.
+격리된 사용자를 만들고, 끝나면 그 사용자의 기록을 지운다.
 """
 import json
 import logging
@@ -141,7 +141,7 @@ def main():
         db.execute_update("DELETE FROM tb_users WHERE user_id=%s", (uid,))
         client.close()
         target = Path(__file__).resolve().parents[2] / "docs/design/reports/chat-api-verification-20261021.json"
-        # /app is a backend-only mount in the container.
+        # 컨테이너 안의 /app은 백엔드 전용 마운트다.
         if not target.parent.exists():
             target = Path("/app/instance/chat-api-verification-20261021.json")
         target.write_text(json.dumps({"results":results,"response_shapes":samples},ensure_ascii=False,indent=2),encoding="utf-8")

@@ -1,10 +1,9 @@
-"""흐름도 VLM 보강 개발용 실행 (2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강, R3-4).
+"""흐름도 VLM 보강 개발용 실행.
 
 엑셀 파일 1개를 excel_ingest로 파싱하고 흐름도 시트마다 L1 좌표 보강을 돌려 확인용 md(mermaid)를 만든다.
-적재·DB·Qdrant는 건드리지 않는다. 화면에는 건수만 출력한다(도형 문구는 md 파일에만, 절대 규칙 3).
-1단계는 VLM을 부르지 않는다(렌더링·호출은 다음 단계에서 이 스크립트에 붙인다).
-2단계(--render): 노드 ID를 붙인 임시 사본을 LibreOffice로 렌더링해 PNG를 만든다(LibreOffice가 있는 dev 컨테이너에서 실행).
-3단계(--vlm): 렌더링 이미지로 VLM(VLM_API_URL·VLM_MODEL_NAME)을 불러 병합 결과 md를 만든다.
+적재·DB·Qdrant는 건드리지 않는다. 화면에는 건수만 출력한다(도형 문구는 md 파일에만).
+--render: 노드 ID를 붙인 임시 사본을 LibreOffice로 렌더링해 PNG를 만든다(LibreOffice가 있는 dev 컨테이너에서 실행).
+--vlm: 렌더링 이미지로 VLM(VLM_API_URL·VLM_MODEL_NAME)을 불러 병합 결과 md를 만든다.
   --vlm-mode together(나눈 이미지를 한 요청에) / per-tile(조각마다 따로 호출 후 차례로 병합) / both.
   VLM 답 원문은 --out 폴더에만 저장한다(화면에는 건수·시간만).
 

@@ -1,14 +1,12 @@
-"""관리자 계정 생성 / 비밀번호 재설정 (2026.09.29 Phase 1.5).
+"""관리자 계정 생성 / 비밀번호 재설정.
 
-기존에는 스키마 초기화 때 고정 비밀번호의 admin 계정이 자동 생성됐다(스키마 진단 F01).
-PostgreSQL 기준 스키마에서는 시드를 제거했으므로 최초 관리자는 이 스크립트로 만든다.
+PostgreSQL 기준 스키마에는 고정 비밀번호 시드 계정이 없으므로 최초 관리자는 이 스크립트로 만든다.
 
 사용법 (adrag_backend 폴더에서)
     python scripts/create_admin.py --user-id admin --name 관리자            # 비밀번호는 프롬프트로 입력
     python scripts/create_admin.py --user-id admin --reset-password          # 기존 관리자 비밀번호 변경
 비대화형 실행 시 비밀번호는 환경변수 ADMIN_PASSWORD로 전달한다(명령행 인자로 받지 않는다).
-
-2026.10.20 추가 - dev 컨테이너 자동 생성(D-19)은 app/services/admin_bootstrap.py(init_database.py가 호출).
+dev 컨테이너 자동 생성은 app/services/admin_bootstrap.py(init_database.py가 호출).
 이 스크립트는 운영 최초 생성·비밀번호 변경용 명령행 도구다.
 """
 
@@ -23,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.repositories.database import get_database_manager  # noqa: E402
-# 2026.10.20 수정 - 비밀번호 최소 길이는 dev 자동 생성과 같은 값을 쓴다(D-19)
+# 비밀번호 최소 길이는 dev 자동 생성과 같은 값을 쓴다
 from app.services.admin_bootstrap import MIN_PASSWORD_LENGTH  # noqa: E402
 from app.utils.datetime import now_kst_iso  # noqa: E402
 from app.utils.security import hash_password  # noqa: E402

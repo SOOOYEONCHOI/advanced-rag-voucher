@@ -1,13 +1,13 @@
-"""dev DB를 새로 만들 때 Qdrant 미등록 데이터 정리 (2026.12.01(sooyeon.choi) 추가 - DB 재생성 후 Qdrant 정리 절차).
+"""dev DB를 새로 만들 때 Qdrant 미등록 데이터 정리.
 
 dev DB(postgres 볼륨)를 새로 만들어도 Qdrant 볼륨은 남는다. 같은 이름으로 대화 주제(컬렉션)를 다시 만들면 예전 포인트를
 그대로 이어받고, 검색의 비활성 버전 필터(``version_visibility``)는 DB에 있는 문서만 보므로 DB에 없는 문서의 포인트가
 검색 상위에 섞인다(사진은 DB 조회라 0장). 이 모듈은 DB를 기준으로 미등록 데이터를 지운다.
 - ``tb_collections.qdrant_name``에 없는 Qdrant 컬렉션 → 컬렉션 삭제
 - 등록된 컬렉션 안에서 ``tb_documents``에 행이 없는 ``document_id`` 포인트 → 포인트 삭제
+- 삭제 표시된 문서(``deleted_at``)의 포인트도 지운다(화면 삭제는 Qdrant를 먼저 지우므로 정상이면 0건, 남아 있으면 지울 대상).
 빈 DB에서는 결과적으로 Qdrant 전체가 비워진다.
-2026.12.01(sooyeon.choi) 수정 - 삭제 표시된 문서(``deleted_at``)의 포인트도 지운다(화면 삭제는 Qdrant를 먼저 지우므로 정상이면
-0건, 남아 있으면 지울 대상). 운영 DB는 ``allowed_database``로 DB 이름을 직접 받았을 때만 실행(수동 도구 ``--database``).
+운영 DB는 ``allowed_database``로 DB 이름을 직접 받았을 때만 실행(수동 도구 ``--database``).
 
 안전장치: DB 이름이 ``_dev``로 끝나거나 ``allowed_database``와 같을 때만 실행. 적재 작업이 대기·실행 중이면 거부
 (문서 행은 적재 끝에 생기므로 적재 중인 포인트를 미등록 데이터로 오인하지 않게).

@@ -1,4 +1,4 @@
-# 2026.11.20(woojin.jung) 추가 - 부서 운영관리자 역할: 관리자(/admin/users)와 운영관리자(/manager/members) 공용
+# 부서 운영관리자 역할: 관리자(/admin/users)와 운영관리자(/manager/members) 공용
 """
 부서 사용자 조회·개인 주제 권한 서비스.
 

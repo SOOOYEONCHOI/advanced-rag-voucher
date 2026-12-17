@@ -1,13 +1,3 @@
-# 2026.04.01(sooyeon.choi) 수정 - 멀티컬렉션 관리 기능 추가
-# 2026.06.16(sooyeon.choi) 수정 - v4 스키마 반영
-#   _add_to_user_accessible(): tb_user_permissions → PermissionsRepository.grant() (collection_id 기반)
-#   _remove_collection_from_all_permissions(): 제거 (ON DELETE CASCADE가 자동 처리)
-#   list_collections(): tb_ingest_documents → tb_documents, collection_name → display_name
-#   CollectionConfigResponse: collection_name/collection_desc → display_name/description 매핑
-# 2026.06.29(sooyeon.choi) 수정 - 사용자 권한 관리
-#   CollectionCreateRequest: topic_name 필드 추가
-#   create_collection(): _add_to_user_accessible() 제거 (topic 기반 권한으로 교체)
-#   create_collection(): topic_name ∈ effective_topics 검증 추가
 """
 컬렉션 관리 API 엔드포인트.
 
@@ -24,11 +14,9 @@ from app.services.collection_service import (
     CollectionDeletionConflict,
     CollectionService,
 )
-# 2026.11.12(woojin.jung) 추가 - 채팅 시작 화면 질문(추천 질문·숨긴 질문) 설정
 from app.services.start_question_service import StartQuestionService
 from app.repositories.collection_repository import CollectionRepository
 from app.repositories.department_repository import DepartmentRepository
-# 2026.11.09(sooyeon.choi) 삭제 - 미사용 import(PermissionsRepository)
 from app.repositories.vector_repository import VectorRepository
 from app.repositories.database import get_database_manager
 from app.core.config import get_settings
@@ -42,19 +30,15 @@ from app.utils.security import (
     require_department_scope,
 )
 
-# 로거 초기화
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 router = APIRouter(prefix="/collections", tags=["collections"])
 
 
-# ── Pydantic 요청/응답 모델 ──────────────────────────────────────────────────
-
 class CollectionCreateRequest(BaseModel):
     name: str
     description: str = ""
-    # 2026.06.29(sooyeon.choi) 추가 - 컬렉션 대화 주제 (부서 허용 주제 중 하나)
+    # 컬렉션 대화 주제 (부서 허용 주제 중 하나)
     topic_name: Optional[str] = None
 
 
@@ -68,11 +52,9 @@ class CollectionConfigResponse(BaseModel):
     collection_name: str   # 표시명 (display_name 매핑)
     collection_desc: str   # 설명 (description 매핑)
     qdrant_name: str = ""
-    # 2026.06.18(sooyeon.choi) 수정 - Qdrant 컬렉션 존재 여부 추가
     qdrant_exists: bool = False
     document_count: int = 0
     created_by: str = ""
-    # 2026.06.30(sooyeon.choi) 추가 - 조회 권한과 컬렉션 관리 권한 분리
     owned_by_me: bool = False
     can_update: bool = False
     can_delete: bool = False
@@ -86,14 +68,13 @@ class CollectionListResponse(BaseModel):
     total: int
 
 
-# 2026.11.12(woojin.jung) 추가 - 채팅 시작 화면 질문 저장 요청 (개수·길이 상세 검증은 StartQuestionService)
+# 채팅 시작 화면 질문 저장 요청 (개수·길이 상세 검증은 StartQuestionService)
 class StartQuestionSettingsRequest(BaseModel):
     recommended: List[str] = Field(default_factory=list, max_length=20)
     hidden: List[str] = Field(default_factory=list, max_length=100)
 
 
-# 2026.06.30(sooyeon.choi) 추가 - 컬렉션 수정·삭제 권한 검증
-# 2026.11.20(woojin.jung) 수정 - 생성자 기준 → 부서 기준(소속 부서 운영관리자 또는 관리자)
+# 컬렉션 수정·삭제 권한 검증: 소속 부서 운영관리자 또는 관리자
 def _require_collection_manager(
     collection_id: int,
     principal: dict,
@@ -103,15 +84,13 @@ def _require_collection_manager(
     collection = repo.get_by_id(collection_id)
     if collection is None:
         raise HTTPException(status_code=404, detail="대화 주제를 찾을 수 없습니다.")
-    # 2026.11.23(woojin.jung) 수정 - 조회는 비활성 부서 운영관리자도 허용(읽기 전용)
+    # 조회는 비활성 부서 운영관리자도 허용(읽기 전용)
     if read_only:
         require_department_scope(principal, collection.department_id)
     else:
         require_department_manager(principal, collection.department_id)
     return collection
 
-
-# ── 엔드포인트 ────────────────────────────────────────────────────────────────
 
 @router.post("", status_code=201, response_model=CollectionConfigResponse)
 async def create_collection(
@@ -120,19 +99,15 @@ async def create_collection(
 ):
     """컬렉션을 생성한다.
 
-    2026.06.29(sooyeon.choi) 수정 -
-    - _add_to_user_accessible() 제거 (컬렉션 권한은 topic 기반으로 자동 결정됨)
-    - topic_name이 주어진 경우 effective_topics 범위 내인지 검증
+        컬렉션 권한은 topic 기반으로 자동 결정된다. topic_name이 주어지면 effective_topics 범위 내인지 검증한다.
     """
-    # 2026.11.20(woojin.jung) 추가 - 대화 주제 생성은 부서 운영관리자(또는 관리자)만
+    # 대화 주제 생성은 부서 운영관리자(또는 관리자)만
     require_content_manager(principal)
     try:
         topic_name = request.topic_name or None
         department_id: Optional[str] = None
-        # 2026.06.30(sooyeon.choi) 추가 - 컬렉션에 생성자 부서 ID와 부서명 함께 저장
         department_name = ""
 
-        # 생성자 부서 ID 조회 (department_id 스냅샷 저장용)
         if principal["user_id"]:
             db = get_database_manager()
             user_rows = db.execute_query(
@@ -174,7 +149,6 @@ async def create_collection(
             qdrant_exists=True,
             document_count=0,
             created_by=config.created_by or "",
-            # 2026.06.30(sooyeon.choi) 추가 - 생성 직후 관리 권한 응답
             owned_by_me=True,
             can_update=True,
             can_delete=True,
@@ -191,7 +165,7 @@ async def create_collection(
             raise HTTPException(status_code=400, detail=msg)
         elif "이미 등록된 컬렉션 이름입니다" in msg:
             raise HTTPException(status_code=409, detail=msg)
-        # 2026.12.01(sooyeon.choi) 추가 - Qdrant 남은 데이터로 생성 거부
+        # Qdrant 남은 데이터로 생성 거부
         elif "데이터" in msg and "남아 있어" in msg:
             raise HTTPException(status_code=409, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
@@ -210,10 +184,10 @@ async def list_collections(
         settings = get_settings()
         repo = CollectionRepository()
 
-        # 2026.06.30(sooyeon.choi) 추가 - 일반 사용자는 실질 접근 컬렉션만 조회
+        # 일반 사용자는 실질 접근 컬렉션만 조회
         if principal.get("is_admin"):
             collections = repo.get_all() if include_all else repo.get_by_owner(principal["user_id"])
-        # 2026.11.20(woojin.jung) 추가 - 부서 운영관리자는 자기 부서 대화 주제 전체(관리 대상)
+        # 부서 운영관리자는 자기 부서 대화 주제 전체(관리 대상)
         elif is_manager(principal) and not include_all:
             collections = repo.get_by_department(principal["department_id"])
         else:
@@ -225,7 +199,6 @@ async def list_collections(
             collections = repo.get_accessible_by_user(principal["user_id"])
 
         db = get_database_manager()
-        # 2026.06.18(sooyeon.choi) 수정 - 등록 컬렉션과 Qdrant 컬렉션 상태 비교
         qdrant_names = set(VectorRepository(
             host=settings.qdrant_host,
             port=settings.qdrant_port,
@@ -233,7 +206,7 @@ async def list_collections(
 
         result: List[CollectionConfigResponse] = []
         for col in collections:
-            # 2026.06.25(sooyeon.choi) - tb_collections와 실제 Qdrant 컬렉션 교집합만 노출
+            # tb_collections와 실제 Qdrant 컬렉션 교집합만 노출
             if col.qdrant_name not in qdrant_names:
                 logger.warning(
                     "DB 컬렉션이 Qdrant에 없어 목록에서 제외: collection_id=%s qdrant_name=%s",
@@ -244,7 +217,6 @@ async def list_collections(
             document_count = 0
             other_user_document_count = 0
             try:
-                # 2026.06.30(sooyeon.choi) 추가 - 삭제 확인용 전체·타인 업로드 문서 수 조회
                 rows = db.execute_query(
                     """
                     SELECT COUNT(*) AS document_count,
@@ -262,9 +234,8 @@ async def list_collections(
                     other_user_document_count = rows[0]["other_user_document_count"] or 0
             except Exception:
                 pass
-            # 2026.06.30(sooyeon.choi) 추가 - 현재 사용자가 수행 가능한 기능
             owned_by_me = col.created_by == principal["user_id"]
-            # 2026.11.20(woojin.jung) 수정 - 수정·삭제 권한은 부서 기준
+            # 수정·삭제 권한은 부서 기준
             can_manage = can_manage_department(principal, col.department_id)
             result.append(CollectionConfigResponse(
                 collection_id=col.collection_id,
@@ -298,7 +269,6 @@ async def update_collection(
 ):
     """컬렉션 설정을 수정한다."""
     try:
-        # 2026.06.30(sooyeon.choi) 추가 - 서비스 변경 전에 컬렉션 관리 권한 검증
         repo = CollectionRepository()
         existing = _require_collection_manager(collection_id, principal, repo)
         service = CollectionService()
@@ -333,7 +303,6 @@ async def update_collection(
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")
 
 
-# 2026.11.12(woojin.jung) 추가 - 대화 주제 설정: 추천 질문·숨긴 질문·많이 찾는 질문 미리보기 조회
 @router.get("/{collection_id}/start-questions")
 async def get_start_question_settings(
     collection_id: int,
@@ -348,7 +317,6 @@ async def get_start_question_settings(
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")
 
 
-# 2026.11.12(woojin.jung) 추가 - 대화 주제 설정: 추천 질문·숨긴 질문 일괄 저장
 @router.put("/{collection_id}/start-questions")
 async def save_start_question_settings(
     collection_id: int,
@@ -379,9 +347,8 @@ async def save_start_question_settings(
         raise HTTPException(status_code=500, detail="내부 서버 오류가 발생했습니다")
 
 
-# 2026.05.04(sooyeon.choi) 수정 - Qdrant 벡터 데이터 + DB 레코드 함께 삭제
-# 2026.06.16(sooyeon.choi) 수정 - _remove_collection_from_all_permissions 제거
-#   tb_user_collection_permissions.collection_id ON DELETE CASCADE가 자동 처리
+# Qdrant 벡터 데이터 + DB 레코드 함께 삭제
+# tb_user_collection_permissions는 collection_id ON DELETE CASCADE로 함께 지워진다
 @router.delete("/{collection_id}")
 async def delete_collection(
     collection_id: int,
@@ -389,7 +356,7 @@ async def delete_collection(
 ):
     """컬렉션을 완전 삭제한다. Qdrant 벡터 데이터 + DB 레코드를 모두 제거한다."""
     try:
-        # 2026.06.30(sooyeon.choi) 추가 - 생성자는 타인 업로드 문서를 포함해 컬렉션 전체 삭제 가능
+        # 생성자는 타인 업로드 문서를 포함해 컬렉션 전체 삭제 가능
         settings = get_settings()
         repo = CollectionRepository()
         _require_collection_manager(collection_id, principal, repo)
@@ -410,7 +377,6 @@ async def delete_collection(
         )
         service = CollectionService()
         result = service.delete_collection(collection_id)
-        # 2026.06.30(sooyeon.choi) 추가 - 삭제 수행자와 영향받은 문서 수 감사 로그
         logger.info(
             "컬렉션 삭제 완료: collection=%s actor=%s documents=%s other_user_documents=%s",
             result["collection_name"],

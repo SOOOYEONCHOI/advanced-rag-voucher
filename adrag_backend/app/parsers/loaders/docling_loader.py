@@ -1,17 +1,13 @@
-"""
-Docling API 기반 범용 문서 로더
-레퍼런스: reference_code/Chatbot_Backend_v1/app/services/pdf_chunking/document/pdf_loader.py
-         (load_pdf_with_docling_api, _map_docling_result)
+"""Docling API 기반 범용 문서 로더.
 
 GPU 서버의 Docling API를 호출하여 PDF/DOCX/PPTX/이미지 등을 파싱합니다.
-2026.12.16(sooyeon.choi) 수정 - 엑셀은 엑셀 전용 처리기에서만 처리한다(스프레드시트 IR 매퍼·resource 회신 설정 삭제).
+엑셀은 엑셀 전용 처리기에서만 처리한다.
 비동기 Job 폴링 방식으로 처리합니다.
 """
 
 import time
 import logging
 from pathlib import Path
-# 2026.11.09(sooyeon.choi) 삭제 - 미사용 import(typing.List)
 
 import requests
 
@@ -20,11 +16,9 @@ from ..utils.text_cleaner import normalize_markdown_table_separators, rm_unneces
 
 logger = logging.getLogger(__name__)
 
-# 2026.12.16(sooyeon.choi) 수정 - 환경 변수 직접 읽기(DOCLING_PARSER_HOST·DOCLING_API_KEY) 삭제.
-#   인자가 없으면 설정 객체(app.core.config)의 값을 쓴다
-# 2026.12.16(sooyeon.choi) 수정 - resource 회신(callback_url·resource_delivery 설정) 삭제: resource를 만드는 것은
-#   파서의 스프레드시트 경로뿐이고 엑셀은 백엔드 excel_ingest가 처리한다. 파서는 resource_delivery가 없으면 push로 보고
-#   콜백 주소를 검사하므로 pull을 고정으로 보낸다(보관할 resource가 없어 아무것도 남지 않음).
+# resource를 만드는 것은 파서의 스프레드시트 경로뿐이고 엑셀은 백엔드 excel_ingest가 처리한다.
+# 파서는 resource_delivery가 없으면 push로 보고 콜백 주소를 검사하므로
+# pull을 고정으로 보낸다(보관할 resource가 없어 아무것도 남지 않음).
 _RESOURCE_DELIVERY = "pull"
 
 _API_PARSE = "/api/parse"
@@ -64,14 +58,10 @@ class DoclingApiLoader(BaseDocumentLoader):
             )
 
     def load(self, file_path: str) -> MdMeta:
-        """
-        파일을 Docling API로 파싱하여 페이지별 마크다운 메타데이터 반환.
+        """파일을 Docling API로 파싱하여 페이지별 마크다운 메타데이터를 반환한다.
 
-        Args:
-            file_path: 처리할 파일 경로
-
-        Returns:
-            MdMeta (List[{"text": str, "metadata": dict}])
+                file_path: 처리할 파일 경로
+                반환: MdMeta (List[{"text": str, "metadata": dict}])
         """
         ext = Path(file_path).suffix.lstrip(".").lower()
         load_start = time.perf_counter()
@@ -81,7 +71,6 @@ class DoclingApiLoader(BaseDocumentLoader):
         if self.api_key:
             headers["X-API-KEY"] = self.api_key
 
-        # 1. 파일 업로드 및 Job 생성
         try:
             job_id = self._submit_job(file_path, headers)
         except _SyncResponse as e:
@@ -93,10 +82,8 @@ class DoclingApiLoader(BaseDocumentLoader):
             )
             return mapped
 
-        # 2. Job 폴링
         result_data = self._poll_job(job_id, headers)
 
-        # 3. 결과 매핑
         mapped = self._map_result(result_data, file_path, ext)
         logger.info(
             "[PARSE][step=docling_api] 완료mode=job job_id=%s pages=%s elapsed=%.2fs",
@@ -187,19 +174,18 @@ class DoclingApiLoader(BaseDocumentLoader):
         raise TimeoutError(f"Docling Job 시간 초과 (최대 {self.max_retries * self.poll_interval}초)")
 
     def _map_result(self, docling_output: dict, file_path: str, file_type: str) -> MdMeta:
-        """
-        Docling API 응답을 내부 MdMeta 포맷으로 변환.
+        """Docling API 응답을 내부 MdMeta 포맷으로 변환한다.
 
-        예상 응답 구조:
-        {
-            "pages": [{"page_no": 1, "markdown": "..."}, ...],
-            "num_pages": 10
-        }
+                예상 응답 구조:
+                {
+                    "pages": [{"page_no": 1, "markdown": "..."}, ...],
+                    "num_pages": 10
+                }
 
-        헤더(#) 처리 전략:
-        - 2026.12.14(sooyeon.choi) 수정 - 모든 형식에서 docling 헤더를 지우지 않는다.
-          promote_headers()가 법령 패턴이면 법령 수준으로, 아니면 "## "로 다시 매기고,
-          법령·매뉴얼 청커와 유형 판정은 strip_docling_heading_marks()로 표시를 떼고 본다.
+                헤더(#) 처리 전략:
+                - 모든 형식에서 docling 헤더를 지우지 않는다.
+                  promote_headers()가 법령 패턴이면 법령 수준으로, 아니면 "## "로 다시 매기고,
+                  법령·매뉴얼 청커와 유형 판정은 strip_docling_heading_marks()로 표시를 떼고 본다.
         """
         result: MdMeta = []
         pages = docling_output.get("pages", [])
@@ -210,7 +196,6 @@ class DoclingApiLoader(BaseDocumentLoader):
             md_text = page_item.get("markdown", "")
 
             if md_text:
-                # 2026.12.14(sooyeon.choi) 수정 - PDF/DOCX/이미지의 # 헤더 제거 삭제(docling 헤더 보존)
                 final_text = rm_unnecessary_char(normalize_markdown_table_separators(md_text))
             else:
                 final_text = ""

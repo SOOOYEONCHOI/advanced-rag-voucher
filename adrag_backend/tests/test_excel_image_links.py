@@ -126,3 +126,22 @@ def test_split_chunk_pieces_share_links():
     documents = excel_chunks_to_documents(chunks, max_chunk_size=300, resource_ids_by_index=links.by_chunk)
     assert len(documents) > 1
     assert all(d.metadata["resource_ids"] == [rid[("S", "im", "C6")]] for d in documents)
+
+
+def test_source_range_filled_from_ir_rows_for_chunks_without_position():
+    from app.ingest.excel_images import chunk_row_ranges
+
+    s = _sheet("S", 3, steps=[(1, (8, 11)), (2, (12, 15))], header_rows=(2, 4))
+    chunks = [
+        _chunk(s, "summary", "0"),
+        _chunk(s, "step", "1", {"step_no": 1}),
+        _chunk(s, "step", "2", {"step_no": 2}),
+        _chunk(s, "table_section", "0.0", {"rows": [20, 25]}),
+        _chunk(s, "flow_stage", "2", {"step_no": 2, "shape_range": "D7:H30"}),   # 흐름도 범위는 그대로 둔다
+        _chunk(s, "form_control", "0"),                                          # 위치 없음
+    ]
+    result = _result([s], chunks)
+    docs = excel_chunks_to_documents(chunks, rows_by_index=chunk_row_ranges(result))
+    assert [d.metadata["source_range"] for d in docs] == ["2:4", "8:11", "12:15", "20:25", "D7:H30", None]
+    # 행 범위 정보를 넘기지 않으면 기존 동작(Step은 범위 없음)
+    assert excel_chunks_to_documents(chunks)[1].metadata["source_range"] is None

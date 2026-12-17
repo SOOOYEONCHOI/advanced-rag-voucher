@@ -1,5 +1,4 @@
-"""답변 사진 — 후보 수집·프롬프트 블록·인용 검증 (2026.10.19).
-
+"""답변 사진: 후보 수집·프롬프트 블록·인용 검증.
 
 1. 후보 수집(``collect_image_candidates``): LLM에 넘긴 컨텍스트 청크에 연결된 사진을 모은다.
    - 청크 payload ``resource_ids``(excel_ingest Step 청크·docling 스프레드시트 청크 공통)
@@ -11,19 +10,17 @@
 2. 프롬프트(``image_prompt_block``): 후보를 ``[IMG:ref] 설명`` 목록으로만 준다(URL·경로 없음).
 3. 검증(``validate_answer_images``): 답변의 ``[IMG:ref]`` 중 후보에 있는 것만 남기고 나머지 태그는 지운다(최대 ``rag_max_images``).
    인용이 없으면 1순위 컨텍스트가 Step 청크일 때 그 Step 사진 1장, 또는 질의어가 분명히 겹치는 사진 1장을 자동 첨부(설정).
-4. 2026.11.06(sooyeon.choi) 추가 - 출처 기준(``collect_citation_images``, 설정 answer_image_source=citation):
+4. 출처 기준(``collect_citation_images``, 설정 answer_image_source=citation):
    답변에 [n]으로 인용된 청크(출처 카드와 같은 청크)의 ``resource_ids`` 순서대로 사진을 모은다(행 범위 대체 조회 안 함).
    같은 그림 1장, LLM이 [IMG:ref]로 인용한 사진을 맨 앞으로, 최대 ``rag_max_images``장 + 전체 장수.
    → 답변 사진은 언제나 출처 카드 연결 사진의 일부다(docs/design/답변사진_출처기준_전환_개발방향_v1.0.md).
 """
-# 2026.12.09(sooyeon.choi) 수정 - 모듈 본문이 두 번 들어 있던 것을 하나로 합침(뒤 사본 기준 + 앞 사본에만 있던 항목 복원)
 from __future__ import annotations
 
 import re
 from typing import Any, Iterable, Optional
 
 from app.repositories.database import get_database_manager
-# 2026.10.19 - 제목·역할 라벨·표시 형식은 사진 목록 API와 공용(app/services/resource_labels.py)
 from app.services.resource_labels import DISPLAYABLE_MIME_TYPES, EXCLUDED_ROLES, resource_title
 from app.utils.log.log import LoggingLogger
 
@@ -34,8 +31,7 @@ ROLE_PRIORITY = {
     "part_photo": 3, "flowchart": 4, "step_related": 5, "figure": 6,
 }
 IMG_TAG = re.compile(r"\[IMG:\s*([A-Za-z0-9_-]{1,64})\s*\]")
-# 2026.11.04 추가 - LLM이 대괄호 없이 본문에 쓴 img:ref (예: "img:cf1098 이미지를 통해")
-# 2026.12.09(sooyeon.choi) 수정 - 중복 사본 정리 때 빠져 있던 것을 복원
+# LLM이 대괄호 없이 본문에 쓴 img:ref (예: "img:cf1098 이미지를 통해")
 BARE_IMG_TAG = re.compile(r"(?<![\[\w])img:\s*([A-Za-z0-9_-]{1,64})", re.IGNORECASE)
 _REF_LENGTH = 6
 _CONTEXT_TEXT_LIMIT = 200
@@ -73,7 +69,7 @@ def _cell_row(cell: Optional[str]) -> Optional[int]:
     return int(match.group(1)) if match else None
 
 
-# 2026.11.06(sooyeon.choi) 수정 - allow_row_fallback 추가: 출처 기준 모드는 resource_ids만 본다(출처 카드와 같은 기준)
+# 출처 기준 모드는 resource_ids만 본다(출처 카드와 같은 기준)
 def _lookup_resources(chunk: dict[str, Any], db, allow_row_fallback: bool = True) -> list[dict[str, Any]]:
     """청크 1개에 연결된 표시 가능한 사진 행. 청크와 같은 문서의 사진만 돌려준다."""
     metadata = chunk.get("metadata") or {}
@@ -156,12 +152,11 @@ def collect_image_candidates(
     candidates, used_refs = [], set()
     for image_key, resource in ordered:
         ref = _make_ref(image_key, resource["resource_id"], used_refs, len(candidates))
-        # 2026.11.06(sooyeon.choi) 추가 - image_key: 출처 기준 모드에서 같은 그림의 ref를 찾는 내부 키(응답에는 안 나감)
+        # image_key: 출처 기준 모드에서 같은 그림의 ref를 찾는 내부 키(응답에는 안 나감)
         candidates.append({**_image_entry(resource, ref), "image_key": image_key})
     return candidates
 
 
-# 2026.11.06(sooyeon.choi) 수정 - ref 생성·표시 항목 생성을 후보 수집과 출처 기준 수집이 같이 쓰도록 분리(본문 배지 호환)
 def _make_ref(image_key: str, resource_id: str, used_refs: set[str], index: int) -> str:
     source = re.sub(r"[^0-9A-Za-z]", "", image_key) or resource_id
     size = _REF_LENGTH
@@ -194,7 +189,7 @@ def _image_entry(resource: dict[str, Any], ref: str) -> dict[str, Any]:
     }
 
 
-# 2026.11.06(sooyeon.choi) 추가 - 출처 기준 답변 사진(answer_image_source=citation)
+# 출처 기준 답변 사진(answer_image_source=citation)
 def collect_citation_images(
     cited_chunks: Iterable[tuple[int, dict[str, Any]]],
     *,
@@ -246,8 +241,8 @@ def collect_citation_images(
     return result, total
 
 
-# 2026.12.10(sooyeon.choi) 추가 - 같은 사진 태그는 답변 전체에서 처음 한 번만(CITATION_COMPACT_ENABLED)
-#   프롬프트의 "같은 이미지는 한 번만" 규칙을 LLM이 지키지 않아 항목마다 반복됨(dev 실측: 한 답변에 같은 사진 4번)
+# 같은 사진 태그는 답변 전체에서 처음 한 번만(CITATION_COMPACT_ENABLED)
+# 프롬프트의 "같은 이미지는 한 번만" 규칙을 LLM이 지키지 않아 항목마다 반복되므로 코드에서 지운다
 def dedup_image_tags(answer: str) -> str:
     seen: set[str] = set()
 
@@ -263,7 +258,7 @@ def dedup_image_tags(answer: str) -> str:
     return cleaned
 
 
-# 2026.11.06(sooyeon.choi) 추가 - 출처 기준 모드: 답변 하단에 없는 사진의 [IMG:ref] 태그 제거(본문 배지 번호 = 하단 번호)
+# 출처 기준 모드: 답변 하단에 없는 사진의 [IMG:ref] 태그 제거(본문 배지 번호 = 하단 번호)
 def keep_image_tags(answer: str, refs: Iterable[str]) -> str:
     allowed = set(refs)
     cleaned = IMG_TAG.sub(lambda match: match.group(0) if match.group(1) in allowed else "", answer or "")
@@ -276,7 +271,7 @@ def image_prompt_block(candidates: list[dict[str, Any]]) -> str:
     """컨텍스트 뒤에 붙일 사진 후보 목록. 후보가 없으면 빈 문자열(프롬프트 그대로)."""
     if not candidates:
         return ""
-    # 2026.10.19 수정 - dev 실측: 규칙 한 줄만으로는 LLM이 태그를 거의 쓰지 않아 실제 후보 ID로 예시를 준다
+    # dev 실측: 규칙 한 줄만으로는 LLM이 태그를 거의 쓰지 않아 실제 후보 ID로 예시를 준다
     example = candidates[0]["ref"]
     lines = [
         "[관련 이미지 후보]",
@@ -316,8 +311,7 @@ def validate_answer_images(
             cited.append(item)
         return f"[IMG:{ref}]"
 
-    # 2026.11.04 추가 - 후보에 있는 img:ref만 [IMG:ref]로 맞춘 뒤 같은 검증을 탄다(후보 밖은 일반 텍스트로 둔다)
-    # 2026.12.09(sooyeon.choi) 수정 - 중복 사본 정리 때 빠져 있던 것을 복원
+    # 후보에 있는 img:ref만 [IMG:ref]로 맞춘 뒤 같은 검증을 탄다(후보 밖은 일반 텍스트로 둔다)
     answer = BARE_IMG_TAG.sub(
         lambda m: f"[IMG:{m.group(1)}]" if m.group(1) in by_ref else m.group(0), answer or ""
     )
@@ -350,7 +344,7 @@ def validate_answer_images(
 _PUBLIC_FIELDS = (
     "ref", "resource_id", "document_id", "title", "role", "sheet_name", "from_cell", "to_cell", "step_no",
     "step_title", "surrounding_text", "original_filename", "context_no", "cited",
-    # 2026.11.06(sooyeon.choi) 추가 - 출처 기준 모드: 사진이 나온 출처 카드 번호(llm 모드는 None)
+    # 출처 기준 모드: 사진이 나온 출처 카드 번호(llm 모드는 None)
     "citation_id",
 )
 

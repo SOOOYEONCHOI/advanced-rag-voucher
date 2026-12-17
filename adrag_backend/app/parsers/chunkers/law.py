@@ -14,15 +14,12 @@ from ..utils.header_promoter import PROMOTED_PATTERNS, strip_docling_heading_mar
 
 from app.utils.log.log import LoggingLogger
 
-# 로거 초기화
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
-# ── 공통 패턴 ───────────────────────────────────────────────────────────────
 _ARTICLE_PATTERN = re.compile(r'^###\s+제\s*(\d+)\s*조(?:의\s*\d+)?')
 _CHAPTER_PATTERN = re.compile(r'^#\s+제\s*(\d+)\s*장')
 _SECTION_PATTERN = re.compile(r'^##\s+제\s*(\d+)\s*절')
-# 2026.12.14(sooyeon.choi) 수정 - 부칙 패턴은 header_promoter.PROMOTED_PATTERNS(SUPPLEMENT_LINE)를 쓴다
+# 부칙 패턴은 header_promoter.PROMOTED_PATTERNS(SUPPLEMENT_LINE)를 쓴다
 _ANNEX_HEADING_PATTERN = PROMOTED_PATTERNS["annex_heading"]
 _ANNEX_PLAIN_PATTERN = PROMOTED_PATTERNS["annex_plain"]
 _SUPPLEMENT_NO_PATTERN = re.compile(r'제\s*(\d+)\s*호')
@@ -39,12 +36,12 @@ def _prepare_promoted_lines(docs: List[LCDocument]) -> List[tuple]:
         page_num = doc.metadata.get("page") if doc.metadata else None
         for line in doc.page_content.splitlines():
             promoted_lines.append((line, page_num))
-    # 2026.12.14(sooyeon.choi) 추가 - 별표 제목 복원 후, 법령 헤더가 아닌 docling 헤더 표시(#)는 떼고 본문 줄로 다룬다
+    # 별표 제목 복원 후, 법령 헤더가 아닌 docling 헤더 표시(#)는 떼고 본문 줄로 다룬다
     promoted_lines = _recover_annex_headings(promoted_lines)
     return [(strip_docling_heading_marks(line), page) for line, page in promoted_lines]
 
 
-# 2026.12.14(sooyeon.choi) 추가 - 별표 목록 줄("- [별표 N] 제목", ■ 없음)
+# 별표 목록 줄("- [별표 N] 제목", ■ 없음)
 _ANNEX_LIST_LINE = re.compile(r'^\s*-?\s*\[\s*별표\s*(\d+)\s*\]\s*(.+)$')
 _ANNEX_KEY_LEN = 15
 _ANNEX_LIST_PATH = "별표 목록"
@@ -96,7 +93,7 @@ def _recover_annex_headings(lines: List[tuple]) -> List[tuple]:
     return out
 
 
-# 2026.12.14(sooyeon.choi) 추가 - 장·절 헤더 줄 → 경로 이름("제1장 총칙"). 개정 표기와 같은 줄에 붙은 다음 절·조는 뗀다
+# 장·절 헤더 줄 → 경로 이름("제1장 총칙"). 개정 표기와 같은 줄에 붙은 다음 절·조는 뗀다
 _HEADING_REVISION_TAIL = re.compile(r'\s*[<\[]?\s*(?:전문개정|개정|신설)\s*\d{4}\..*$')
 _HEADING_NEXT_UNIT = re.compile(r'\s+제\s*\d+\s*(?:절|조)(?:\s|\(|$).*$')
 
@@ -160,7 +157,7 @@ def _is_toc_article(article_text: str) -> bool:
     return True
 
 
-# 2026.12.14(sooyeon.choi) 추가 - 부칙 줄 → 경로 이름. 공포번호가 있으면 "부칙(제30256호)", 없으면 "부칙"
+# 부칙 줄 → 경로 이름. 공포번호가 있으면 "부칙(제30256호)", 없으면 "부칙"
 def _supplement_label(line: str) -> str:
     m = _SUPPLEMENT_NO_PATTERN.search(line)
     return f"부칙(제{m.group(1)}호)" if m else "부칙"
@@ -173,7 +170,7 @@ def _build_header_path(
     if current_annex_name:
         return f"{current_annex_name} > 제{article_num}조" if article_num else current_annex_name
     if current_annex and article_num:
-        # 2026.12.14(sooyeon.choi) 수정 - 부칙 경로에 공포번호 표기
+        # 부칙 경로에 공포번호 표기
         return f"{current_supplement or '부칙'} > 제{article_num}조"
     if current_chapter and current_section and article_num:
         return f"{current_chapter} > {current_section} > 제{article_num}조"
@@ -452,7 +449,6 @@ def _save_article_chunks(
         meta["page_start"] = article_page
         meta["page_end"] = article_page
         meta["pages_display"] = str(article_page) if article_page else "1"
-        # header_path에서 section_title 파생 (마지막 요소)
         if current_header_path:
             parts = [p.strip() for p in current_header_path.split(">")]
             meta["section_title"] = parts[-1] if parts else None
@@ -580,7 +576,7 @@ def split_law_markdown(
     current_article_start_page = None
     current_annex = False
     current_annex_name = None
-    current_supplement = None  # 2026.12.14(sooyeon.choi) 추가 - 현재 부칙 경로 이름("부칙(제30256호)")
+    current_supplement = None  # 현재 부칙 경로 이름("부칙(제30256호)")
     prev_article_end: Optional[str] = None
 
     patterns = {
@@ -598,7 +594,6 @@ def split_law_markdown(
         line, page_num = promoted_lines[i]
         stripped_line = line.strip()
 
-        # 별표/별지 수집 중 처리
         if current_article is not None and current_annex and current_annex_name:
             is_next_annex = patterns['annex'].match(stripped_line)
             is_next_annex_form = patterns['annex_form'].match(stripped_line)
@@ -621,7 +616,7 @@ def split_law_markdown(
 
         header_processed = False
 
-        # 2026.12.14(sooyeon.choi) 추가 - 별표 목록 줄은 "별표 목록" 블록으로 모은다(부칙 마지막 조문에 붙지 않게)
+        # 별표 목록 줄은 "별표 목록" 블록으로 모은다(부칙 마지막 조문에 붙지 않게)
         if _ANNEX_LIST_LINE.match(stripped_line) and current_header_path != _ANNEX_LIST_PATH:
             prev_article_end = _save_current_article(
                 current_article, current_article_pages, current_article_start_page,
@@ -679,7 +674,7 @@ def split_law_markdown(
             current_annex_name = None
             current_chapter = None
             current_section = None
-            # 2026.12.14(sooyeon.choi) 수정 - 공포번호를 경로에 넣고, 부칙 줄부터 블록을 시작해 조문 없는 부칙 본문도 남긴다
+            # 공포번호를 경로에 넣고, 부칙 줄부터 블록을 시작해 조문 없는 부칙 본문도 남긴다
             current_supplement = _supplement_label(stripped_line)
             current_header_path = current_supplement
             current_article = [stripped_line.lstrip("#").strip()]
@@ -696,7 +691,7 @@ def split_law_markdown(
             current_annex = False
             current_annex_name = None
             current_supplement = None
-            current_chapter = _heading_label(line, chapter_match, "장")  # 2026.12.14(sooyeon.choi) 수정 - 장 제목 포함
+            current_chapter = _heading_label(line, chapter_match, "장")  # 장 제목 포함
             current_section = None
             current_header_path = current_chapter
             current_article, current_article_pages, current_article_start_page = None, [], None
@@ -711,7 +706,7 @@ def split_law_markdown(
             current_annex = False
             current_annex_name = None
             current_supplement = None
-            current_section = _heading_label(line, section_match, "절")  # 2026.12.14(sooyeon.choi) 수정 - 절 제목 포함
+            current_section = _heading_label(line, section_match, "절")  # 절 제목 포함
             current_header_path = _build_header_path(current_chapter, current_section, None, False)
             current_article, current_article_pages, current_article_start_page = None, [], None
             header_processed = True
@@ -738,7 +733,6 @@ def split_law_markdown(
 
         i += 1
 
-    # 마지막 조문 저장
     _save_current_article(
         current_article, current_article_pages, current_article_start_page,
         current_header_path, base_meta, chunk_size, final_docs,

@@ -15,12 +15,10 @@ import re
 
 from app.core.config import get_settings
 from app.graphs.dependencies import GraphDependencies
-# 2026.12.01(sooyeon.choi) 추가 - 흐름 청크 질문 의도 필터(FLOW_CHUNK_FILTER_ENABLED)
 from app.graphs.flow_intent import apply_flow_chunk_policy
 from app.graphs.retrieval_engine import get_retrieval_config
 from app.graphs.state import PipelineState
 from app.prompts.templates import build_rag_messages
-# 2026.07.16(sooyeon.choi) 수정 - 중복 제거 로직 공통 헬퍼, 임계값 우선순위 헬퍼
 from app.graphs.utils import (
     chunk_log_payload,
     dedup_chunks_by_text,
@@ -30,7 +28,6 @@ from app.graphs.utils import (
 )
 from app.utils.log.log import LoggingLogger
 
-# 로거 초기화
 logger = LoggingLogger().getLogger(__name__)
 
 
@@ -51,7 +48,7 @@ def _estimate_messages_tokens(messages: list[dict[str, str]]) -> int:
     return content_tokens + (len(messages) * 4) + 2
 
 
-# 2026.12.09(sooyeon.choi) 수정 - generate_answer와 같은 인용 규칙 판(CITATION_STYLE)으로 토큰을 추정
+# generate_answer와 같은 인용 규칙 판(CITATION_STYLE)으로 토큰을 추정
 def _prompt_tokens(question: str, context: str, context_count: int, citation_style: str = "sentence") -> int:
     available_numbers = ", ".join(f"[{i + 1}]" for i in range(context_count))
     messages = build_rag_messages(
@@ -69,7 +66,6 @@ def _max_prompt_tokens(settings) -> int:
     return max(1, max_model_tokens - max_output_tokens - _CONTEXT_TOKEN_SAFETY_MARGIN)
 
 
-# 2026.10.19 추가 - 사진 답변·출처 패널·이미지 뷰어(collect_answer_images)
 def prompt_fits(settings, question: str, context: str, context_count: int) -> bool:
     citation_style = getattr(settings, "citation_style", "sentence")
     return _prompt_tokens(question, context, context_count, citation_style) <= _max_prompt_tokens(settings)
@@ -85,30 +81,26 @@ async def assemble_context(state: PipelineState, deps: GraphDependencies | None 
     max_prompt_tokens = _max_prompt_tokens(settings)
     citation_style = getattr(settings, "citation_style", "sentence")
     question = state.get("original_query", "")
-    # 2026.06.29(sooyeon.choi) 추가 - Task 7: assemble_context 단계는 context_top_k만 사용
+    # assemble_context 단계는 context_top_k만 사용
     retrieval_config = get_retrieval_config(state, settings)
     citation_limit = state.get("citation_limit")
     context_top_k = retrieval_config.context_top_k
     if citation_limit:
         context_top_k = min(context_top_k, max(1, int(citation_limit)))
 
-    # relevance_threshold 미달 청크 선제 제거
-    # 2026.07.16(sooyeon.choi) 수정 - threshold_override 우선순위 헬퍼 적용
     threshold = effective_threshold(state, settings)
     qualified_chunks = [
         c for c in state.get("reranked_chunks", [])
         if c.get("score", 0.0) >= threshold
     ]
-    # 2026.12.09(sooyeon.choi) 수정 - 아무 일도 하지 않던 분기(if … pass) 삭제. 제거 수는 아래 diag 로그(reranked·qualified)로 확인
 
-    # 텍스트 해시 기반 중복 제거 (SHA256: 재시작·분산 환경에서도 결정적)
-    # 2026.07.16(sooyeon.choi) 수정 - rerank.py와 중복이던 로직을 공통 헬퍼로 통합
+    # 텍스트 해시 기반 중복 제거(SHA256: 재시작·분산 환경에서도 결정적)
     #   입력이 score 내림차순 정렬 상태이므로 '첫 등장 유지'와 'score 최고 유지'는 동일 결과
     unique_chunks = dedup_chunks_by_text(qualified_chunks)
 
-    # 2026.12.01(sooyeon.choi) 추가 - 흐름 청크 질문 의도 필터
+    # 흐름 청크 질문 의도 필터
     #   질문에 흐름 의도(다음·이후·어디로·NG·순서·분기 등)가 없으면 흐름 청크를 문맥 뒤로 보내거나 뺀다.
-    #   FLOW_CHUNK_FILTER_ENABLED=false(기본)면 입력을 그대로 돌려받아 기존 동작과 같다.
+    # FLOW_CHUNK_FILTER_ENABLED=false면 입력을 그대로 돌려받는다.
     unique_chunks, flow_filter = apply_flow_chunk_policy(unique_chunks, question, settings)
     if flow_filter["applied"]:
         rag_diag(
@@ -119,7 +111,7 @@ async def assemble_context(state: PipelineState, deps: GraphDependencies | None 
             len(unique_chunks),
         )
 
-    # 2026.07.08(sooyeon.choi) 수정 - 동일 문서 편중을 제한한 뒤 context_top_k 적용
+    # 동일 문서 편중을 제한한 뒤 context_top_k 적용
     max_per_document = max(1, settings.context_max_chunks_per_document)
     document_counts: dict[str, int] = {}
     diverse_chunks = []
@@ -132,17 +124,15 @@ async def assemble_context(state: PipelineState, deps: GraphDependencies | None 
         if len(diverse_chunks) >= context_top_k:
             break
 
-    # 문자 수 제한 내에서 컨텍스트 문자열 구성 (context_top_k 청크 이내)
     context_parts: list[str] = []
     included_chunks: list[dict] = []
     total_chars = 0
 
     for chunk in diverse_chunks:
-        # 문서 구조 정보 추출
         metadata = chunk["metadata"]
         doc_name = metadata.get("original_filename") or metadata.get("filename", "문서")
         if metadata.get("document_type") == "spreadsheet":
-            # 2026.08.27(sooyeon.choi) 수정 - Excel citation 문맥은 시트/범위와 표시용 Markdown 사용
+            # Excel citation 문맥은 시트/범위와 표시용 Markdown 사용
             location = " ".join(
                 str(value) for value in (metadata.get("sheet_name"), metadata.get("source_range")) if value
             )
@@ -191,7 +181,7 @@ async def assemble_context(state: PipelineState, deps: GraphDependencies | None 
     final_context = "\n\n".join(context_parts)
     context_chunk_count = len(context_parts)
     prompt_tokens = _prompt_tokens(question, final_context, context_chunk_count, citation_style)
-    # 2026.12.09(sooyeon.choi) 수정 - 일반 로그에는 개수·청크 ID만 남기고 문서 본문(final_context)은 진단 로그로만(CLAUDE.md 규칙 3)
+    # 일반 로그에는 개수·청크 ID만 남기고 문서 본문(final_context)은 진단 로그로만 남긴다
     logger.info(
         "[RAG][results][final_context] included=%s chars=%s chunks=%s",
         context_chunk_count,
@@ -216,7 +206,7 @@ async def assemble_context(state: PipelineState, deps: GraphDependencies | None 
         max_model_tokens,
         max_output_tokens,
     )
-    # 2026.07.10(sooyeon.choi) 수정 - Citation 생성도 LLM에 실제 전달한 청크 순서를 사용
+    # Citation 생성도 LLM에 실제 전달한 청크 순서를 사용
     return {
         "final_context": final_context,
         "context_chunk_count": context_chunk_count,

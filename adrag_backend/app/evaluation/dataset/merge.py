@@ -1,4 +1,3 @@
-# 2026.11.20(sooyeon.choi) 수정 - 합본 평가 데이터셋 (eval-merged-dataset-design-v1.0.md 4장)
 """확정된 데이터셋 여러 개의 최신 골드셋 문항을 이어 붙여 합본 문항 목록을 만든다.
 
 - 문항은 원본 골드셋 스냅샷에서 복사한다(확정 이후 원본 수정분은 들어가지 않음).
@@ -55,7 +54,7 @@ def build_merged_items(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     merged: List[Dict[str, Any]] = []
     seen_ids: Dict[str, Dict[str, Any]] = {}
     duplicates: List[str] = []
-    # 2026.11.23(sooyeon.choi) 수정 - 겹친 데이터셋 이름·접두어를 문구에 보여 줌(겹친 순서 유지)
+    # 겹친 데이터셋 이름·접두어를 문구에 보여 줌(겹친 순서 유지)
     conflict_labels: List[str] = []
     for source in sources:
         dataset, goldset, items = source["dataset"], source["goldset"], source["items"]

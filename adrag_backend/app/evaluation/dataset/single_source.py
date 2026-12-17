@@ -1,4 +1,3 @@
-# 2026.11.19(sooyeon.choi) 추가 - 단일 출처 평가 데이터셋 배분·검사 (eval-law-testset-design-v1.0 3장)
 """질의 1건 = 출처(청크) 1곳. 질문 유형(사실·절차·비교·멀티홉)을 나누지 않는다.
 
 생성 방식(gen_config.generation_mode)

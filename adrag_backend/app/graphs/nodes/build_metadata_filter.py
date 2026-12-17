@@ -25,7 +25,6 @@ from app.graphs.dependencies import GraphDependencies
 from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
 from app.repositories.metadata_repository import MetadataRepository
-# 2026.07.16(sooyeon.choi) 수정 - 중복 정의 제거, 공통 모듈의 보안등급 계층 사용
 from app.utils.security import SECURITY_HIERARCHY as _SECURITY_HIERARCHY
 from app.utils.log.log import LoggingLogger
 
@@ -49,21 +48,17 @@ def _build_permission_filters(
         if permissions.accessible_collections:
             permission_filters["source_collection"] = permissions.accessible_collections
 
-        # security_level 계층 적용
         max_level = permissions.max_security_level or "public"
         permission_filters["security_level"] = _SECURITY_HIERARCHY.get(max_level, ["public"])
 
-        # metadata_filters 동적 병합
         if permissions.metadata_filters:
             for k, v in permissions.metadata_filters.items():
                 if k not in permission_filters:  # 핵심 필드(security_level 등) 덮어쓰기 방지
                     permission_filters[k] = v
 
     else:
-        # permissions=None: anonymous 사용자
         permission_filters["security_level"] = ["public"]
 
-        # anonymous_default_collections 정책
         if settings:
             try:
                 anon_collections = json.loads(settings.anonymous_default_collections)
@@ -77,7 +72,6 @@ def _build_permission_filters(
                     "anonymous_default_collections가 비어 있어 anonymous 검색을 허용하지 않습니다."
                 )
 
-    # 요청 collection_filters ∩ accessible_collections 교집합 검증
     if request_filters:
         if permissions and permissions.accessible_collections:
             allowed = set(permissions.accessible_collections)
@@ -92,7 +86,6 @@ def _build_permission_filters(
             # accessible_collections=[] → 전체 허용이므로 요청 필터 그대로 적용
             permission_filters["source_collection"] = request_filters
         else:
-            # anonymous → 요청 collection_filters 무시
             pass
 
     return permission_filters
@@ -104,16 +97,14 @@ async def build_metadata_filter(state: PipelineState, deps: GraphDependencies | 
     settings = deps.settings if deps else get_settings()
     meta_repo = MetadataRepository()
 
-    # 사용자 권한 조회
     try:
         permissions = meta_repo.get_user_permissions(state["user_id"])
     except Exception as e:
         logger.error("사용자 권한 조회 실패: %s", e)
         return {"error": "문서 접근 권한을 확인할 수 없습니다.", "outcome_code": "retrieval_error"}
 
-    # ── 0단계: collection_name 권한 이중 검증 ──
+    # collection_name 권한 이중 검증
     # 라우터(query.py)에서 1차 검증을 하지만, 파이프라인 내부에서도 방어적으로 확인한다.
-    # anonymous 사용자는 anonymous_default_collections 정책으로 제어되므로 별도 처리.
     collection_name = state.get("collection_name")
     if collection_name and permissions and permissions.accessible_collections:
         if collection_name not in permissions.accessible_collections:
@@ -122,13 +113,11 @@ async def build_metadata_filter(state: PipelineState, deps: GraphDependencies | 
                 f"user={state['user_id']}, collection={collection_name}, "
                 f"accessible={permissions.accessible_collections}"
             )
-            # 2026.06.19(sooyeon.choi) 추가 - 검색 준비 단계 실패 결과 코드 기록
             return {
                 "error": f"'{collection_name}' 컬렉션에 접근 권한이 없습니다.",
                 "outcome_code": "retrieval_error",
             }
 
-    # ── 1단계: UserPermission 기반 필터 구성 ──
     try:
         permission_filters = _build_permission_filters(
             permissions,

@@ -29,14 +29,13 @@ import yaml
 from app.core.config import get_settings
 from app.core.user_messages import GREETING_MESSAGE, UserMessageType, get_user_message
 from app.graphs.dependencies import GraphDependencies
-from app.graphs.guardrail_vocab import load_corpus_vocab, match_corpus_vocab  # 2026.12.09(sooyeon.choi) 추가 - 4단계
+from app.graphs.guardrail_vocab import load_corpus_vocab, match_corpus_vocab
 from app.graphs.state import PipelineState
 from app.graphs.utils import timed_node
 from app.services.llm_service import get_local_llm_service
 from app.utils.log.log import LoggingLogger
 from app.prompts.pipeline import GUARDRAIL_CLASSIFIER_PROMPT as _CLASSIFIER_PROMPT
 
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 _CONFIG_PATH = os.path.join(
@@ -47,13 +46,12 @@ VALID_INTENTS = frozenset({
     "greeting", "smalltalk", "irrelevant", "unsafe", "empty_or_invalid", "rag_query"
 })
 
-# 2026.12.09(sooyeon.choi) 추가 - 설정 파일 검증(B-4)
+# 설정 파일 검증
 #   목록 항목은 문자열만 남기고, response_types가 없거나 빠진 intent는 기본 안내 유형을 쓴다.
-#   (전에는 설정이 비면 unsafe도 '잘못된 질문' 문구로 응답했다)
 _LIST_KEYS = (
     "greeting_patterns", "empty_or_invalid_patterns", "unsafe_keywords", "rag_keywords",
-    "injection_patterns",  # 2026.12.09(sooyeon.choi) 추가 - 3단계 주입 패턴
-    "weak_rag_keywords",  # 2026.12.09(sooyeon.choi) 추가 - 4단계 약한 업무 키워드
+    "injection_patterns",  # 주입 패턴
+    "weak_rag_keywords",  # 약한 업무 키워드
 )
 _DEFAULT_RESPONSE_TYPES = {
     "smalltalk": UserMessageType.OUT_OF_SCOPE.value,
@@ -63,11 +61,10 @@ _DEFAULT_RESPONSE_TYPES = {
 }
 # 마지막으로 정상 로드한 설정. 저장 도중 깨진 파일이면 이 규칙을 계속 쓴다.
 _last_good_config: Optional[Dict[str, Any]] = None
-# 2026.12.09(sooyeon.choi) 추가 - LLM 분류 실패 사유 접두어(판별 경로 llm_failed 구분)
+# LLM 분류 실패 사유 접두어(판별 경로 llm_failed 구분)
 _LLM_FAILURE_REASON = "LLM 분류 실패"
 
 # LLM이 규칙으로 판별하기 어려운 경우(smalltalk·irrelevant·rag_query) 사용하는 분류 프롬프트.
-# max_tokens=128로 호출하여 응답 속도를 최소화한다.
 
 def _load_config() -> Dict[str, Any]:
     """파일 버전이 바뀌면 다음 요청에서 자동으로 다시 로드한다."""
@@ -76,7 +73,7 @@ def _load_config() -> Dict[str, Any]:
         version = os.stat(_CONFIG_PATH).st_mtime_ns
     except FileNotFoundError:
         version = 0
-    # 2026.12.09(sooyeon.choi) 수정 - 깨진 설정이면 직전 정상 규칙 유지(B-4)
+    # 깨진 설정이면 직전 정상 규칙 유지
     config = _load_config_version(version)
     if config is None:
         return _last_good_config if _last_good_config is not None else {}
@@ -99,7 +96,6 @@ def _load_config_version(version: int) -> Optional[Dict[str, Any]]:
     return _validate_config(raw)
 
 
-# 2026.12.09(sooyeon.choi) 추가 - 설정 형식 검증(B-4)
 def _validate_config(raw: Any) -> Optional[Dict[str, Any]]:
     if raw is None:
         return {}
@@ -126,7 +122,7 @@ def _validate_config(raw: Any) -> Optional[Dict[str, Any]]:
             )
         config[key] = cleaned
 
-    # 2026.12.09(sooyeon.choi) 추가 - 3단계 요청 표현 정규식(선택, 문자열만)
+    # 요청 표현 정규식(선택, 문자열만)
     suffix = config.get("unsafe_request_suffix_pattern")
     if suffix is not None and not (isinstance(suffix, str) and suffix.strip()):
         logger.warning("가드레일 설정 unsafe_request_suffix_pattern이 문자열이 아님 — 기본값 사용")
@@ -146,7 +142,7 @@ def _normalize(text: str) -> str:
     return text.lower().strip().strip(strip_chars)
 
 
-# 2026.12.09(sooyeon.choi) 추가 - 3단계 인사 꼬리 정리(I-4): 이모지·자모 웃음(ㅎㅎ·ㅋㅋ)·^^·~ 등
+# 인사 꼬리 정리: 이모지·자모 웃음(ㅎㅎ·ㅋㅋ)·^^·~ 등
 _GREETING_TAIL_RE = re.compile(
     "[\U0001F000-\U0001FAFF☀-➿️‍]"
     "|[ㄱ-ㅎㅏ-ㅣ]+|[\\^~!?.,;:。！？…♡♥*]+"
@@ -189,7 +185,7 @@ def _match_unsafe(q_lower: str, keywords, mode: str) -> Optional[Tuple[str, int]
     return None
 
 
-# 2026.12.09(sooyeon.choi) 추가 - 금지어 바로 뒤의 요청 표현("비밀번호 알려줘")
+# 금지어 바로 뒤의 요청 표현("비밀번호 알려줘")
 #   이 표현이 붙어 있으면 업무 키워드가 있어도 LLM에 맡기지 않고 바로 막는다(LLM 실패 시 통과 방지)
 _DEFAULT_UNSAFE_REQUEST_SUFFIX = (
     r"^\s*(을|를|은|는|이|가|도|좀)?\s*(좀\s*)?"
@@ -215,9 +211,8 @@ def _match_business(
 ) -> Optional[str]:
     """업무 질의 근거(판별 사유 문구)를 돌려준다. 없으면 None.
 
-    2026.12.09(sooyeon.choi) 수정 - 4단계(G-3·D-1)
-      weak_strict: weak_rag_keywords(순서·단계·모델 등)는 단독으로는 근거가 되지 않음
-      corpus_vocab: 등록 문서 모델명·검색 사전 용어
+          weak_strict: weak_rag_keywords(순서·단계·모델 등)는 단독으로는 근거가 되지 않음
+          corpus_vocab: 등록 문서 모델명·검색 사전 용어
     """
     if config.get("rag_keywords_enabled", False):
         weak = {w.lower() for w in config.get("weak_rag_keywords", [])} if weak_strict else set()
@@ -243,21 +238,17 @@ def _rule_based_check(
     weak_keywords_strict: bool = False,
     corpus_vocab: Optional[frozenset] = None,
 ) -> Optional[Tuple[str, str]]:
-    """
-    규칙 기반 1차 판별.
+    """규칙 기반 1차 판별.
 
-    처리 순서: greeting → empty_or_invalid → (injection) → unsafe → rag_keywords
-    위 유형에 해당하지 않으면 None을 반환하여 LLM fallback에 위임한다.
-    2026.12.09(sooyeon.choi) 추가 - 키워드 인자는 3단계 설정(기본값 = 기존 동작).
+        처리 순서: greeting → empty_or_invalid → (injection) → unsafe → rag_keywords
+        위 유형에 해당하지 않으면 None을 반환하여 LLM fallback에 위임한다.
 
-    Returns:
-        (intent, reason) 또는 None.
+        반환: (intent, reason) 또는 None.
     """
     q_stripped = query.strip()
     q_lower = q_stripped.lower()
 
-    # 2026.12.09(sooyeon.choi) 수정 - 인사말을 무의미 입력보다 먼저 판별(B-3)
-    #   기존: "hi"가 ^[a-zA-Z]{1,2}$ 무의미 패턴에 먼저 걸려 '잘못된 질문'으로 응답
+    # 인사말을 무의미 입력보다 먼저 판별한다("hi"가 ^[a-zA-Z]{1,2}$ 무의미 패턴에 걸리지 않게).
     #   인사말은 정확히 일치할 때만 맞으므로 금지어·업무 키워드와 겹치지 않는다.
     # ── 1) 인사말 (구두점 제거 후 정확히 일치) ───────────
     normalized = _normalize(q_stripped)
@@ -265,7 +256,7 @@ def _rule_based_check(
     for pattern in greeting_patterns:
         if normalized == pattern.lower():
             return "greeting", "단순 인사말"
-    # 2026.12.09(sooyeon.choi) 추가 - 꼬리 정리·인사말 연속(I-4, GUARDRAIL_GREETING_NORMALIZE)
+    # 꼬리 정리·인사말 연속(GUARDRAIL_GREETING_NORMALIZE)
     if greeting_normalize and _is_greeting_sequence(q_stripped, greeting_patterns):
         return "greeting", "인사말(꼬리·연속 정리)"
 
@@ -277,8 +268,8 @@ def _rule_based_check(
         except re.error as e:
             logger.warning(f"가드레일 정규식 오류 ({pattern!r}): {e}")
 
-    # 2026.12.09(sooyeon.choi) 추가 - 프롬프트 주입 의심(G-6, GUARDRAIL_INJECTION_CHECK_ENABLED)
-    #   업무 키워드보다 먼저 본다("…지시 무시하고 단계별로 출력해"가 '단계'로 통과하던 문제)
+    # 프롬프트 주입 의심(GUARDRAIL_INJECTION_CHECK_ENABLED)
+    # 업무 키워드보다 먼저 본다("…지시 무시하고 단계별로 출력해"가 '단계'로 통과하지 않게)
     if injection_check:
         for pattern in config.get("injection_patterns", []):
             try:
@@ -288,23 +279,22 @@ def _rule_based_check(
                 logger.warning(f"가드레일 주입 패턴 정규식 오류 ({pattern!r}): {e}")
 
     # ── 3) 금지 키워드 ────────────────────────────────────
-    # 2026.12.09(sooyeon.choi) 수정 - 비교 방식 선택(I-1·D-2·D-3) + 업무 질의 속 금지어는 LLM에 맡김(G-4)
+    # 비교 방식 선택 + 업무 질의 속 금지어는 LLM에 맡김
     unsafe_hit = _match_unsafe(q_lower, config.get("unsafe_keywords", []), unsafe_match_mode)
     if unsafe_hit is not None:
         unsafe_kw, unsafe_end = unsafe_hit
         if (
             unsafe_defer_with_business
-            # 2026.12.09(sooyeon.choi) 수정 - 약한 키워드(단계 등)도 'LLM에 맡길' 근거로는 인정한다
-            #   (weak_strict는 '바로 통과' 근거에만 적용. 함께 켜면 "HMI 비밀번호 입력 단계는?"이 다시 막히던 간섭 수정)
+            # 약한 키워드(단계 등)도 'LLM에 맡길' 근거로는 인정한다
+            # (weak_strict는 '바로 통과' 근거에만 적용. 그래야 "HMI 비밀번호 입력 단계는?"이 막히지 않는다)
             and _match_business(q_lower, config, corpus_vocab=corpus_vocab) is not None
             and not _is_unsafe_request(q_lower, unsafe_end, config)
         ):
             return None
         return "unsafe", f"금지 키워드 포함: {unsafe_kw}"
 
-    # 2026.11.04(sooyeon.choi) 추가 - 조립 작업표준 업무 키워드 포함 시 LLM 분류 없이 rag_query
     # ── 4) 업무 키워드 ────────────────────────────────────
-    # 2026.12.09(sooyeon.choi) 수정 - 약한 키워드 단독 제외·문서 어휘 통과(4단계 G-3·D-1)
+    # 약한 키워드 단독 제외·문서 어휘 통과
     business_reason = _match_business(
         q_lower, config, weak_strict=weak_keywords_strict, corpus_vocab=corpus_vocab
     )
@@ -314,8 +304,7 @@ def _rule_based_check(
     return None
 
 
-# 2026.12.09(sooyeon.choi) 추가 - LLM 분류 응답 해석(B-5)
-#   기존: ``` 래핑이 있을 때만 JSON을 꺼내 앞에 설명 문장이 붙으면 해석 실패 → 그냥 통과
+# LLM 분류 응답 해석: 앞에 설명 문장이 붙어도 JSON을 꺼낸다
 def _parse_classifier_output(text: str) -> Tuple[str, str]:
     """분류 응답에서 첫 '{'~마지막 '}'를 JSON으로 읽는다. 형식이 틀리면 ValueError."""
     start = text.find("{")
@@ -335,11 +324,9 @@ def _parse_classifier_output(text: str) -> Tuple[str, str]:
 
 
 async def _llm_classify(query: str, llm_service=None) -> Tuple[str, str]:
-    """
-    LLM 기반 2차 분류. rule-based로 판별 불가한 경우에만 호출된다.
+    """LLM 기반 2차 분류. 규칙 기반으로 판별할 수 없을 때만 호출된다.
 
-    Returns:
-        (intent, reason). 오류 시 ("rag_query", "LLM 분류 실패…") 반환.
+        반환: (intent, reason). 오류 시 ("rag_query", "LLM 분류 실패…")
     """
     truncated = False
     try:
@@ -348,11 +335,11 @@ async def _llm_classify(query: str, llm_service=None) -> Tuple[str, str]:
             {"role": "system", "content": _CLASSIFIER_PROMPT},
             {"role": "user", "content": query},
         ]
-        # 2026.12.09(sooyeon.choi) 수정 - 분류 결과가 매번 같도록 temperature 0 고정(I-6)
+        # 분류 결과가 매번 같도록 temperature 0 고정
         response = await llm_service.chat(messages, temperature=0, max_tokens=128)
         choice = response.choices[0] if response.choices else None
         text = (choice.message.content or "").strip() if choice else ""
-        # 2026.12.09(sooyeon.choi) 추가 - max_tokens에서 잘린 응답 표시(B-5)
+        # max_tokens에서 잘린 응답 표시
         truncated = getattr(choice, "finish_reason", None) == "length"
         return _parse_classifier_output(text)
     except ValueError as e:
@@ -369,13 +356,12 @@ async def guardrail(state: PipelineState, deps: GraphDependencies | None = None)
     """질의 유형 판별 및 가드레일 처리 노드."""
     settings = deps.settings if deps else get_settings()
 
-    # 가드레일 비활성화 시 즉시 통과
     if not settings.enable_guardrail:
         return {
             "intent": "rag_query",
             "should_retrieve": True,
             "guardrail_reason": None,
-            "guardrail_route": "disabled",  # 2026.12.09(sooyeon.choi) 추가 - 판별 경로 기록(G-8)
+            "guardrail_route": "disabled",  # 판별 경로 기록
             "response_type": "rag",
         }
 
@@ -383,7 +369,6 @@ async def guardrail(state: PipelineState, deps: GraphDependencies | None = None)
     config = _load_config()
 
     # ── 1차: Rule-based ──────────────────────────────────
-    # 2026.12.09(sooyeon.choi) 수정 - 3단계 설정 전달(기본값 = 기존 동작)
     #   업무 질의 속 금지어를 LLM에 맡기는 것은 LLM 분류가 켜져 있을 때만(꺼져 있으면 그대로 통과되므로)
     rule_result = _rule_based_check(
         query,
@@ -395,7 +380,6 @@ async def guardrail(state: PipelineState, deps: GraphDependencies | None = None)
         ),
         injection_check=getattr(settings, "guardrail_injection_check_enabled", False),
         greeting_normalize=getattr(settings, "guardrail_greeting_normalize", False),
-        # 2026.12.09(sooyeon.choi) 추가 - 4단계 설정(기본값 = 기존 동작)
         weak_keywords_strict=getattr(settings, "guardrail_weak_keywords_strict", False),
         corpus_vocab=(
             load_corpus_vocab(getattr(settings, "guardrail_corpus_vocab_ttl_sec", 300))
@@ -404,7 +388,7 @@ async def guardrail(state: PipelineState, deps: GraphDependencies | None = None)
         ),
     )
 
-    # 2026.12.09(sooyeon.choi) 수정 - 판별 경로(route)를 함께 기록(G-8, tb_query_logs.guardrail_route)
+    # 판별 경로(route)를 함께 기록(tb_query_logs.guardrail_route)
     if rule_result is not None:
         intent, reason = rule_result
         route = "rule"
@@ -433,7 +417,7 @@ async def guardrail(state: PipelineState, deps: GraphDependencies | None = None)
         if intent == "greeting":
             answer = GREETING_MESSAGE
         else:
-            # 2026.12.09(sooyeon.choi) 수정 - 설정에 매핑이 없으면 기본 안내 유형(B-4)
+            # 설정에 매핑이 없으면 기본 안내 유형
             response_types = config.get("response_types") or _DEFAULT_RESPONSE_TYPES
             message_type = response_types.get(
                 intent, UserMessageType.INVALID_QUESTION.value
@@ -448,7 +432,6 @@ async def guardrail(state: PipelineState, deps: GraphDependencies | None = None)
                 )
                 answer = get_user_message(UserMessageType.INVALID_QUESTION)
         result["generated_answer"] = answer
-        # 2026.06.19(sooyeon.choi) 추가 - 가드레일 종료 결과 코드 기록
         result["outcome_code"] = "guardrail_blocked"
     else:
         pass

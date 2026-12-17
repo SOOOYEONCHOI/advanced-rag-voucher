@@ -1,4 +1,4 @@
-# 2026.06.16(sooyeon.choi) 추가 - SCR-006 사용자 통계 대시보드 API
+# 사용자 통계 대시보드 API
 """
 사용자 전용 통계 API (본인 데이터만 반환).
 
@@ -26,11 +26,9 @@ router = APIRouter(prefix="/stats", tags=["User Statistics"])
 
 _stats = StatsService()
 
-# 2026.06.19(sooyeon.choi) 추가 - 모든 사용자 통계 API에 user_access 인증 적용
-
 @router.get("/me/summary", response_model=UserSummaryResponse)
 async def get_my_summary(
-    # 2026.06.19(sooyeon.choi) 추가 - 허용 통계 기간만 FastAPI 단계에서 검증
+    # 허용 통계 기간만 FastAPI 단계에서 검증
     period: StatsPeriodValue = Query(default="7"),
     current_user: dict = Depends(get_current_user),
 ):

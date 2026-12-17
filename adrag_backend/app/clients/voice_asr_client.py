@@ -1,4 +1,4 @@
-"""OpenAI transcription API client for the dedicated Qwen3-ASR vLLM server."""
+"""Qwen3-ASR 전용 vLLM 서버의 OpenAI transcription API 클라이언트."""
 
 from typing import Optional
 
@@ -9,7 +9,7 @@ from app.core.http import get_shared_async_client
 
 
 class VoiceAsrError(RuntimeError):
-    """Raised when the ASR server cannot return a usable transcription."""
+    """ASR 서버가 쓸 수 있는 전사 결과를 돌려주지 못할 때 발생한다."""
 
 
 class VoiceAsrClient:

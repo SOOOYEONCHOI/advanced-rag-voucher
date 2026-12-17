@@ -1,12 +1,7 @@
-"""
-LLM 프로바이더 레지스트리.
+"""LLM 프로바이더 레지스트리.
 
-2026.07.16(sooyeon.choi) 추가 - 3단계 리팩토링: 인터페이스 도입
-  기존: generate_answer 노드 내부에 `state.get("llm_provider") == "openai"` 문자열
-        분기가 있어 프로바이더 추가마다 노드 수정이 필요했음.
-  변경: 이름→팩토리 레지스트리로 분리. Gemini/Claude 등 신규 프로바이더는
-        LLMProvider 계약을 만족하는 서비스 작성 + register_llm_provider() 등록만으로
-        노드 수정 없이 편입된다. (SFR-025 Multi LLM Routing의 기반)
+이름→팩토리 레지스트리로 프로바이더를 고른다. 새 프로바이더는 LLMProvider 계약을
+만족하는 서비스를 작성하고 register_llm_provider()로 등록하면 노드 수정 없이 편입된다.
 """
 
 from typing import Any, Callable, Dict, Optional
@@ -67,8 +62,6 @@ def resolve_llm_from_state(state: Any, settings: Settings) -> LLMProvider:
         )
     return create_llm_provider("local", settings)
 
-
-# ── 기본 프로바이더 등록 ──────────────────────────────────────────────────────
 
 def _local_factory(settings: Settings, model: Optional[str], api_key: Optional[str]) -> LLMProvider:
     # 설정이 고정된 로컬 vLLM은 싱글턴 재사용 (객체 생성 오버헤드 제거)

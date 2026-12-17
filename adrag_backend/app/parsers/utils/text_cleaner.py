@@ -7,9 +7,8 @@ import html
 import re
 
 
-# 2026.12.16(sooyeon.choi) 추가 - 법령 개정 표기(<개정 …>, <신설 …>, <삭제 …>, <전문개정 …>)와
+# 법령 개정 표기(<개정 …>, <신설 …>, <삭제 …>, <전문개정 …>)와
 # 부칙 공포번호(<제30256호, 2019. 12. 24.>)는 HTML 태그로 보지 않고 꺾쇠까지 그대로 둔다.
-# (기존 [개정신설삭제전부개정]은 글자 하나를 뜻하는 문자 클래스였고, 되돌릴 때 꺾쇠를 잘라냈다)
 _REVISION_MARK = re.compile(r'<\s*(?:전부개정|전문개정|일부개정|개정|신설|삭제|제\s*\d+\s*호)[^<>\n]*>')
 _TAG_EXCEPT_BR = re.compile(r'<(?!br\s*/?>)[^>]+>', re.IGNORECASE)
 _ANY_TAG = re.compile(r'<[^>]+>')
@@ -31,19 +30,15 @@ def rm_unnecessary_char(text: str) -> str:
     """불필요 공백/개행 정리 + 특수문자 정규화 (헤더 패턴 보존)"""
     t = text
 
-    # 2026.05.22(sooyeon.choi) 추가 - HTML 엔티티 디코딩
     # Docling이 마크다운 변환 시 &lt; &gt; &amp; 등을 그대로 남기는 경우 처리.
-    # 디코딩 후 기존 법령 개정 패턴(<개정...>) 보존 로직이 정상 동작한다.
     t = html.unescape(t)
 
-    # HTML 태그 제거 (<br> 제외). 2026.12.16(sooyeon.choi) 수정 - 법령 개정 표기는 꺾쇠까지 보존
+    # HTML 태그 제거(<br> 제외). 법령 개정 표기는 꺾쇠까지 보존
     t = _remove_tags_keep_revisions(t, _TAG_EXCEPT_BR)
 
-    # NBSP, Zero-width 문자 제거
     t = t.replace("\u00a0", " ")
     t = t.replace("\u200b", "")
 
-    # 라인별 처리 (헤더 패턴 보존)
     lines = t.splitlines()
     cleaned_lines = []
     for line in lines:
@@ -70,7 +65,7 @@ _TABLE_SEPARATOR_CELL_RE = re.compile(r"^\s*(:?)-{3,}(:?)\s*$")
 
 
 def normalize_markdown_table_separators(markdown: str) -> str:
-    """Markdown table separator row의 긴 dash 구간을 최소 표현으로 축약한다."""
+    """Markdown 표 구분선 행의 긴 dash 구간을 최소 표현으로 줄인다."""
     if not markdown:
         return ""
 
@@ -117,7 +112,7 @@ def preserve_line_breaks_in_text(text: str) -> str:
     t = text.replace('<br>', '\n').replace('<br/>', '\n').replace('<br />', '\n')
     t = t.replace('<BR>', '\n').replace('<BR/>', '\n').replace('<BR />', '\n')
 
-    # 2026.12.16(sooyeon.choi) 수정 - 법령 개정 표기는 꺾쇠까지 보존하고 나머지 태그만 제거
+    # 법령 개정 표기는 꺾쇠까지 보존하고 나머지 태그만 제거
     return _remove_tags_keep_revisions(t, _ANY_TAG)
 
 
@@ -152,7 +147,7 @@ def format_table_with_line_breaks(text: str) -> str:
         is_table_line = bool(re.match(r'^\s*\|', stripped))
 
         if is_table_line:
-            # 2026.12.16(sooyeon.choi) 수정 - 표 칸 안의 법령 개정 표기도 보존
+            # 표 칸 안의 법령 개정 표기도 보존
             processed_line = _remove_tags_keep_revisions(line, _TAG_EXCEPT_BR)
             processed_line = re.sub(r' {2,}', ' ', processed_line)
             result_lines.append(processed_line)
@@ -160,6 +155,6 @@ def format_table_with_line_breaks(text: str) -> str:
             result_lines.append(preserve_line_breaks_in_text(line))
 
     result = "\n".join(result_lines)
-    # 2026.12.14(sooyeon.choi) 수정 - 문단 경계 빈 줄(\n\n)을 \n으로 줄이던 치환 삭제. 3줄 이상 빈 줄만 축약
+    # 3줄 이상 빈 줄만 축약(문단 경계 빈 줄은 유지)
     result = re.sub(r'\n{3,}', '\n\n', result)
     return result

@@ -1,14 +1,13 @@
 """테스트셋 QA 자동 생성 파이프라인.
 
-흐름: 청크 샘플링 → 유형별 LLM QA 생성 (JSON 강제) → 자립성 필터
-      → self-validation (검색 rank 기록) → ①축 한국어 세그먼트 자동 태깅 → DB 저장
+흐름: 청크 샘플링 → 유형별 LLM QA 생성(JSON 강제) → 자립성 필터
+      → self-validation(검색 rank 기록) → ①축 한국어 세그먼트 자동 태깅 → DB 저장
 
-2026.11.19(sooyeon.choi) 추가 - gen_config.generation_mode
-  - typed(기본·기존): 사실·절차·비교·멀티홉 유형 비율로 생성
+gen_config.generation_mode
+  - typed(기본): 사실·절차·비교·멀티홉 유형 비율로 생성
   - law_article / single_section: 유형 구분 없이 단일 출처(청크 1개)로 생성 (single_source.py)
 
 라우터에서 start_generation()으로 백그라운드 실행된다.
-(reference app/evaluation/dataset/generator.py 이식 + import 경로 적응 + ①축 자동 태깅)
 """
 
 import asyncio
@@ -28,7 +27,7 @@ from app.evaluation.dataset.prompts import (
     has_deictic_reference,
 )
 from app.evaluation.dataset.sampler import sample_chunks, sample_multihop_pairs
-from app.evaluation.dataset import single_source as ss  # 2026.11.19(sooyeon.choi) 추가
+from app.evaluation.dataset import single_source as ss
 from app.evaluation.dataset.validator import self_validate
 from app.repositories.evaluation_repository import EvalRepository
 from app.utils.log.log import LoggingLogger
@@ -48,7 +47,7 @@ _SINGLE_TYPES = ("factual", "procedural", "comparative")
 # 최초 생성 실패·지시어 질문 제외 시 같은 작업을 다시 생성하는 최대 라운드 수
 _MAX_GENERATION_ROUNDS = 3
 
-# ①축 — 한국어 검색 취약 세그먼트 자동 태깅 패턴 (설계서 4.1)
+# ①축 — 한국어 검색 취약 세그먼트 자동 태깅 패턴
 _ABBREVIATION_TOKENS = ["PSM", "MSDS", "LOTO", "TBM", "SDS", "RA", "GHS", "KOSHA"]
 _LEGAL_MARKERS = ["조", "법", "시행령", "시행규칙", "별표", "부칙"]
 _COMPOUND_MARKERS = ["위험성평가", "공정안전관리", "안전보건관리책임자", "작업환경측정", "밀폐공간"]
@@ -80,7 +79,7 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
         if not collection_name:
             repo.update_dataset_status(dataset_id, "failed", "컬렉션(qdrant_name)을 찾을 수 없습니다")
             return
-        # 2026.11.19(sooyeon.choi) 추가 - 단일 출처 생성(법령 조항 / 일반 문서)은 별도 흐름
+        # 단일 출처 생성(법령 조항 / 일반 문서)은 별도 흐름
         if gen_config.get("generation_mode") in ss.SINGLE_SOURCE_MODES:
             await _run_single_source_generation(repo, dataset_id, dataset, collection_name, gen_config)
             return
@@ -94,7 +93,6 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
         llm_backend = gen_config.get("llm_backend", "vllm")
         sampling_seed = int(gen_config.get("sampling_seed", _DEFAULT_SAMPLING_SEED))
 
-        # 1) 청크 수집 + 샘플링
         store = EvalChunkStore()
         all_chunks = await store.scroll_chunks(collection_name)
         if not all_chunks:
@@ -152,7 +150,7 @@ async def _run_generation(dataset_id: int, gen_config: Dict[str, Any]) -> None:
         llm = EvalLLM(
             openai_api_key=gen_config.get("openai_api_key"),
             openai_model=gen_config.get("openai_model", "gpt-4.1-mini"),
-            # 2026.11.18(sooyeon.choi) 추가 - 선택한 vLLM 모델(주소는 라우터가 런타임 config에만 주입)
+            # 선택한 vLLM 모델(주소는 라우터가 런타임 config에만 주입)
             vllm_api_url=gen_config.get("vllm_api_url"),
             vllm_model=gen_config.get("llm_model"),
         )
@@ -322,8 +320,7 @@ async def _call_llm_for_qa(
 
 
 async def _chat_qa_json(llm: EvalLLM, prompt: str, backend: str) -> Optional[Tuple[str, str]]:
-    """QA JSON 1건 요청. 파싱 실패 시 temperature 0으로 1회 재시도.
-    2026.11.19(sooyeon.choi) 수정 - 단일 출처 생성과 공용으로 분리."""
+    """QA JSON 1건을 요청한다. 파싱 실패 시 temperature 0으로 1회 재시도한다."""
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
@@ -402,8 +399,8 @@ def _allocate_type_counts(target: int, ratio: Dict[str, int]) -> Dict[str, int]:
     return counts
 
 
-# ── 2026.11.19(sooyeon.choi) 추가 - 단일 출처 생성 (법령 조항 / 일반 문서) ─────────────
-# 설계: docs/design/reports/eval-law-testset-design-v1.0.md 3장
+# ── 단일 출처 생성(법령 조항 / 일반 문서) ─────────────
+# 설계: docs/design/reports/eval-law-testset-design-v1.0.md
 _SINGLE_SOURCE_MAX_TRIES_PER_JOB = 2   # 같은 청크로 생성 시도(단일 출처 검사 실패 시 사유를 넣어 1회 재생성)
 _SINGLE_SOURCE_MAX_SLOT_TRIES = 6      # 한 자리(slot)에서 대체 후보까지 포함한 최대 청크 수
 
@@ -563,7 +560,7 @@ async def _run_single_source_generation(
 
 
 class RegenerationError(Exception):
-    """2026.11.19(sooyeon.choi) 추가 - 다시 생성 실패(사유를 화면에 그대로 보여 준다)."""
+    """다시 생성 실패(사유를 화면에 그대로 보여 준다)."""
 
 
 def _json_value(value: Any, fallback: Any) -> Any:
@@ -583,7 +580,7 @@ async def regenerate_single_source_item(
     collection_name: str,
     gen_config: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """2026.11.19(sooyeon.choi) 추가 - '검색 확인 필요' 문항을 같은 근거 청크(같은 조항·섹션)로 다시 생성한다.
+    """'검색 확인 필요' 문항을 같은 근거 청크(같은 조항·섹션)로 다시 생성한다.
 
     - 사람이 검수 화면에서 누를 때만 1회 실행(자동 반복 없음). 근거 청크ID·근거 내용은 바꾸지 않는다.
     - 기존 질문을 "이미 만든 질문"으로 넣어 다른 표현·내용을 묻게 하고, 단일 출처 검사를 그대로 적용한다.

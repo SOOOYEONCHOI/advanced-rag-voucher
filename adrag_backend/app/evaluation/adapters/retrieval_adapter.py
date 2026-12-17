@@ -34,12 +34,12 @@ from app.graphs.retrieval_engine import (
 from app.utils.kiwi_tokenizer import normalize_query
 
 
-# 2026.07.28(sooyeon.choi) 수정 - 평가 Kiwi 단독 검색의 query 인코딩/Qdrant 호출 직렬화
-#   운영 RAG 검색은 이 lock을 사용하지 않으며 기존 병렬 hybrid 경로에 영향이 없다.
+# 평가 Kiwi 단독 검색의 query 인코딩/Qdrant 호출 직렬화
+# 운영 RAG 검색은 이 lock을 사용하지 않는다.
 _KIWI_EVAL_LOCK = asyncio.Lock()
 
 
-# 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+# AI+ 시험 소스 코드 확인 위치
 # [AI+ 시험] Recall@10 - 3) 시험 데이터를 입력하여 임베딩 기반 의미 검색과 BM25 기반 키워드 검색을 수행하는 코드 (② LLM 재작성 없이 시험 질의 원문으로 의미·키워드 검색 입력 구성)
 # [AI+ 시험] NDCG@5 - 3) 시험 데이터를 입력하여 임베딩 기반 의미 검색과 BM25 기반 키워드 검색을 수행하는 코드 (② LLM 재작성 없이 시험 질의 원문으로 의미·키워드 검색 입력 구성)
 def _build_eval_query_bundle(query: str) -> QueryBundle:
@@ -58,12 +58,11 @@ def _build_eval_query_bundle(query: str) -> QueryBundle:
         bm42_queries=[query, normalized] if normalized != query else [query],
     )
 
-# 검색 채널 어댑터
 class EvalRetriever:
     """RetrieverPort 구현 — 채널별 독립 검색 + 운영 방식과 동일한 병합 검색."""
 
     def __init__(self) -> None:
-        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # AI+ 시험 소스 코드 확인 위치
         # [AI+ 시험] Recall@10 - 2) 임베딩 모델 및 하이브리드 검색에 필요한 구성 요소를 불러오는 코드 (② 검색기가 Qdrant 벡터 DB·임베딩 모델 클라이언트를 받아 옴)
         # [AI+ 시험] NDCG@5 - 2) 임베딩 모델 및 Reranker 모델을 불러오는 코드 (② 검색기가 임베딩 모델 클라이언트를 받아 옴)
         self._vector_repo = get_vector_repo()
@@ -87,13 +86,10 @@ class EvalRetriever:
         top_k: int,
         collection_name: str,
     ) -> List[SearchHit]:
-        """채널 단독 검색.
+        """채널 단독 검색. kiwi_bm25는 운영과 같은 Qdrant 네이티브 sparse 경로로 측정한다.
 
-        2026.07.23(sychoi) 수정 - kiwi_bm25는 운영과 동일한 Qdrant 네이티브 sparse 경로로 측정한다.
-        기존에는 legacy KiwiBm25Channel(vector_repo.search_bm25)을 호출했는데, 이 경로는
-        MatchText 프리필터가 토큰을 AND로 묶어 다중 토큰 질의에서 후보가 0건이 되어
-        지표가 항상 0에 수렴했다(운영 기본값 retrieval_engine="qdrant_hybrid"는 이 경로를
-        사용하지 않으므로 서비스 품질과 무관한 측정 오류였다).
+                legacy KiwiBm25Channel(vector_repo.search_bm25)은 MatchText 프리필터가 토큰을 AND로 묶어
+                다중 토큰 질의에서 후보가 0건이 되므로 쓰지 않는다.
         """
         if channel == "kiwi_bm25":
             return await self._search_sparse_only(query, top_k, collection_name)
@@ -115,8 +111,7 @@ class EvalRetriever:
         """Kiwi BM25 named sparse vector를 RRF 없이 직접 검색한다."""
         bundle = _build_eval_query_bundle(query)
 
-        # 2026.07.28(sooyeon.choi) 수정 - Dense+RRF 우회를 제거하고 평가에서만
-        #   Qdrant kiwi_bm25 named sparse vector를 직접 조회한다.
+        # 평가에서만 Qdrant kiwi_bm25 named sparse vector를 직접 조회한다.
         async with _KIWI_EVAL_LOCK:
             sparse_query = await asyncio.to_thread(
                 get_kiwi_bm25_encoder().encode_query, bundle.kiwi_bm25_query
@@ -146,7 +141,7 @@ class EvalRetriever:
         query_type = classify_query_type({})  # 평가는 전처리 없이 기본 분류 사용
 
         if settings.retrieval_engine == "qdrant_hybrid":
-            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # AI+ 시험 소스 코드 확인 위치
             # [AI+ 시험] Recall@10 - 3) 시험 데이터를 입력하여 임베딩 기반 의미 검색과 BM25 기반 키워드 검색을 수행하는 코드 (③ 운영 챗봇과 같은 하이브리드 검색 함수 호출)
             # [AI+ 시험] NDCG@5 - 3) 시험 데이터를 입력하여 임베딩 기반 의미 검색과 BM25 기반 키워드 검색을 수행하는 코드 (② 운영 챗봇과 같은 하이브리드 검색 함수 호출)
             merged = await _search_qdrant_hybrid(
@@ -171,7 +166,7 @@ class EvalRetriever:
                 channel_results, profile=profile_def, k=settings.hybrid_rrf_k
             )
 
-        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # AI+ 시험 소스 코드 확인 위치
         # [AI+ 시험] Recall@10 - 4) 검색 결과를 통합하여 질의별 상위 10개 문서 청크를 추출하는 코드 (③ 통합 순위에서 질의별 상위 10개(top_k) 청크 추출)
         boosted = apply_soft_boost(merged, {"keywords": []})
         # [AI+ 시험] Recall@10 - 4) 검색 결과를 통합하여 질의별 상위 10개 문서 청크를 추출하는 코드

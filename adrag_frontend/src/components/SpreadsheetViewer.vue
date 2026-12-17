@@ -49,6 +49,7 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { chatApi } from '../api/chatApi';
 import { vDialogFocus } from '../utils/dialogKeydown';
 import { createSafeExcelCopy } from '../utils/sanitizeExcelWorkbook';
+import { formatSourceRange } from '../utils/textFormat';
 
 const emit = defineEmits(['toast']);
 const isOpen = ref(false);
@@ -61,7 +62,7 @@ const documentId = ref('');
 const filename = ref('');
 let loadVersion = 0;
 
-const locationLabel = computed(() => [citation.value?.sheet_name, citation.value?.source_range].filter(Boolean).join(' · ') || '원본 Excel');
+const locationLabel = computed(() => [citation.value?.sheet_name, formatSourceRange(citation.value?.source_range)].filter(Boolean).join(' · ') || '원본 Excel');
 
 const revokePreviewUrl = () => {
   if (!previewUrl.value) return;

@@ -9,7 +9,7 @@ class UserMessageType(str, Enum):
     SECURITY_BLOCKED = "security_blocked"
     INVALID_QUESTION = "invalid_question"
     TEMPORARY_ERROR = "temporary_error"
-    # 2026.11.11(sooyeon.choi) 추가 - 검색 준비 단계 오류를 원인별로 안내(전에는 모두 TEMPORARY_ERROR)
+    # 검색 준비 단계 오류를 원인별로 안내
     PERMISSION_DENIED = "permission_denied"
     COLLECTION_UNAVAILABLE = "collection_unavailable"
 

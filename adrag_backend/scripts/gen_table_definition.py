@@ -1,4 +1,4 @@
-"""테이블 정의서(docs/design/03_테이블_정의서_현행_v1.0.md) 생성 (2026.10.16 추가).
+"""테이블 정의서(docs/design/03_테이블_정의서_현행_v1.0.md)를 생성한다.
 
 DB 카탈로그(컬럼·타입·제약·인덱스)는 접속한 DB에서 읽고, 테이블·컬럼 설명은 아래 사전(T, C)에서 가져온다.
 스키마(Alembic 리비전)를 바꾸면 사전에 설명을 추가하고 다시 실행한다. 접속 정보는 .env의 POSTGRES_*(값은 출력하지 않음).
@@ -99,8 +99,8 @@ for t, c, typ, null, default, pos in conn.execute(
 ident = {(t, c) for t, c in conn.execute(
     "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema='public' AND is_identity='YES'")}
 cons = defaultdict(list)
-# 2026.10.16 수정 - 제약이 실제로 걸린 컬럼(conkey)을 함께 읽는다. CHECK를 텍스트 검색으로 컬럼에 붙이면
-#   다른 컬럼 CHECK의 '::text' 캐스트가 `text` 컬럼에 잘못 붙는다(05 보완안 작업 중 발견).
+# 제약이 실제로 걸린 컬럼(conkey)을 함께 읽는다. CHECK를 텍스트 검색으로 컬럼에 붙이면
+# 다른 컬럼 CHECK의 '::text' 캐스트가 `text` 컬럼에 잘못 붙는다.
 constraint_columns: dict[tuple[str, str], set[str]] = {}
 for t, name, ctype, definition, columns in conn.execute(
     """SELECT rel.relname, con.conname, con.contype, pg_get_constraintdef(con.oid),
@@ -130,7 +130,7 @@ def col_keys(t):
         elif ctype == "u" and len(cs) == 1:
             uq.update(cs)
         elif ctype == "f":
-            # 2026.10.16 수정 - 복합 FK((document_id, version_no) → tb_document_versions) 지원
+            # 복합 FK((document_id, version_no) → tb_document_versions) 지원
             m = re.search(r"REFERENCES (\w+)\(([^)]*)\)(.*)", d)
             rule = "CASCADE" if "CASCADE" in m.group(3) else "SET NULL" if "SET NULL" in m.group(3) else "RESTRICT" if "RESTRICT" in m.group(3) else "NO ACTION"
             ref_cols = [x.strip() for x in m.group(2).split(",")]
@@ -152,7 +152,7 @@ def checks_for(t, c):
     for name, ctype, d in cons[t]:
         if ctype == "c" and c in constraint_columns.get((t, name), set()):
             body = d[len("CHECK "):]
-            # 2026.10.16 수정 - 여러 컬럼에 걸친 CHECK는 칸에는 이름만, 전체 식은 표 아래(multi_checks)에 1회
+            # 여러 컬럼에 걸친 CHECK는 칸에는 이름만, 전체 식은 표 아래(multi_checks)에 1회
             if len(constraint_columns.get((t, name), set())) > 1 and "ANY" not in body:
                 out.append(f"`{name}`")
                 continue

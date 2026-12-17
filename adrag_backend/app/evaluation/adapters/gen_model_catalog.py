@@ -1,6 +1,5 @@
 """데이터셋 생성용 vLLM 모델 목록.
 
-2026.11.18(sooyeon.choi) 추가 - 데이터셋 생성 시 vLLM에 띄워진 모델 중 선택(예: Gemma-4-31B 8112)
   - 후보: 챗봇 기본 LLM(VLLM_API_URL·VLLM_MODEL_NAME) + EVAL_GEN_VLLM_MODELS("모델명=주소" 쉼표 구분)
   - 켜짐 여부는 각 서버 /v1/models 응답에 그 모델명이 있는지로 판단
   - 서버 주소는 화면에 보내지 않는다. 생성 요청의 모델명으로 서버에서 다시 찾는다

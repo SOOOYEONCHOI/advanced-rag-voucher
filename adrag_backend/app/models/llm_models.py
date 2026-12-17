@@ -8,8 +8,6 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
-# ── 요청 모델 ────────────────────────────────────────────
-
 
 class ChatMessage(BaseModel):
     """단일 채팅 메시지."""
@@ -38,8 +36,6 @@ class SimpleMessageRequest(BaseModel):
     temperature: Optional[float] = None
     max_tokens: Optional[int] = None
 
-
-# ── 응답 모델 ────────────────────────────────────────────
 
 
 class SimpleMessageResponse(BaseModel):

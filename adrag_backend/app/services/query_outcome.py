@@ -1,4 +1,4 @@
-"""RAG query outcome helpers."""
+"""RAG 질의 결과 코드 보조 함수."""
 
 from typing import Any, Mapping
 
@@ -16,7 +16,6 @@ VALID_QUERY_OUTCOMES = frozenset({
 })
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 파이프라인 최종 상태의 통계 결과 코드 확정
 def resolve_query_outcome(result: Mapping[str, Any]) -> str:
     explicit = result.get("outcome_code")
     if explicit in VALID_QUERY_OUTCOMES:

@@ -1,8 +1,8 @@
-"""일반 엑셀(SOP가 아닌 통합 문서) 표 처리 (2026.12.10 일반 엑셀 자동 분기, F-3-01 / R2-1).
+"""일반 엑셀(SOP가 아닌 통합 문서) 표 처리.
 
 설계: docs/design/엑셀_일반엑셀_분기_설계_v1.0.md
 
-- excel_ingest(추출 규칙)는 수정하지 않는다(절대 규칙 5). parse_workbook 결과의 시트 유형으로 문서를 판정하고,
+- excel_ingest(추출 규칙)는 수정하지 않는다. parse_workbook 결과의 시트 유형으로 문서를 판정하고,
   general 문서는 ``table_section`` 청크만 이 모듈이 다시 만든다(안내 도형·체크박스·사진 청크는 그대로).
 - 청크 dict 모양·content_type·meta.rows는 excel_ingest의 table_section과 같다
   → 사진 연결(excel_images)·긴 청크 분할(excel_chunks)·출처 표시가 수정 없이 동작한다.

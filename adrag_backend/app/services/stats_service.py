@@ -1,9 +1,4 @@
-"""
-통계 서비스 — SCR-006 통계 대시보드.
-
-# 2026.06.09(sooyeon.choi) 추가 - estimate_cost 정적 메서드 (Step 6 rag_service 연동용)
-# 2026.06.16(sooyeon.choi) 추가 - 관리자/사용자 집계 메서드 추가 (StatsRepository 기반)
-"""
+"""통계 대시보드 서비스."""
 
 from datetime import datetime, timedelta
 from math import ceil
@@ -45,11 +40,9 @@ class StatsService:
         ct = completion_tokens or 0
         return round(pt / 1000 * pricing["input"] + ct / 1000 * pricing["output"], 6)
 
-    # ── 관리자 대시보드 ──────────────────────────────────────────────────────
-
     def get_admin_summary(self, period: StatsPeriodValue) -> Dict[str, Any]:
         """관리자 요약 지표를 반환한다."""
-        # 2026.06.19(sooyeon.choi) 추가 - 공통 KST 기간과 증감 계산 적용
+        # 공통 KST 기간과 증감 계산 적용
         period_range = resolve_stats_period(period)
         start = period_range.start.isoformat(timespec="seconds")
         end = period_range.end.isoformat(timespec="seconds")
@@ -140,7 +133,6 @@ class StatsService:
             ),
         }
 
-    # 2026.06.19(sooyeon.choi) 추가 - 관리자 주의 질의 페이지 응답
     def get_admin_flagged_queries(
         self,
         period: StatsPeriodValue,
@@ -213,7 +205,6 @@ class StatsService:
             user_id,
         )
         top_count = rows[0]["count"] if rows else 0
-        # 2026.06.19(sooyeon.choi) 추가 - 키워드 순위와 1위 기준 막대 비율 계산
         return [
             {
                 "rank": index,
@@ -260,7 +251,6 @@ class StatsService:
             limit,
             user_id,
         )
-        # 2026.06.19(sooyeon.choi) 추가 - 화면 표시용 주의 유형과 라벨 구성
         result = []
         for row in rows:
             issue_types = []
@@ -297,7 +287,6 @@ class StatsService:
         period: StatsPeriodValue,
     ) -> Dict[str, Any]:
         """부서별 질의수·비중·만족도 (관리자 전용)."""
-        # 2026.06.19(sooyeon.choi) 추가 - 부서 현황 응답 계약 적용
         period_range = resolve_stats_period(period)
         items = self.repo.department_usage(
             period_range.start.isoformat(timespec="seconds"),
@@ -313,7 +302,6 @@ class StatsService:
 
     def get_department_weekly_trend(self, weeks: int = 4) -> Dict[str, Any]:
         """부서별 주간 질의 추이 (관리자 전용)."""
-        # 2026.06.19(sooyeon.choi) 추가 - 주간 추이 전용 서비스 분리
         return self.repo.department_weekly_trend(weeks)
 
     def get_top_users(
@@ -328,7 +316,6 @@ class StatsService:
             period_range.end.isoformat(timespec="seconds"),
             limit,
         )
-        # 2026.06.19(sooyeon.choi) 추가 - 사용자 활동 순위 응답에 rank 부여
         return [
             {"rank": rank, **row}
             for rank, row in enumerate(rows, start=1)
@@ -340,7 +327,6 @@ class StatsService:
         page_size: int = 20,
     ) -> Dict[str, Any]:
         """장기간 미참조 문서 목록 (관리자 전용)."""
-        # 2026.06.19(sooyeon.choi) 추가 - 관리자 문서 상태 요약·페이지 응답
         now = datetime.now(KST)
         uncited_before = (
             now - timedelta(days=self._settings.stats_dead_days)
@@ -389,15 +375,12 @@ class StatsService:
             },
         }
 
-    # ── 사용자 대시보드 ──────────────────────────────────────────────────────
-
     def get_user_summary(
         self,
         period: StatsPeriodValue,
         user_id: str,
     ) -> Dict[str, Any]:
         """요약 카드 4종: 내 총 질의수, 내 활동 일수, 내 만족도, 내 답변 성공률 + 증감."""
-        # 2026.06.19(sooyeon.choi) 추가 - 사용자 요약에 공통 기간·증감 단위 적용
         period_range = resolve_stats_period(period)
         start = period_range.start.isoformat(timespec="seconds")
         end = period_range.end.isoformat(timespec="seconds")

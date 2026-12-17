@@ -1,4 +1,4 @@
-# 2026.06.16(sooyeon.choi) 추가 - SCR-006 통계 대시보드 집계 전담 Repository
+# 통계 대시보드 집계 전담 Repository
 """
 통계 집계 Repository — tb_query_logs, tb_query_citations, tb_users, tb_documents JOIN.
 
@@ -15,7 +15,7 @@ from app.repositories.database import get_database_manager
 
 logger = logging.getLogger(__name__)
 
-# 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외(통계·순위·문서 참조 집계 공통 조건)
+# 시험용 일괄 질의(batch_eval) 제외(통계·순위·문서 참조 집계 공통 조건)
 BATCH_EVAL_EXCLUDE = "input_mode <> 'batch_eval'"
 
 KST = timezone(timedelta(hours=9))
@@ -35,8 +35,6 @@ class StatsRepository:
     def __init__(self):
         self.db = get_database_manager()
 
-    # ── 기간 필터 헬퍼 ──────────────────────────────────────────────────────
-
     def _where(
         self,
         start: str,
@@ -46,15 +44,13 @@ class StatsRepository:
     ) -> Tuple[str, list]:
         """created_at 범위 + 선택적 user_id 조건 문자열과 파라미터를 반환한다."""
         cond = [f"{table_alias}.created_at >= %s", f"{table_alias}.created_at < %s"]
-        # 2026.11.18(sooyeon.choi) 추가 - 시험용 일괄 질의(batch_eval) 제외
+        # 시험용 일괄 질의(batch_eval) 제외
         cond.append(f"{table_alias}.{BATCH_EVAL_EXCLUDE}")
         params: list = [start, end]
         if user_id:
             cond.append(f"{table_alias}.user_id = %s")
             params.append(user_id)
         return "WHERE " + " AND ".join(cond), params
-
-    # ── 요약 카드 집계 ──────────────────────────────────────────────────────
 
     def count_queries(
         self, start: str, end: str, user_id: Optional[str] = None
@@ -84,7 +80,6 @@ class StatsRepository:
         self, start: str, end: str, user_id: Optional[str] = None
     ) -> int:
         """검색·생성 실패 또는 부정 피드백 질의 수."""
-        # 2026.06.19(sooyeon.choi) 추가 - outcome_code 기반 주의 질의 집계
         where, params = self._where(start, end, user_id)
         rows = self.db.execute_query(
             f"""
@@ -128,7 +123,7 @@ class StatsRepository:
         self, start: str, end: str, user_id: Optional[str] = None
     ) -> Dict[str, int]:
         """성공률 계산용 성공·실패·완료 질의 수."""
-        # 2026.06.19(sooyeon.choi) 추가 - 가드레일·검증·취소를 성공률 분모에서 제외
+        # 가드레일·검증·취소를 성공률 분모에서 제외
         where, params = self._where(start, end, user_id)
         rows = self.db.execute_query(
             f"""
@@ -167,7 +162,6 @@ class StatsRepository:
             tuple(params),
         )
         total = float(rows[0]["total"] or 0) if rows else 0.0
-        # 일수 계산
         try:
             d_start = datetime.fromisoformat(start)
             d_end = datetime.fromisoformat(end)
@@ -175,8 +169,6 @@ class StatsRepository:
         except Exception:
             days = 1
         return {"total": round(total, 4), "daily_avg": round(total / days, 4)}
-
-    # ── 시계열 ─────────────────────────────────────────────────────────────
 
     def daily_usage_trend(
         self, start: str, end: str, user_id: Optional[str] = None
@@ -205,8 +197,6 @@ class StatsRepository:
             for r in rows
         ]
 
-    # ── 키워드 ────────────────────────────────────────────────────────────
-
     def top_keywords(
         self,
         start: str,
@@ -216,7 +206,6 @@ class StatsRepository:
     ) -> List[Dict[str, Any]]:
         """인기 키워드 Top N. jsonb_array_elements_text 실패 시 Python Counter 폴백."""
         where, params = self._where(start, end, user_id)
-        # 2026.10.16 Phase 1.5 - json_each → jsonb_array_elements_text
         try:
             rows = self.db.execute_query(
                 f"""
@@ -246,7 +235,7 @@ class StatsRepository:
         counter: Counter = Counter()
         for r in rows:
             try:
-                # 2026.06.19(sooyeon.choi) 추가 - 동일 질의 내 키워드는 1회만 집계
+                # 동일 질의 내 키워드는 1회만 집계
                 counter.update(set(json.loads(r["extracted_keywords"])))
             except Exception:
                 pass
@@ -254,8 +243,6 @@ class StatsRepository:
             {"keyword": kw, "count": cnt}
             for kw, cnt in counter.most_common(limit)
         ]
-
-    # ── 최다 참조 문서 ────────────────────────────────────────────────────
 
     def top_cited_documents(
         self,
@@ -265,7 +252,6 @@ class StatsRepository:
         user_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """최다 참조 문서 Top N."""
-        # 2026.06.19(sooyeon.choi) 추가 - 질의 단위 참조 수와 컬렉션 스냅샷 반환
         user_cond = "AND l.user_id = %s" if user_id else ""
         params: list = [start, end]
         if user_id:
@@ -303,8 +289,6 @@ class StatsRepository:
             for r in rows
         ]
 
-    # ── 주의 요망 질의 ────────────────────────────────────────────────────
-
     def flagged_queries(
         self,
         start: str,
@@ -313,7 +297,6 @@ class StatsRepository:
         user_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """검색·생성 실패 또는 부정 피드백 질의 목록."""
-        # 2026.06.19(sooyeon.choi) 추가 - 사용자 통계용 outcome_code·피드백 반환
         where, params = self._where(start, end, user_id)
         params.append(limit)
         rows = self.db.execute_query(
@@ -349,7 +332,6 @@ class StatsRepository:
             for r in rows
         ]
 
-    # 2026.06.19(sooyeon.choi) 추가 - 관리자 주의 질의 전체 건수
     def count_admin_flagged_queries(self, start: str, end: str) -> int:
         rows = self.db.execute_query(
             """
@@ -368,7 +350,6 @@ class StatsRepository:
         )
         return int(rows[0]["cnt"] or 0) if rows else 0
 
-    # 2026.06.19(sooyeon.choi) 추가 - 관리자 주의 질의 사용자 정보·페이지 조회
     def admin_flagged_queries(
         self,
         start: str,
@@ -418,7 +399,7 @@ class StatsRepository:
                     else "dislike" if r["feedback"] == 0
                     else None
                 ),
-                # 2026.11.05(woojin.jung) 추가 - 부정 피드백 사유·의견
+                # 부정 피드백 사유·의견
                 "feedback_reasons": json.loads(r["feedback_reasons"]) if r["feedback_reasons"] else [],
                 "feedback_comment": r["feedback_comment"],
                 "model_id": r["model_id"],
@@ -426,8 +407,6 @@ class StatsRepository:
             }
             for r in rows
         ]
-
-    # ── 부서별 통계 (관리자 전용) ─────────────────────────────────────────
 
     def department_usage(
         self, start: str, end: str
@@ -466,7 +445,7 @@ class StatsRepository:
 
     def department_weekly_trend(self, weeks: int = 4) -> Dict[str, Any]:
         """부서별 주간 추이 (관리자 전용)."""
-        # 2026.06.19(sooyeon.choi) 추가 - 월요일 시작·일요일 종료 주차 계산
+        # 월요일 시작·일요일 종료 주차 계산
         now = _kst_now()
         current_monday = (now - timedelta(days=now.weekday())).replace(
             hour=0, minute=0, second=0, microsecond=0
@@ -522,8 +501,6 @@ class StatsRepository:
             series.append({"department": dept, "values": data})
 
         return {"weeks": week_items, "series": series}
-
-    # ── 사용자 활동 Top N (관리자 전용) ──────────────────────────────────
 
     def top_users_by_activity(
         self, start: str, end: str, limit: int = 10
@@ -586,15 +563,13 @@ class StatsRepository:
             )
         return result
 
-    # ── 미참조·검토 기한 초과 문서 (관리자 전용) ────────────────────────
-
     def document_health_summary(
         self,
         review_reference_at: str,
         uncited_before: str,
     ) -> Dict[str, int]:
         """준비 완료 문서 전체 및 미참조 건수를 반환한다."""
-        # 2026.06.19(sooyeon.choi) 추가 - 문서 상태 요약과 목록의 동일 기준 적용
+        # 문서 상태 요약과 목록의 동일 기준 적용
         rows = self.db.execute_query(
             """
             WITH document_health AS (

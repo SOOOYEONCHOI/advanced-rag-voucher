@@ -1,9 +1,9 @@
-"""기존 Qdrant 포인트에 doc_version payload 채우기 (2026.11.06(sooyeon.choi) 수정 - 신규, 설계 v1.1 7.3 C안).
+"""기존 Qdrant 포인트에 doc_version payload 채우기.
 
 검색의 비활성 버전 제외 조건을 DOCUMENT_VERSION_FILTER_MODE=doc_version(match any 1개)으로 바꾸기 전에 실행한다.
 키가 없는 포인트는 doc_version 조건으로 걸러지지 않으므로, 이 도구로 채우고 "미기록 0건"을 확인한 뒤 설정을 바꾼다.
 
-- 값: "{document_id}:{version_no}". payload에 version_no가 없는 옛 포인트는 v1로 본다(기존 nested 필터와 같은 규칙).
+- 값: "{document_id}:{version_no}". payload에 version_no가 없는 옛 포인트는 v1로 본다(nested 필터와 같은 규칙).
 - 대상: RDB에 있는 삭제되지 않은 문서의 버전. 벡터·다른 payload는 바꾸지 않는다(set_payload 병합).
 - 기본은 읽기 전용(dry-run): 컬렉션별 미기록 포인트 수만 보여 준다. --apply일 때만 인덱스 생성·기록 후 다시 센다.
 - 이미 키가 있는 포인트는 건드리지 않아 여러 번 실행해도 된다.

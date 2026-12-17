@@ -1,4 +1,3 @@
-# 2026.11.20(woojin.jung) 추가 - 부서 운영관리자: 부서 사용자 권한 API
 """
 부서 운영관리자 전용 API. 대상은 항상 자기 부서(서버에서 tb_users.department_id 로 판단)이다.
 
@@ -45,7 +44,7 @@ async def get_my_department(manager: dict = Depends(get_current_manager)):
     dept = DepartmentRepository().get_by_id(manager["department_id"])
     if dept is None:
         raise HTTPException(status_code=404, detail={"error": "DEPT_NOT_FOUND", "message": "부서를 찾을 수 없습니다."})
-    # 2026.11.23(woojin.jung) 수정 - 인원은 화면 목록과 같은 기준(일반 사용자만). 운영관리자 = 본인 1명(활성·개인 차단 없음)을 뺀다
+    # 인원은 화면 목록과 같은 기준(일반 사용자만). 운영관리자 = 본인 1명(활성·개인 차단 없음)을 뺀다
     return {
         "id": dept["department_id"],
         "name": dept["department_name"],
@@ -83,7 +82,7 @@ async def update_member_permissions(
     manager: dict = Depends(get_current_manager),
 ):
     member = _require_department_member(user_id, manager)
-    require_department_active(manager)  # 2026.11.23(woojin.jung) 추가 - 비활성 부서는 조회만
+    require_department_active(manager)  # 비활성 부서는 조회만
     try:
         result = members.save_member_permissions(member, body.blocked_topics)
     except ValueError as exc:

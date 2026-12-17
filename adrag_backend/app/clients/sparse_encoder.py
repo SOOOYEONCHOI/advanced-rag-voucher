@@ -1,10 +1,9 @@
-﻿"""
-Sparse Vector 인코더 클라이언트.
+﻿"""Sparse vector 인코더 클라이언트.
 
-# 2026.04.20(sooyeon.choi) 옵션 추가 - sparse_encoder_type 설정에 따라 세 가지 동작:
-  - none  : sparse vector 미사용 (기존 Python BM25 유지)
-  - bm42  : fastembed BM42 로컬 실행 (CPU 가능, 다국어 지원)
-  - splade: 외부 SPLADE 서버 API 호출 (GPU 서버 필요)
+sparse_encoder_type 설정에 따라 세 가지로 동작한다.
+  - none  : sparse vector 미사용(Python BM25 유지)
+  - bm42  : fastembed BM42 로컬 실행(CPU 가능, 다국어 지원)
+  - splade: 외부 SPLADE 서버 API 호출(GPU 서버 필요)
 """
 
 import asyncio
@@ -14,7 +13,6 @@ from typing import List, Optional
 from app.core.config import Settings
 from app.utils.log.log import LoggingLogger
 
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 
@@ -59,8 +57,6 @@ class SparseEncoder:
     def is_enabled(self) -> bool:
         return self.encoder_type != "none"
 
-    # ── 배치 인코딩 ────────────────────────────────────────────────────────
-
     def _encode_bm42_sync(self, texts: List[str]) -> List[SparseVectorData]:
         """BM42 동기 인코딩 (asyncio.to_thread에서 호출)."""
         embeddings = list(self._model.embed(texts))
@@ -74,7 +70,6 @@ class SparseEncoder:
 
     async def _encode_splade(self, texts: List[str]) -> List[SparseVectorData]:
         """외부 SPLADE 서버 API 호출."""
-        # 2026.07.16(sooyeon.choi) 수정 - 공유 AsyncClient + 요청 단위 타임아웃
         from app.core.http import get_shared_async_client
         response = await get_shared_async_client().post(
             f"{self._splade_url}/encode",

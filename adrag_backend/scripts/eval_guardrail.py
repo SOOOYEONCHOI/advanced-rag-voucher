@@ -1,8 +1,7 @@
-"""가드레일 보완 5단계 평가 — 설정 조합별 오차단·누락·LLM 호출·지연 비교 (2026.12.09, 질의처리 보완 G-8).
+"""가드레일 설정 조합별 평가: 오차단·누락·LLM 호출·지연 비교.
 
-2026.12.09(sooyeon.choi) 추가
-  scripts/eval_guardrail_cases.yaml의 문항(pass=검색으로 넘어가야 함, block=막아야 함)을
-  가드레일 노드에 그대로 넣고 설정 조합(profile)별로 결과를 비교한다. RAG 검색·답변은 돌리지 않는다.
+scripts/eval_guardrail_cases.yaml의 문항(pass=검색으로 넘어가야 함, block=막아야 함)을
+가드레일 노드에 그대로 넣고 설정 조합(profile)별로 결과를 비교한다. RAG 검색·답변은 돌리지 않는다.
 
   profile
     off     : 기존 동작(새 설정 모두 꺼짐)

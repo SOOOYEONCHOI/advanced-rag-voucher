@@ -5,10 +5,8 @@ httpx.AsyncClient를 사용하여 OpenAI /v1/chat/completions 엔드포인트를
 vLLM LLMClient와 동일한 인터페이스를 제공하여 교체 가능합니다.
 """
 
-# 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - AsyncGenerator import 추가
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
-# 2026.07.16(sooyeon.choi) 수정 - 요청마다 AsyncClient 생성 → 공유 클라이언트 재사용
 from app.core.http import get_shared_async_client
 from app.utils.log.log import LoggingLogger
 
@@ -49,11 +47,9 @@ class OpenAILLMClient:
         max_tokens: Optional[int] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        """
-        OpenAI /v1/chat/completions 호출 (non-streaming).
+        """OpenAI /v1/chat/completions를 호출한다(스트리밍 아님).
 
-        Returns:
-            OpenAI 호환 응답 dict
+        반환: OpenAI 호환 응답 dict
         """
         payload = {
             "model": self.model,
@@ -62,7 +58,6 @@ class OpenAILLMClient:
             "max_tokens": max_tokens or self.default_max_tokens,
         }
 
-        # 2026.07.16(sooyeon.choi) 수정 - 공유 AsyncClient + 요청 단위 타임아웃
         client = get_shared_async_client()
         resp = await client.post(
             f"{self.base_url}/v1/chat/completions",
@@ -78,7 +73,6 @@ class OpenAILLMClient:
         )
         return data
 
-    # 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - OpenAI 스트리밍 호출 메서드
     async def chat_stream(
         self,
         messages: List[Dict[str, str]],
@@ -87,11 +81,9 @@ class OpenAILLMClient:
         max_tokens: Optional[int] = None,
         **kwargs: Any,
     ) -> AsyncGenerator[str, None]:
-        """
-        OpenAI /v1/chat/completions 스트리밍 호출.
+        """OpenAI /v1/chat/completions를 스트리밍으로 호출한다.
 
-        Yields:
-            SSE data 라인 (text/event-stream 형식, LLMClient.chat_stream과 동일 포맷)
+        산출: SSE data 줄(text/event-stream 형식, LLMClient.chat_stream과 같은 형식)
         """
         payload = {
             "model": self.model,
@@ -99,12 +91,11 @@ class OpenAILLMClient:
             "temperature": temperature if temperature is not None else self.default_temperature,
             "max_tokens": max_tokens or self.default_max_tokens,
             "stream": True,
-            # 2026.06.19(sooyeon.choi) 추가 - 스트림 마지막 청크에서 토큰 사용량 수집
+            # 스트림 마지막 청크에서 토큰 사용량 수집
             "stream_options": {"include_usage": True},
             **kwargs,
         }
 
-        # 2026.07.16(sooyeon.choi) 수정 - 공유 AsyncClient + 요청 단위 타임아웃
         client = get_shared_async_client()
         async with client.stream(
             "POST",
@@ -121,7 +112,6 @@ class OpenAILLMClient:
     async def health_check(self) -> bool:
         """OpenAI API 상태 확인."""
         try:
-            # 2026.07.16(sooyeon.choi) 수정 - 공유 AsyncClient 재사용
             resp = await get_shared_async_client().get(
                 f"{self.base_url}/v1/models",
                 headers=self._headers(),

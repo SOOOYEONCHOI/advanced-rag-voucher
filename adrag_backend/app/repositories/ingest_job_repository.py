@@ -1,4 +1,4 @@
-"""Persistent state for asynchronous ingest jobs."""
+"""비동기 적재 작업 상태 저장소."""
 
 import json
 from typing import Any, Dict, Optional
@@ -10,7 +10,7 @@ class IngestJobRepository:
     def __init__(self) -> None:
         self.db = get_database_manager()
 
-    # 2026.11.06(sooyeon.choi) 수정 - 작업 유형(ingest·restore)·대상 문서·멱등 키·요청 fingerprint 저장(설계 v1.1 5.4)
+    # 작업 유형(ingest·restore)·대상 문서·멱등 키·요청 fingerprint 저장
     def create(
         self, job_id: str, request: Dict[str, Any], created_by: str, *, operation_type: str = "ingest",
         document_id: Optional[str] = None, idempotency_key: Optional[str] = None,
@@ -31,7 +31,7 @@ class IngestJobRepository:
             return None
         return self._item(rows[0])
 
-    # 2026.11.06(sooyeon.choi) 수정 - 같은 실행자·유형·멱등 키의 기존 작업(재전송 판단)
+    # 같은 실행자·유형·멱등 키의 기존 작업(재전송 판단)
     def find_by_idempotency_key(self, created_by: str, operation_type: str, idempotency_key: str) -> Optional[Dict[str, Any]]:
         rows = self.db.execute_query(
             "SELECT * FROM tb_ingest_jobs WHERE created_by=%s AND operation_type=%s AND idempotency_key=%s",
@@ -39,7 +39,7 @@ class IngestJobRepository:
         )
         return self._item(rows[0]) if rows else None
 
-    # 2026.11.06(sooyeon.choi) 수정 - get·멱등 키 조회 공통 변환(jsonb가 문자열·dict 어느 쪽으로 와도 처리)
+    # get·멱등 키 조회 공통 변환(jsonb가 문자열·dict 어느 쪽으로 와도 처리)
     @staticmethod
     def _item(row) -> Dict[str, Any]:
         item = dict(row)
@@ -49,7 +49,7 @@ class IngestJobRepository:
         item["result"] = (json.loads(result) if isinstance(result, str) else result) if result else None
         return item
 
-    # 2026.11.06(sooyeon.choi) 수정 - 복원 결과의 시각 값도 저장되도록 default=str
+    # 복원 결과의 시각 값도 저장되도록 default=str
     def update(self, job_id: str, *, status: str, step: str, result=None, error=None, error_code=None) -> None:
         self.db.execute_update(
             """UPDATE tb_ingest_jobs SET status=%s, current_step=%s, result_json=%s, error_message=%s, error_code=%s,

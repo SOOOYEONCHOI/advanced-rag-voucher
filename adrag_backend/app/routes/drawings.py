@@ -1,4 +1,4 @@
-"""도면 처리 결과·검수 API (2026.11.12(sooyeon.choi) 도면 파싱 기능 추가).
+"""도면 처리 결과·검수 API.
 
 - 처리 결과: 문서를 볼 수 있는 사용자 모두(열람 범위 판정은 routes.ingest._load_visible_document 한 곳)
 - 검수 완료·취소: 업로드한 본인 또는 관리자. 현재 버전만. 상태는 버전 summary_json.drawing.review에 두고
@@ -58,7 +58,7 @@ def _resolve_ir(ir_path: str) -> Path:
     return path
 
 
-# 2026.11.20(woojin.jung) 수정 - 업로더 기준 → 부서 기준(문서 대화 주제 부서의 운영관리자 또는 관리자)
+# 문서 대화 주제 부서의 운영관리자 또는 관리자
 def _can_review(principal: dict, doc: dict) -> bool:
     return can_manage_department(principal, doc.get("department_id"))
 

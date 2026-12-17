@@ -1,4 +1,4 @@
-"""사진(스프레드시트 리소스) 표시 규칙 — 제목·역할 라벨·표시 가능 여부 (2026.10.19, R4-3 / UI-03·UI-05).
+"""사진(스프레드시트 리소스) 표시 규칙: 제목·역할 라벨·표시 가능 여부.
 
 답변 사진(app/graphs/images.py)과 사진 목록 API(GET /api/documents/{id}/spreadsheet-resources)가 같은 규칙을 쓴다.
 """
@@ -12,7 +12,7 @@ ROLE_LABELS = {
     "drawing": "도면", "part_photo": "부품 사진", "flowchart": "흐름도", "step_related": "Step 관련 그림",
     "figure": "그림",
 }
-# 브라우저 <img>로 표시할 수 있는 형식만(svg는 스크립트를 담을 수 있어 제외, emf·wmf는 변환 전까지 제외 — Phase 5)
+# 브라우저 <img>로 표시할 수 있는 형식만(svg는 스크립트를 담을 수 있어 제외, emf·wmf는 변환 전까지 제외)
 DISPLAYABLE_MIME_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"]
 
 

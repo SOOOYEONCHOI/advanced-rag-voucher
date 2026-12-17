@@ -1,6 +1,4 @@
-"""오류 관리(오류 정제 로그) 관리자 스크립트 — 화면 대신 목록·집계·상태 변경·승인·내보내기.
-
-2026.12.03(sooyeon.choi) 추가 - 오류 관리 코드 7종(설계 docs/design/오류관리_정제로그_설계_초안_v0.1.md 5.2절)
+"""오류 관리(오류 정제 로그) 관리자 스크립트: 화면 대신 목록·집계·상태 변경·승인·내보내기.
 
 사용법 (adrag_backend 폴더에서, 운영은 backend 컨테이너 안에서). 모든 명령에 --admin <관리자ID>가 필요하다.
     python scripts/error_log_admin.py list --admin <ID> [--code E04] [--status open] [--days 7] [--limit 100]

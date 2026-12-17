@@ -1,10 +1,9 @@
-"""
-답변 사진 후보 수집 노드 - 2026.10.19(sooyeon.choi) 추가
+"""답변 사진 후보 수집 노드.
 
 assemble_context가 LLM에 넘기기로 정한 context_chunks에 연결된 사진을 후보로 모은다(app/graphs/images.py).
 후보는 generate_answer가 컨텍스트 뒤에 "[관련 이미지 후보]" 목록으로 붙이고, format_citations가 답변의
 [IMG:ref] 인용을 후보 기준으로 검증한다. 후보 블록을 붙이면 프롬프트 예산을 넘는 경우 뒤 후보부터 뺀다.
-설정 answer_images_enabled=false이거나 후보가 없으면 빈 목록 → 프롬프트·답변은 기존과 같다.
+설정 answer_images_enabled=false이거나 후보가 없으면 빈 목록을 돌려준다.
 """
 
 import asyncio

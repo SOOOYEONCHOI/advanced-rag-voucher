@@ -13,7 +13,6 @@ from pydantic import BaseModel
 
 from app.parsers.processor import DocumentChunkingProcessor
 from app.parsers.config import ChunkingConfig
-# 2026.12.16(sooyeon.choi) 수정 - 엑셀은 excel_ingest(업로드 API)에서만 처리한다(docling 스프레드시트 경로 삭제)
 from app.ingest.file_router import is_excel_extension
 from app.parsers.document_types import (
     DocumentTypeMismatchError,
@@ -76,9 +75,8 @@ async def parse_preview(
     chunk_overlap: Optional[int] = Form(default=None, description="청크 오버랩 (기본값: 문서 유형별 자동)"),
     document_type: str = Form(default="auto", description="문서 유형: auto|law|manual|general"),
 ):
-    # 확장자 검증
     ext = Path(file.filename).suffix.lstrip(".").lower()
-    # 2026.12.16(sooyeon.choi) 수정 - 엑셀은 미리보기를 지원하지 않는다(엑셀 전용 처리기는 업로드 API에서만 동작)
+    # 엑셀은 미리보기를 지원하지 않는다(엑셀 전용 처리기는 업로드 API에서만 동작)
     if is_excel_extension(file.filename or ""):
         raise HTTPException(status_code=400, detail="엑셀 파일은 파싱 미리보기를 지원하지 않습니다. 문서 등록으로 올려 주세요.")
     if ext not in ALLOWED_EXTENSIONS:
@@ -98,7 +96,6 @@ async def parse_preview(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    # 임시 파일에 저장
     suffix = f".{ext}"
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
@@ -108,7 +105,6 @@ async def parse_preview(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"파일 저장 실패: {e}")
 
-    # 프로세서 설정
     config = ChunkingConfig(parser_type=parser_type, requested_doc_type=document_type)
     if chunk_size is not None:
         config.general_chunk_size = chunk_size
@@ -119,7 +115,6 @@ async def parse_preview(
         config.law_chunk_overlap = chunk_overlap
         config.manual_chunk_overlap = chunk_overlap
 
-    # 처리
     try:
         processor = DocumentChunkingProcessor(config=config)
         result = processor.process(tmp_path)
@@ -139,7 +134,6 @@ async def parse_preview(
     finally:
         Path(tmp_path).unlink(missing_ok=True)
 
-    # 응답 조립
     chunk_items: List[ChunkItem] = []
     for i, chunk in enumerate(result["chunks"], start=1):
         meta = chunk.metadata or {}

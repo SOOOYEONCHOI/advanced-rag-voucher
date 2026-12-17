@@ -1,10 +1,7 @@
-"""
-문서 청킹 메인 프로세서
-
-레퍼런스: reference_code/Chatbot_Backend_v1/app/services/pdf_chunking/pipeline/processor.py
+"""문서 청킹 메인 프로세서.
 
 PDF뿐 아니라 DOCX/PPTX/이미지 등 다양한 포맷을 지원합니다.
-2026.12.16(sooyeon.choi) 수정 - 엑셀은 엑셀 전용 처리기(app/ingest/excel_*)에서만 처리한다(스프레드시트 청커·변환기 삭제).
+엑셀은 엑셀 전용 처리기(app/ingest/excel_*)에서만 처리한다.
 파일 확장자에 따라 적절한 로더를 선택하고, 문서 유형(법령/매뉴얼/일반)을
 자동 판정하여 최적의 청킹 전략을 적용합니다.
 """
@@ -31,12 +28,10 @@ from .document_types import (
 
 from app.utils.log.log import LoggingLogger
 
-# 로거 초기화
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 
-# 2026.05.22(sooyeon.choi) 추가 - Docling 파싱 결과 마크다운을 instance 디렉터리에 저장
+# Docling 파싱 결과 마크다운을 instance 디렉터리에 저장
 def _save_markdown(file_path: str, md_meta: MdMeta, save_dir: str) -> None:
     """파싱된 마크다운을 페이지 구분자와 함께 .md 파일로 저장한다."""
     out_dir = Path(save_dir)
@@ -51,10 +46,8 @@ def _save_markdown(file_path: str, md_meta: MdMeta, save_dir: str) -> None:
 
 
 # ── 파서(로더) 레지스트리 ─────────────────────────────────────────────────────
-# 2026.07.16(sooyeon.choi) 추가 - 3단계 리팩토링: 파서 다중 지원 기반 (SFR-015)
-#   기존 if/else 분기를 이름→팩토리 레지스트리 + 라우팅 규칙으로 전환.
-#   OpenDataLoader, OCR 전용 파서 등은 DocumentParser 계약(app/interfaces/parser.py)을
-#   만족하는 로더 작성 후 register_parser()로 등록하면 코드 수정 없이 편입된다.
+# DocumentParser 계약(app/interfaces/parser.py)을 만족하는 로더를 작성해
+# register_parser()로 등록하면 코드 수정 없이 편입된다.
 
 def _create_pdfplumber_loader():
     from .loaders.pdf_loader import PdfPlumberLoader
@@ -73,7 +66,6 @@ def _create_docling_loader():
     )
 
 
-# 파서 이름 → 로더 팩토리
 PARSER_REGISTRY: Dict[str, Any] = {
     "pdfplumber": _create_pdfplumber_loader,
     "docling": _create_docling_loader,
@@ -86,7 +78,6 @@ def register_parser(name: str, factory) -> None:
     logger.info("[PARSE][registry] 파서 등록: %s", name)
 
 
-# 문서 파서 선택
 def _resolve_parser_name(ext: str, config: ChunkingConfig) -> str:
     """확장자와 설정으로 사용할 파서 이름을 결정한다.
 
@@ -110,10 +101,8 @@ def _get_loader(file_path: str, config: ChunkingConfig):
 
 
 # ── 청커 레지스트리 ───────────────────────────────────────────────────────────
-# 2026.07.16(sooyeon.choi) 추가 - 3단계 리팩토링: 청킹 전략 다양화 기반 (SFR-019)
-#   문서 유형별 if/else 분기를 doc_type→청커 레지스트리로 전환.
-#   신규 전략(Semantic/Recursive 등)은 (docs, config) → chunks 계약
-#   (app/interfaces/chunker.py)의 callable을 register_chunker()로 등록하면 편입된다.
+# (docs, config) → chunks 계약(app/interfaces/chunker.py)의 callable을
+# register_chunker()로 등록하면 편입된다.
 
 def _chunk_law(docs: List[LCDocument], config: ChunkingConfig) -> List[LCDocument]:
     return split_law_markdown(
@@ -133,7 +122,7 @@ def _chunk_manual(docs: List[LCDocument], config: ChunkingConfig) -> List[LCDocu
 
 
 def _chunk_general(docs: List[LCDocument], config: ChunkingConfig) -> List[LCDocument]:
-    # 2026.12.14(sooyeon.choi) 수정 - header_path None 초기화 제거. 일반 청커가 docling 헤더로 경로를 만든다
+    # 일반 청커가 docling 헤더로 header_path를 만든다
     return split_general_markdown(
         docs,
         chunk_size=config.general_chunk_size,
@@ -143,7 +132,6 @@ def _chunk_general(docs: List[LCDocument], config: ChunkingConfig) -> List[LCDoc
     )
 
 
-# 문서 유형 → 청커 (Chunker 계약: (docs, config) → chunks)
 CHUNKER_REGISTRY: Dict[str, Any] = {
     "law": _chunk_law,
     "manual": _chunk_manual,
@@ -158,14 +146,13 @@ def register_chunker(doc_type: str, chunker) -> None:
 
 
 class DocumentChunkingProcessor:
-    """
-    다양한 문서 포맷을 처리하는 통합 청킹 프로세서.
+    """다양한 문서 포맷을 처리하는 통합 청킹 프로세서.
 
-    지원 포맷:
-    - PDF  : pdfplumber(기본) 또는 Docling API
-    - DOCX : Docling API (Phase 2)
-    - PPTX : Docling API (Phase 3)
-    - 이미지: Docling API (Phase 4)
+        지원 포맷:
+        - PDF  : pdfplumber(기본) 또는 Docling API
+        - DOCX : Docling API
+        - PPTX : Docling API
+        - 이미지: Docling API
     """
 
     def __init__(self, config: Optional[ChunkingConfig] = None):
@@ -180,23 +167,21 @@ class DocumentChunkingProcessor:
         file_path: str,
         md_meta: Optional[MdMeta] = None,
     ) -> Dict[str, Any]:
-        """
-        파일을 처리하여 청킹 결과를 반환합니다.
+        """파일을 처리하여 청킹 결과를 반환합니다.
 
-        Args:
-            file_path: 처리할 파일 경로
-            md_meta: 이미 추출된 마크다운 메타데이터 (캐시 재활용 시)
+                file_path: 처리할 파일 경로
+                md_meta: 이미 추출된 마크다운 메타데이터 (캐시 재활용 시)
 
-        Returns:
-            {
-                "chunks": List[LCDocument],   # 청킹 결과
-                "total_pages": int,
-                "chunk_count": int,
-                "is_law": bool,
-                "is_manual": bool,
-                "doc_type": str,              # "law" | "manual" | "general"
-                "file_type": str,             # "pdf" | "docx" | ...
-            }
+                반환:
+                    {
+                        "chunks": List[LCDocument],   # 청킹 결과
+                        "total_pages": int,
+                        "chunk_count": int,
+                        "is_law": bool,
+                        "is_manual": bool,
+                        "doc_type": str,              # "law" | "manual" | "general"
+                        "file_type": str,             # "pdf" | "docx" | ...
+                    }
         """
         file_path = str(file_path)
         ext = Path(file_path).suffix.lstrip(".").lower()
@@ -215,7 +200,6 @@ class DocumentChunkingProcessor:
                 len(md_meta),
                 time.perf_counter() - load_start,
             )
-            # 2026.05.22(sooyeon.choi) 추가 - 파싱 결과 마크다운 저장
             save_dir = get_settings().md_save_dir
             if save_dir:
                 _save_markdown(file_path, md_meta, save_dir)
@@ -239,7 +223,7 @@ class DocumentChunkingProcessor:
         )
 
         # 3. 문서 유형 판정
-        # 2026.12.14(sooyeon.choi) 수정 - docling 헤더 표시를 뗀 텍스트로 판정(헤더를 지우던 수정 전과 같은 입력)
+        # docling 헤더 표시를 뗀 텍스트로 판정
         first_page_text = strip_docling_heading_marks(docs[0].page_content) if docs else ""
         sample_text = strip_docling_heading_marks("\n".join(
             d.page_content for d in docs[:min(self.config.sample_pages, len(docs))]
@@ -258,7 +242,6 @@ class DocumentChunkingProcessor:
         manual_flag = decision.effective_doc_type == "manual"
 
         # 4. 청킹
-        # 2026.07.16(sooyeon.choi) 수정 - 유형별 if/else 분기를 청커 레지스트리 조회로 전환 (3단계)
         chunk_start = time.perf_counter()
         doc_type = decision.effective_doc_type
         if doc_type not in CHUNKER_REGISTRY:

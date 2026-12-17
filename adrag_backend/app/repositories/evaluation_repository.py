@@ -1,8 +1,8 @@
 """평가 시스템 CRUD.
 
-테이블 정의(tb_eval_*)는 Alembic 리비전(migrations/versions/0001_baseline.py)에 있다
-(2026.10.16 Phase 1.5 - Alembic 스키마 사용). 이 모듈은 별도 스키마 부트스트랩을 하지 않고
-기존 DatabaseManager 커넥션/헬퍼(execute_query/execute_update/execute_many)를 재사용한다.
+테이블 정의(tb_eval_*)는 Alembic 리비전(migrations/versions/0001_baseline.py)에 있다.
+이 모듈은 별도 스키마 부트스트랩을 하지 않고
+DatabaseManager 커넥션/헬퍼(execute_query/execute_update/execute_many)를 재사용한다.
 """
 
 import json
@@ -24,8 +24,6 @@ class EvalRepository:
     def __init__(self):
         self._db = get_database_manager()
 
-    # ── 데이터셋 ────────────────────────────────────────────────────────
-
     def create_dataset(
         self,
         name: str,
@@ -40,7 +38,7 @@ class EvalRepository:
                    VALUES (%s, %s, %s, %s) RETURNING dataset_id""",
                 (name, collection_id, json.dumps(gen_config, ensure_ascii=False), created_by),
             )
-            return cur.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
+            return cur.fetchone()[0]
 
     def list_datasets(self) -> List[Dict[str, Any]]:
         rows = self._db.execute_query(
@@ -54,7 +52,7 @@ class EvalRepository:
         )
         return [dict(r) for r in rows]
 
-    # ── 데이터셋 생성용 설정 (관리자 OpenAI 키) ───────────────────────────
+    # ── 데이터셋 생성용 설정(관리자 OpenAI 키) ───────────────────────────
 
     def get_dataset_generation_openai_key_enc(self, admin_id: str) -> Optional[str]:
         """관리자의 저장된 OpenAI 키(암호문)를 반환. 없으면 None."""
@@ -93,7 +91,7 @@ class EvalRepository:
         return _row_to_dict(rows[0]) if rows else None
 
     def active_chunk_versions(self, collection_id: int) -> Dict[str, int]:
-        """2026.11.19(sooyeon.choi) 추가 - 컬렉션 활성 문서 버전의 청크 {포인트 ID: version_no}.
+        """컬렉션 활성 문서 버전의 청크 {포인트 ID: version_no}.
 
         Qdrant에는 DB에서 지워진 문서의 포인트가 남을 수 있으므로(고아 포인트) 생성 대상은 이 목록으로 거른다.
         """
@@ -107,7 +105,7 @@ class EvalRepository:
         return {row["point_id"]: int(row["version_no"]) for row in rows}
 
     def document_versions(self, document_ids: List[str]) -> Dict[str, Optional[int]]:
-        """2026.11.19(sooyeon.choi) 추가 - 문서별 현재 버전(삭제 문서는 None). 시험 데이터셋 버전 확인용."""
+        """문서별 현재 버전(삭제 문서는 None). 시험 데이터셋 버전 확인용."""
         if not document_ids:
             return {}
         placeholders = ", ".join("%s" for _ in document_ids)
@@ -136,7 +134,7 @@ class EvalRepository:
             (status, error_message, dataset_id),
         )
 
-    # 2026.11.23(sooyeon.choi) 추가 - 확정 이후에도 질의ID 접두어만 변경(gen_config_json의 다른 값은 유지)
+    # 확정 이후에도 질의ID 접두어만 변경(gen_config_json의 다른 값은 유지)
     def update_dataset_query_id_prefix(self, dataset_id: int, prefix: str) -> Dict[str, Any]:
         with self._db.get_connection() as conn:
             cur = conn.cursor()
@@ -163,7 +161,7 @@ class EvalRepository:
             )
         return config
 
-    # 2026.12.04(sooyeon.choi) 추가 - 자동 채움이 끝난 뒤 등록 결과 요약을 gen_config에 남긴다
+    # 자동 채움이 끝난 뒤 등록 결과 요약을 gen_config에 남긴다
     #   (화면이 폴링으로 상태를 다시 읽을 때 요약 패널에 그대로 쓴다)
     def update_dataset_import_summary(self, dataset_id: int, summary: Dict[str, Any]) -> Dict[str, Any]:
         with self._db.get_connection() as conn:
@@ -217,8 +215,6 @@ class EvalRepository:
                 )
             cur.execute("DELETE FROM tb_eval_datasets WHERE dataset_id = %s", (dataset_id,))
 
-    # ── QA 항목 ─────────────────────────────────────────────────────────
-
     def insert_qa_item(
         self,
         dataset_id: int,
@@ -252,9 +248,9 @@ class EvalRepository:
                     json.dumps(tags or [], ensure_ascii=False),
                 ),
             )
-            return cur.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
+            return cur.fetchone()[0]
 
-    # 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드로 데이터셋+QA 항목을 한 트랜잭션에 만든다
+    # 질의셋 업로드로 데이터셋+QA 항목을 한 트랜잭션에 만든다
     #   중간에 실패하면 데이터셋째로 되돌려, 항목이 일부만 들어간 데이터셋이 남지 않게 한다.
     def create_imported_dataset(
         self,
@@ -269,8 +265,8 @@ class EvalRepository:
     ) -> int:
         """items: insert_qa_item과 같은 키를 쓰는 dict 목록(파일 행 순서). 상태는 기본 'review'.
 
-        2026.12.04(sooyeon.choi) 추가 - 자동 채움은 items 없이 status='generating'으로 만들고
-        (progress_total=행 수) 백그라운드에서 insert_qa_item으로 한 건씩 채운다.
+                자동 채움은 items 없이 status='generating'으로 만들고
+                (progress_total=행 수) 백그라운드에서 insert_qa_item으로 한 건씩 채운다.
         """
         total = len(items) if progress_total is None else progress_total
         with self._db.get_connection() as conn:
@@ -370,7 +366,7 @@ class EvalRepository:
         tags: List[str],
         source_meta: Dict[str, Any],
     ) -> None:
-        """2026.11.19(sooyeon.choi) 추가 - 같은 근거로 다시 생성한 질문·답변으로 교체하고 검수 대기로 되돌린다."""
+        """같은 근거로 다시 생성한 질문·답변으로 교체하고 검수 대기로 되돌린다."""
         self._db.execute_update(
             """UPDATE tb_eval_qa_items
                SET question = %s, gold_answer = %s, self_valid_rank = %s, tags = %s::jsonb,
@@ -393,7 +389,7 @@ class EvalRepository:
         gold_answer: Optional[str] = None,
         gold_chunk_ids: Optional[List[str]] = None,
         gold_document_ids: Optional[List[str]] = None,
-        gold_chunk_texts: Optional[List[str]] = None,  # 2026.12.04(sooyeon.choi) 추가
+        gold_chunk_texts: Optional[List[str]] = None,
         expected_behavior: Optional[str] = None,
         tags: Optional[List[str]] = None,
         review_status: Optional[str] = None,
@@ -413,8 +409,7 @@ class EvalRepository:
         if gold_document_ids is not None:
             sets.append("gold_document_ids = %s")
             params.append(json.dumps(gold_document_ids, ensure_ascii=False))
-        # 2026.12.04(sooyeon.choi) 추가 - 근거 청크를 바꾸면 본문도 함께 갱신한다.
-        #   이전에는 gold_chunk_ids만 바뀌어 검수 화면의 '근거 원문'이 옛 값으로 남았다
+        # 근거 청크를 바꾸면 본문도 함께 갱신한다(검수 화면의 '근거 원문'이 옛 값으로 남지 않게).
         if gold_chunk_texts is not None:
             sets.append("gold_chunk_texts = %s")
             params.append(json.dumps(gold_chunk_texts, ensure_ascii=False))
@@ -437,17 +432,13 @@ class EvalRepository:
         self._db.execute_update(
             f"UPDATE tb_eval_qa_items SET {', '.join(sets)} WHERE qa_id = %s", tuple(params)
         )
-        # 2026.07.23(sychoi) 추가 - 검수(승인/반려/수정)도 데이터셋의 '최종 수정일'에 반영한다.
-        # 이전에는 생성 상태/진행률 변경 시에만 updated_at이 갱신되어, 검수를 아무리 해도
-        # 목록의 최종 수정일이 그대로여서 실제 작업 시점을 알 수 없었다.
+        # 검수(승인/반려/수정)도 데이터셋의 '최종 수정일'에 반영한다.
         self._db.execute_update(
             """UPDATE tb_eval_datasets
                SET updated_at = now()
                WHERE dataset_id = (SELECT dataset_id FROM tb_eval_qa_items WHERE qa_id = %s)""",
             (qa_id,),
         )
-
-    # ── 골드셋 ──────────────────────────────────────────────────────────
 
     def create_goldset(
         self,
@@ -507,10 +498,10 @@ class EvalRepository:
                 (dataset_id, version, len(items),
                  json.dumps(items, ensure_ascii=False), note, created_by),
             )
-            return cur.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
+            return cur.fetchone()[0]
 
     def list_goldsets(self, dataset_id: Optional[int] = None) -> List[Dict[str, Any]]:
-        # 2026.11.20(sooyeon.choi) 수정 - dataset_kind(합본 표시)
+        # dataset_kind(합본 표시)
         sql = """SELECT g.goldset_id, g.dataset_id, g.version, g.item_count, g.note,
                         g.created_by, g.created_at, d.name AS dataset_name, d.collection_id,
                         d.gen_config_json->>'dataset_kind' AS dataset_kind,
@@ -526,7 +517,7 @@ class EvalRepository:
         return [dict(r) for r in self._db.execute_query(sql, params)]
 
     def latest_goldset(self, dataset_id: int) -> Optional[Dict[str, Any]]:
-        """2026.11.20(sooyeon.choi) 수정 - 데이터셋의 최신 확정본(합본 원본으로 사용)."""
+        """데이터셋의 최신 확정본(합본 원본으로 사용)."""
         rows = self._db.execute_query(
             """SELECT goldset_id FROM tb_eval_goldsets WHERE dataset_id = %s
                ORDER BY version DESC LIMIT 1""",
@@ -543,7 +534,7 @@ class EvalRepository:
         note: str = "",
         created_by: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """2026.11.20(sooyeon.choi) 수정 - 합본 데이터셋·문항 복사 후 골드셋 v1까지 만든다.
+        """합본 데이터셋·문항 복사 후 골드셋 v1까지 만든다.
 
         collection_id는 NOT NULL 열을 채우는 값(첫 원본 컬렉션)이며, 검색은 문항별 source_meta_json.qdrant_name을 쓴다.
         골드셋 생성이 실패하면 만든 데이터셋을 지운다.
@@ -584,7 +575,7 @@ class EvalRepository:
             raise
         return {"dataset_id": dataset_id, "goldset_id": goldset_id, "item_count": len(items)}
 
-    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # AI+ 시험 소스 코드 확인 위치
     # [AI+ 시험] Recall@10 - 1) 시험 데이터 및 정답 데이터를 불러오는 코드 (② 골드셋 테이블 tb_eval_goldsets 조회(검색 컬렉션 포함))
     # [AI+ 시험] NDCG@5 - 1) 시험 데이터 및 정답 데이터를 불러오는 코드 (② 골드셋 테이블 tb_eval_goldsets 조회(검색 컬렉션 포함))
     # [AI+ 시험] 반환 시간 - 1) 시험 데이터를 불러오는 코드 (② 골드셋 테이블 tb_eval_goldsets 조회)
@@ -599,8 +590,6 @@ class EvalRepository:
             (goldset_id,),
         )
         return _row_to_dict(rows[0]) if rows else None
-
-    # ── 평가 실행 ────────────────────────────────────────────────────────
 
     def create_run(
         self,
@@ -618,10 +607,10 @@ class EvalRepository:
                    VALUES (%s, %s, %s, %s, %s) RETURNING run_id""",
                 (goldset_id, run_type, json.dumps(config, ensure_ascii=False), total, created_by),
             )
-            return cur.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
+            return cur.fetchone()[0]
 
     def list_runs(self, goldset_id: Optional[int] = None, limit: int = 50) -> List[Dict[str, Any]]:
-        # 2026.11.20(sooyeon.choi) 수정 - dataset_kind(합본 표시)
+        # dataset_kind(합본 표시)
         sql = """SELECT r.*, g.version AS goldset_version, g.dataset_id,
                         d.name AS dataset_name, c.display_name AS collection_name,
                         d.gen_config_json->>'dataset_kind' AS dataset_kind
@@ -686,9 +675,7 @@ class EvalRepository:
                WHERE status IN ('pending', 'running')"""
         )
 
-    # ── 항목별 결과 ──────────────────────────────────────────────────────
-
-    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # AI+ 시험 소스 코드 확인 위치
     # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (⑤ 문항 결과 테이블 tb_eval_item_results에 한 행씩 저장)
     def insert_item_result(self, run_id: int, qa_id: int, **fields) -> int:
         json_fields = {
@@ -718,7 +705,7 @@ class EvalRepository:
                 f"INSERT INTO tb_eval_item_results ({', '.join(cols)}) VALUES ({placeholders}) RETURNING result_id",
                 tuple(vals),
             )
-            return cur.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
+            return cur.fetchone()[0]
 
     def list_item_results(
         self,
@@ -760,7 +747,7 @@ class EvalRepository:
 
         if question_type:
             items = [i for i in items if i.get("question_type") == question_type]
-        # 2026.11.20(sooyeon.choi) 수정 - 합본 실행 법령 필터(source_meta_json.law_label)
+        # 합본 실행 법령 필터(source_meta_json.law_label)
         if law:
             def _law_of(item: Dict[str, Any]) -> Any:
                 meta = item.get("source_meta_json")
@@ -791,7 +778,7 @@ class EvalRepository:
                 item["question"] = snapshot.get("question")
                 item["question_type"] = snapshot.get("question_type")
                 item["dataset_sequence"] = snapshot.get("dataset_sequence")
-                # 2026.11.20(sooyeon.choi) 수정 - 결과 Excel 정답 답변·질의ID·법령 열
+                # 결과 Excel 정답 답변·질의ID·법령 열
                 item["gold_answer"] = snapshot.get("gold_answer")
                 item["source_meta_json"] = snapshot.get("source_meta_json")
         return sorted(
@@ -801,7 +788,7 @@ class EvalRepository:
         )
 
     def qa_snapshot_items(self, run_id: int) -> List[Dict[str, Any]]:
-        """2026.11.20(sooyeon.choi) 수정 - run 골드셋 스냅샷 문항 전체(질의ID 계산용)."""
+        """run 골드셋 스냅샷 문항 전체(질의ID 계산용)."""
         return list(self._get_qa_snapshot_map(run_id).values())
 
     def _get_qa_snapshot_map(self, run_id: int) -> Dict[int, Dict[str, Any]]:
@@ -818,9 +805,7 @@ class EvalRepository:
             for index, item in enumerate(items, start=1)
         }
 
-    # ── 지표 집계 ────────────────────────────────────────────────────────
-
-    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # AI+ 시험 소스 코드 확인 위치
     # [AI+ 시험] Recall@10 - 6) 전체 시험 데이터에 대한 검색 완전성(Recall@10)을 산출하는 코드 (⑤ 평가 지표 테이블 tb_eval_run_metrics에 저장)
     # [AI+ 시험] NDCG@5 - 6) 전체 시험 데이터에 대한 질의별 NDCG@5의 평균을 산출하는 코드 (⑤ 평가 지표 테이블 tb_eval_run_metrics에 저장)
     # [AI+ 시험] 반환 시간 - 5) 전체 시험 데이터의 반환 시간을 평균하여 답변 생성 평균 반환 시간을 산출하는 코드 (⑥ 평가 지표 테이블 tb_eval_run_metrics에 저장)
@@ -843,7 +828,7 @@ class EvalRepository:
         ]
         if params_list:
             self._db.execute_many(
-                # 2026.10.16 Phase 1.5 - INSERT OR REPLACE → ON CONFLICT (PK: run_id, metric_key, segment)
+                # INSERT ... ON CONFLICT (PK: run_id, metric_key, segment)
                 """INSERT INTO tb_eval_run_metrics
                    (run_id, metric_key, metric_value, metric_std, evaluated_count,
                     excluded_count, error_count, total_count, metric_version, segment)

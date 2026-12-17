@@ -1,8 +1,4 @@
-# 2026.06.16(sooyeon.choi) 추가 - 권한 Repository 신규 (tb_user_collection_permissions + tb_user_security_policies)
-#   기존 metadata_repository의 store_user_permission / get_user_permissions 대체
-"""
-Permissions repository for tb_user_collection_permissions and tb_user_security_policies.
-"""
+"""tb_user_collection_permissions·tb_user_security_policies 저장소."""
 
 import json
 import logging
@@ -21,15 +17,13 @@ logger = logging.getLogger(__name__)
 
 
 class PermissionsRepository:
-    """tb_user_collection_permissions + tb_user_security_policies CRUD Repository."""
+    """tb_user_collection_permissions + tb_user_security_policies CRUD 저장소."""
 
     def __init__(self):
         self.db = get_database_manager()
-        # 2026.06.30(sooyeon.choi) 추가 - 화면과 RAG가 동일한 실질 접근 컬렉션 조회를 사용
+        # 화면과 RAG가 동일한 실질 접근 컬렉션 조회를 사용
         self.collection_repo = CollectionRepository()
         logger.debug("PermissionsRepository initialized")
-
-    # ── 컬렉션 접근 권한 (tb_user_collection_permissions) ─────────────────────
 
     def grant(
         self,
@@ -58,8 +52,6 @@ class PermissionsRepository:
         return self.db.execute_update(
             "DELETE FROM tb_user_collection_permissions WHERE user_id=%s", (user_id,)
         )
-
-    # ── 보안 정책 (tb_user_security_policies) ────────────────────────────────
 
     def upsert_policy(self, policy: UserSecurityPolicy) -> bool:
         """보안 정책 생성 또는 갱신."""
@@ -109,16 +101,12 @@ class PermissionsRepository:
         """신규 user 생성 시 기본 보안 정책 행을 생성한다."""
         return self.upsert_policy(UserSecurityPolicy(user_id=user_id))
 
-    # ── RAG 파이프라인용 통합 조회 ─────────────────────────────────────────────
-
     def get_user_permission(self, user_id: str) -> Optional[UserPermission]:
-        """RAG 파이프라인 필터 빌드용 통합 UserPermission 조립.
+        """RAG 파이프라인 필터 빌드용 통합 UserPermission을 조립한다.
 
-        2026.06.29(sooyeon.choi) 수정 - tb_user_collection_permissions 기반 조회를
-        effective_topics(부서 주제 − 개인 차단) 기반 컬렉션 조회로 교체.
-        tb_user_security_policies 조회는 그대로 유지.
+                컬렉션은 effective_topics(부서 주제 − 개인 차단) 기준으로 조회하고,
+                tb_user_security_policies에서 보안 정책을 읽는다.
         """
-        # 2026.06.30(sooyeon.choi) 추가 - 같은 부서의 실질 접근 컬렉션으로 권한 계산 통일
         accessible = [
             collection.qdrant_name
             for collection in self.collection_repo.get_accessible_by_user(user_id)

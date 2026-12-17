@@ -48,7 +48,6 @@ def extract_header_path_from_text(text: str, current_header_path: Optional[str] 
     return path if path is not None else current_header_path
 
 
-# 2026.12.14(sooyeon.choi) 추가 - 페이지 한 장의 정제·헤더 승격
 def _preprocess_page(text: str) -> str:
     cleaned = rm_unnecessary_char(format_table_with_line_breaks(text or ""))
     # Docling이 DOCX를 **제1조(목적)** 볼드 형식으로 출력하는 경우 제거 후 promote_headers 적용
@@ -62,19 +61,17 @@ def markdown_to_langchain(
     source_path: Optional[str] = None,
     extract_header_path: bool = True,
 ) -> List[LCDocument]:
-    """
-    페이지별 마크다운 메타데이터를 LCDocument 리스트로 변환.
+    """페이지별 마크다운 메타데이터를 LCDocument 리스트로 변환한다.
 
-    Args:
-        markdown_meta: 로더가 반환한 List[{"text": str, "metadata": dict}]
-        flatten_tables: 표 헤더 구분선 제거 여부
-        source_path: 원본 파일 경로 (메타데이터용)
-        extract_header_path: 법령 헤더 경로 추출 여부
+            markdown_meta: 로더가 반환한 List[{"text": str, "metadata": dict}]
+            flatten_tables: 표 헤더 구분선 제거 여부
+            source_path: 원본 파일 경로 (메타데이터용)
+            extract_header_path: 법령 헤더 경로 추출 여부
     """
     docs: List[LCDocument] = []
     current_header_path = None
 
-    # 2026.12.14(sooyeon.choi) 수정 - 전체 결합 후 페이지 줄 범위로 다시 자르던 방식 제거(빈 페이지마다 줄 범위가 어긋나 본문 줄이 사라짐). 페이지마다 따로 정제·승격한다
+    # 페이지마다 따로 정제·승격한다(전체를 합친 뒤 다시 자르면 빈 페이지마다 줄 범위가 어긋나 본문 줄이 사라진다)
     for item in markdown_meta:
         md = item.get("metadata", {}) or {}
         page_promoted_text = _preprocess_page(item.get("text", ""))

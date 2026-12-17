@@ -1,6 +1,5 @@
-"""일반 사용자 비밀번호 규칙.
+"""일반 사용자 비밀번호 규칙(비밀번호 변경·사용자 생성 공통).
 
-2026.11.13(woojin.jung) 추가 - 비밀번호 변경·사용자 생성 공통 규칙
 프론트 체크리스트(adrag_frontend/src/constants/passwordPolicy.js)와 같은 규칙을 유지한다.
 관리자 계정은 별도 규칙(app/services/admin_bootstrap.py MIN_PASSWORD_LENGTH)을 따른다.
 """

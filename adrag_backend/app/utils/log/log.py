@@ -1,4 +1,4 @@
-"""Date-based application logging configuration."""
+"""날짜별 애플리케이션 로그 설정."""
 
 import json
 import logging
@@ -13,7 +13,7 @@ from app.core.config import LOG_ERROR_RETENTION_DAYS, LOG_PATH, LOG_RETENTION_DA
 
 
 class DailyFileHandler(logging.Handler):
-    """Write directly to YYYYMMDD_LOG_<LABEL>.log and switch at midnight."""
+    """YYYYMMDD_LOG_<LABEL>.log에 바로 쓰고 자정에 파일을 바꾼다."""
 
     _NAME_RE = re.compile(r"^(\d{8})_LOG_(DEBUG|INFO|ERROR)\.log$")
 

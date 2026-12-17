@@ -1,4 +1,4 @@
-"""Repository for login audit history."""
+"""로그인 감사 이력 저장소."""
 
 import logging
 from typing import Optional
@@ -9,9 +9,9 @@ logger = logging.getLogger(__name__)
 
 
 class LoginHistoryRepository:
-    """Stores login success/failure audit rows.
+    """로그인 성공·실패 감사 행을 저장한다.
 
-    Audit writes are best-effort: failures are logged but do not block auth.
+        감사 기록은 최선 노력 방식이다. 실패해도 로그만 남기고 인증을 막지 않는다.
     """
 
     def __init__(self):
@@ -23,7 +23,6 @@ class LoginHistoryRepository:
         attempted_user_id: str,
         user_id: Optional[str] = None,
         user_role: Optional[str] = None,
-        # 2026.06.30(sooyeon.choi) 추가 - 로그인 당시 부서명 스냅샷임을 명시
         department_snapshot: Optional[str] = None,
         success: bool,
         failure_reason: Optional[str] = None,

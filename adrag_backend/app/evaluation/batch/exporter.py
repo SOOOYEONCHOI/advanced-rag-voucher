@@ -1,4 +1,3 @@
-# 2026.11.18(sooyeon.choi) 추가 - 일괄 질의 결과 CSV(UTF-8 BOM)·xlsx (설계 9장, F-12)
 """질의별 결과·단계 상태와 xlsx 요약 시트. Excel 수식 주입 방지, 비밀값 미포함."""
 
 import csv
@@ -17,7 +16,6 @@ RESULT_HEADERS = [
     "응답시간(ms)", "첫 토큰(ms)", "검색(ms)", "재랭킹(ms)", "답변생성(ms)", "오류내용", "실행시각",
     "검색 상태", "재랭킹 상태", "답변 생성 상태",
 ]
-# 2026.11.18(sooyeon.choi) 수정 - NDCG@5(재랭킹 후, 정답 확정 후)·첫 토큰(ms) 열 추가(19 → 21열)
 OUTCOME_LABELS = {
     "success": "답변",
     "no_context": "근거 없음",
@@ -169,7 +167,7 @@ def summary_rows(job: Dict[str, Any]) -> List[List[Any]]:
         ["응답시간 최대(ms)", _fmt_ms(stats, "max")],
         ["응답시간 기준", "전체 질의(오류·타임아웃 포함) · 서비스 요청 시작 → 반환/실패 · 누락 시 미완료"],
     ]
-    # 2026.11.18(sooyeon.choi) 추가 - 첫 토큰 시간(요청 시작 → LLM 첫 답변 토큰)
+    # 첫 토큰 시간(요청 시작 → LLM 첫 답변 토큰)
     first_token = summary.get("first_token_ms")
     rows.extend([
         ["첫 토큰 평균(ms)", _fmt_ms(first_token, "mean")],
@@ -184,7 +182,6 @@ def summary_rows(job: Dict[str, Any]) -> List[List[Any]]:
         rows.append([f"응답시간 평균(ms) · {label}", _fmt_ms(outcome_stats, "mean")])
         rows.append([f"건수 · {label}", _fmt_ms(outcome_stats, "count")])
     recall = summary.get("recall_at_10")
-    # 2026.11.18(sooyeon.choi) 수정 - Recall@10·NDCG@5 값과 분모를 풀어서 표시
     if recall:
         rows.extend([
             ["Recall@10(검색 완전성)", recall.get("value")],
@@ -234,8 +231,8 @@ def build_results_xlsx(job: Dict[str, Any], items: List[Dict[str, Any]], recall_
     return buffer.getvalue()
 
 
-# ── 정답 근거 검토 Excel (설계 6.7) ──────────────────────────────────────────
-# 2026.11.18(sooyeon.choi) 추가 - 자동 매칭 후보를 사람이 확인·수정하는 파일
+# ── 정답 근거 검토 Excel ──────────────────────────────────────────
+# 자동 매칭 후보를 사람이 확인·수정하는 파일
 
 REVIEW_SHEET = "검토"
 REVIEW_HEADERS = [

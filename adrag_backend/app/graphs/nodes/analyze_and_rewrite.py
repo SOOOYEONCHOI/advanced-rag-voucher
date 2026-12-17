@@ -1,5 +1,4 @@
-"""
-질의 재작성 노드.
+"""질의 재작성 노드.
 
 LLM 1회 호출로 검색 최적화 재작성(rewritten_queries)을 수행한다.
 임베딩 생성은 LLM 호출과 병렬로 실행하여 지연 시간을 최소화한다.
@@ -7,9 +6,9 @@ LLM 1회 호출로 검색 최적화 재작성(rewritten_queries)을 수행한다
 ENABLE_QUERY_PREPROCESSING=true 시 규칙 기반 전처리 결과를 LLM 힌트로 포함한다.
 LLM 호출 실패 시 기본값([원본 질의])을 설정한다.
 
-# To-do: query_type(factual/procedural/comparative/definitional),
-#   inferred_doc_type(law/manual/safety_guide/general) 분류를 활용할 계획이 생기면
-#   프롬프트와 파싱 로직에 다시 추가할 것. 현재는 미사용으로 제거(2026.05.22)
+To-do: query_type(factual/procedural/comparative/definitional),
+  inferred_doc_type(law/manual/safety_guide/general) 분류를 활용할 계획이 생기면
+  프롬프트와 파싱 로직에 다시 추가할 것.
 """
 
 import asyncio
@@ -21,28 +20,21 @@ from app.graphs.preprocessing import QueryPreprocessor
 from app.graphs.state import PipelineState
 from app.graphs.dependencies import GraphDependencies
 from app.graphs.utils import preview_list, rag_diag, timed_node
-# 2026.07.16(sooyeon.choi) 수정 - 요청마다 EmbeddingClient를 생성하던 것을
-#   retrieve 노드와 동일한 싱글턴을 공유하도록 변경
+# analyze_and_rewrite와 retrieve 노드가 같은 EmbeddingClient 싱글턴을 공유한다
 from app.graphs.nodes.retrieve import get_embedding_client
 from app.services.llm_service import get_local_llm_service
 from app.utils.log.log import LoggingLogger
 from app.prompts.pipeline import REWRITE_PROMPT
 
-# 로거 초기화
 logger = LoggingLogger().getLogger(__name__)
 
-# 2026.07.16(sooyeon.choi) 추가 - QueryPreprocessor 모듈 수준 싱글턴
-# 2026.07.16(sooyeon.choi) 수정 - 조립 지점을 컨테이너로 이동, getter는 호환용 유지 (3단계)
 def get_query_preprocessor() -> QueryPreprocessor:
     """QueryPreprocessor 싱글턴을 반환한다 (컨테이너 위임)."""
     from app.core.container import get_container
     return get_container().query_preprocessor
 
 # To-do: query_type/inferred_doc_type 분류를 활용할 계획이 생기면
-#   프롬프트 항목과 JSON 스키마에 다시 추가할 것."""
-
-# VALID_QUERY_TYPES = {"factual", "procedural", "comparative", "definitional"}
-# VALID_DOC_TYPES = {"law", "manual", "safety_guide", "general"}
+# 프롬프트 항목과 JSON 스키마에 다시 추가할 것.
 
 
 def parse_rewrite_response(response: Any) -> List[str]:
@@ -52,8 +44,7 @@ def parse_rewrite_response(response: Any) -> List[str]:
     #   파싱 로직과 반환 타입을 Dict[str, Any]로 확장할 것.
     """
     try:
-        # 2026.07.16(sooyeon.choi) 수정 - LLMService.chat()에서 이미 strip_thinking 처리되므로
-        #   이중 적용 제거
+        # LLMService.chat()에서 이미 strip_thinking을 처리한다
         raw_text = response.choices[0].message.content if response.choices else ""
 
         text = raw_text.strip()
@@ -77,19 +68,15 @@ async def analyze_and_rewrite(state: PipelineState, deps: GraphDependencies | No
     settings = deps.settings if deps else get_settings()
 
     # 질의 분석·재작성은 항상 로컬 vLLM을 사용한다.
-    # 사용자가 OpenAI를 선택했더라도 analyze_and_rewrite는 내부 파이프라인 단계이므로
-    # 로컬 싱글턴을 재사용하여 객체 생성 오버헤드를 제거한다.
+    # 사용자가 OpenAI를 선택했더라도 analyze_and_rewrite는 내부 파이프라인 단계이다.
     llm_service = deps.container.local_llm if deps else get_local_llm_service()
-    # 2026.07.16(sooyeon.choi) 수정 - retrieve 노드와 동일한 EmbeddingClient 싱글턴 공유
     embedding_client = deps.container.embedding if deps else get_embedding_client()
 
     original_query = state["original_query"]
 
-    # ── 규칙 기반 전처리 ──
     preprocess_result: Dict[str, Any] = {}
     if settings.enable_query_preprocessing:
         try:
-            # 2026.07.16(sooyeon.choi) 수정 - 요청마다 생성 → 싱글턴 재사용
             preprocessor = deps.container.query_preprocessor if deps else get_query_preprocessor()
             pp_result = preprocessor.preprocess(original_query)
             preprocess_result = {
@@ -103,7 +90,6 @@ async def analyze_and_rewrite(state: PipelineState, deps: GraphDependencies | No
     else:
         pass
 
-    # ── 사용자 메시지 구성 (전처리 힌트 포함) ──
     user_message = original_query
     if preprocess_result:
         hint_parts: List[str] = []
@@ -136,12 +122,12 @@ async def analyze_and_rewrite(state: PipelineState, deps: GraphDependencies | No
     async def call_embedding():
         return await embedding_client.embed_query(original_query)
 
-    # Phase 1: LLM 호출과 original_query 임베딩을 병렬로 실행 (지연 시간 최소화)
+    # LLM 호출과 original_query 임베딩을 병렬로 실행(지연 시간 최소화)
     rewritten_raw, original_embedding = await asyncio.gather(
         call_llm(), call_embedding()
     )
 
-    # 2026.05.22(sooyeon.choi) 수정 - original_query를 항상 첫 번째에 포함
+    # original_query를 항상 첫 번째에 포함한다.
     # LLM 재작성 쿼리만 사용하면 원본 질의가 검색에서 누락될 수 있음.
     # original 우선 배치 → retrieve 단계에서 정확한 표현으로 반드시 검색,
     # 나머지 확장 쿼리는 recall 보완 역할만 담당.
@@ -150,8 +136,8 @@ async def analyze_and_rewrite(state: PipelineState, deps: GraphDependencies | No
     else:
         rewritten = [original_query] + (rewritten_raw or [])
 
-    # Phase 2: 재작성 쿼리 중 original_query와 다른 쿼리만 추가 배치 임베딩.
-    # original_query 임베딩은 Phase 1에서 이미 계산했으므로 재사용한다.
+    # 재작성 쿼리 중 original_query와 다른 쿼리만 추가 배치 임베딩.
+    # original_query 임베딩은 위에서 이미 계산했으므로 재사용한다.
     embedding_map: dict[str, List[float]] = {original_query: original_embedding}
     queries_to_embed = [q for q in rewritten if q not in embedding_map]
     if queries_to_embed:

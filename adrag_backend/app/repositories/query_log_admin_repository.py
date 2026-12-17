@@ -1,5 +1,4 @@
-# 2026.12.03(woojin.jung) 추가 - 질의 로그 조회 · 피드백 보기 · 엑셀 다운로드 (관리자 · 부서 운영관리자)
-#   목업: adrag_frontend/docs/admin_UI-질의로그_피드백_20261203.html
+# 질의 로그 조회 · 피드백 보기 · 엑셀 다운로드 (관리자 · 부서 운영관리자)
 #   - 관리자: 전체 / 부서 운영관리자: 질의한 사용자의 "현재" 소속 부서(tb_users.department_id)가 자기 부서인 것만
 #   - 시험용 일괄 질의(input_mode = 'batch_eval')는 통계와 같이 제외
 """질의 로그 조회 전용 Repository (tb_query_logs 읽기)."""
@@ -24,7 +23,6 @@ _COLUMNS = """
     l.feedback, l.feedback_reasons, l.feedback_comment, l.feedback_at,
     l.guardrail_intent, l.guardrail_route, l.guardrail_reason
 """
-# 2026.12.09(sooyeon.choi) 수정 - 가드레일 판별 기록 컬럼 조회 추가(0017)
 
 
 def _feedback_label(value: Optional[int]) -> Optional[str]:
@@ -49,7 +47,7 @@ def _row_to_item(r) -> Dict[str, Any]:
         "feedback_reasons": json.loads(r["feedback_reasons"]) if r["feedback_reasons"] else [],
         "feedback_comment": r["feedback_comment"] or "",
         "feedback_at": r["feedback_at"],
-        # 2026.12.09(sooyeon.choi) 추가 - 가드레일 판별 기록(인사 응답 구분 B-2)
+        # 가드레일 판별 기록(인사 응답 구분)
         "guardrail_intent": r["guardrail_intent"],
         "guardrail_route": r["guardrail_route"],
         "guardrail_reason": r["guardrail_reason"],

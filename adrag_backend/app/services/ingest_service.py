@@ -8,7 +8,6 @@
 import asyncio
 import shutil
 import time
-# 2026.04.21(sooyeon.choi) 추가 - run_in_executor용 partial 임포트
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from uuid import uuid4
@@ -17,7 +16,6 @@ from qdrant_client.models import PointStruct
 
 from app.clients.embedding_client import EmbeddingClient
 from app.clients.kiwi_bm25_encoder import KiwiBm25Encoder
-# 2026.04.20(sooyeon.choi) 옵션 추가 - sparse encoder 임포트
 from app.clients.sparse_encoder import SparseEncoder
 from app.core.config import get_settings
 from app.core.storage_paths import get_chunk_output_dir, get_file_storage_dir
@@ -26,13 +24,9 @@ from app.parsers.metadata_extractor import build_unified_payload
 from app.parsers.document_types import DocumentTypeMismatchError
 from app.parsers.processor import DocumentChunkingProcessor
 from app.parsers.semantic_enricher import SemanticEnricher
-# 2026.04.01(sooyeon.choi) 수정 - 멀티컬렉션 관리 기능 추가
 from app.repositories.collection_repository import CollectionRepository
-# 2026.04.02(sooyeon.choi) - 문서 삭제 기능 추가
 from app.repositories.vector_repository import VectorRepository
-# 2026.04.10(sooyeon.choi) 추가 - DB 연결 일원화: DatabaseManager 사용
 from app.repositories.database import get_database_manager
-# 2026.06.16(sooyeon.choi) 수정 - tb_ingest_documents → DocumentRepository
 from app.repositories.document_repository import DocumentRepository
 from app.models.data_models import DocumentMetadata, DocumentEvent, DocumentEventType, DocumentStatus
 from app.repositories.spreadsheet_resource_repository import SpreadsheetResourceRepository
@@ -41,17 +35,12 @@ from app.services.spreadsheet_resource_service import SpreadsheetResourceService
 from app.utils.log.log import LoggingLogger
 from app.utils.datetime import now_kst, now_kst_iso
 
-# 로거 초기화
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
-# 2026.06.16(sooyeon.choi) 수정 - _INGEST_TABLE 상수 제거 (tb_ingest_documents → tb_documents 전환)
 _BATCH_SIZE = 100
-# 2026.05.04(sooyeon.choi) 수정 - 청크 결과 저장 경로를 instance/chunk 로 변경,
-#   컬렉션별/문서별 하위 폴더 구조로 저장
+# 청크 결과는 컬렉션별/문서별 하위 폴더 구조로 저장한다
 
 
-# 2026.04.10(sooyeon.choi) 추가 - 청크 결과 파일 저장 책임 분리
 class ChunkResultWriter:
     """청크 결과를 Markdown 파일로 기록하는 헬퍼.
 
@@ -73,7 +62,6 @@ class ChunkResultWriter:
     ) -> None:
         """청크 결과를 Markdown 파일로 저장한다. 실패 시 WARNING 로그만 출력."""
         try:
-            # 2026.05.04(sooyeon.choi) 수정 - 컬렉션/문서 하위 폴더 구조로 저장
             safe_name = Path(filename).stem.replace(" ", "_")
             chunk_dir = self.output_dir / collection_name / document_id
             chunk_dir.mkdir(parents=True, exist_ok=True)
@@ -90,7 +78,6 @@ class ChunkResultWriter:
                     p = point.payload
                     f.write(f"## Chunk {idx} (ID: {p.get('chunk_id', '')[:8]}...)\n\n")
 
-                    # ── Document 메타데이터 ──
                     f.write("### Document 메타데이터\n\n| 필드 | 값 |\n|---|---|\n")
                     for field in (
                         "document_id", "original_filename", "source_collection",
@@ -102,7 +89,6 @@ class ChunkResultWriter:
                             f.write(f"| {field} | {val} |\n")
                     f.write("\n")
 
-                    # ── Chunk 메타데이터 ──
                     f.write("### Chunk 메타데이터\n\n| 필드 | 값 |\n|---|---|\n")
                     for field in (
                         "chunk_id", "chunk_index", "page_number", "content_type",
@@ -116,7 +102,6 @@ class ChunkResultWriter:
                         f.write(f"| header_path | {' > '.join(header_path)} |\n")
                     f.write("\n")
 
-                    # ── Semantic 메타데이터 ──
                     f.write("### Semantic 메타데이터\n\n| 필드 | 값 |\n|---|---|\n")
                     for field in ("intent", "summary"):
                         val = p.get(field)
@@ -130,14 +115,12 @@ class ChunkResultWriter:
                         f.write(f"| topics | {', '.join(topics)} |\n")
                     f.write("\n")
 
-                    # ── 텍스트 본문 ──
                     f.write("### Text 본문\n\n")
                     f.write(f"```\n{p.get('text', '')}\n```\n\n---\n\n")
             logger.info(f"[Ingest] 청크 결과 저장: {chunk_file}")
         except Exception as e:
             logger.warning(f"[Ingest] 청크 결과 파일 저장 실패 (무시): {e}")
 
-    # 2026.05.04(sooyeon.choi) 수정 - collection_name 파라미터 추가 (폴더 구조 변경 대응)
     def delete(self, filename: str, document_id: str, collection_name: str = "") -> None:
         """청크 결과 디렉토리를 삭제한다. 실패 시 WARNING 로그만 출력."""
         try:
@@ -163,7 +146,7 @@ class FileStorageManager:
         """원본 파일을 영구 경로에 복사하고 (stored_filename, source_path, file_size)를 반환한다."""
         ext = Path(original_filename).suffix.lower()
         now = now_kst()
-        # 2026.10.19 수정 - 최신본 변경(v2 이상)은 같은 날 이전 버전 원본을 덮어쓰지 않도록 버전을 붙인다
+        # 최신본 변경(v2 이상)은 같은 날 이전 버전 원본을 덮어쓰지 않도록 버전을 붙인다
         version_suffix = f"_v{version_no}" if version_no and version_no > 1 else ""
         stored_filename = f"{now.strftime('%Y%m%d')}_{document_id}{version_suffix}{ext}"
 
@@ -175,11 +158,11 @@ class FileStorageManager:
         await loop.run_in_executor(None, shutil.copy2, src_path, str(dest_path))
 
         file_size = dest_path.stat().st_size
-        # 2026.10.30(sooyeon.choi) 수정 - Windows 로컬 등록에서도 '/' 구분자로 기록(운영 Linux 컨테이너에서 풀 수 있게)
+        # Windows 로컬 등록에서도 '/' 구분자로 기록(운영 Linux 컨테이너에서 풀 수 있게)
         relative_path = dest_path.relative_to(self._adrag_root).as_posix()
         return stored_filename, relative_path, file_size
 
-    # 2026.10.30(sooyeon.choi) 추가 - DB의 source_path를 실제 파일 경로로 바꾼다(저장·삭제·원본 열기 공통).
+    # DB의 source_path를 실제 파일 경로로 바꾼다(저장·삭제·원본 열기 공통).
     #   운영은 소스(/app)와 데이터(/data)가 따로 마운트되므로 백엔드 소스 폴더가 아니라 저장 폴더 기준으로 푼다.
     def resolve(self, source_path: str) -> Path:
         """source_path를 절대 경로로 바꾼다. 저장 폴더 밖이면 ValueError."""
@@ -190,7 +173,6 @@ class FileStorageManager:
     def delete(self, source_path: str) -> None:
         """저장된 파일을 삭제한다. 실패 시 WARNING 로그만 출력."""
         try:
-            # 2026.10.30(sooyeon.choi) 수정 - resolve()로 경로 계산 통일(저장 폴더 밖이면 삭제하지 않음)
             path = self.resolve(source_path)
             if path.exists():
                 path.unlink()
@@ -202,7 +184,6 @@ class FileStorageManager:
             logger.warning(f"[Ingest] 저장 파일 삭제 실패 (무시): {e}")
 
 
-# 2026.10.30(sooyeon.choi) 추가 - 원본 파일 저장소를 한 곳에서 만든다(등록·원본 열기 API가 같은 기준을 쓰도록)
 def get_original_file_storage(settings) -> FileStorageManager:
     return FileStorageManager(get_file_storage_dir(settings))
 
@@ -215,7 +196,6 @@ class IngestService:
     서비스 레이어에서 조립합니다.
     """
 
-    # 2026.04.10(sooyeon.choi) 추가 - 생성자 기반 의존성 주입
     def __init__(
         self,
         collection_repo: Optional[CollectionRepository] = None,
@@ -223,12 +203,10 @@ class IngestService:
     ) -> None:
         self.settings = get_settings()
         self.embedding_client = EmbeddingClient(self.settings)
-        # 2026.07.07(sooyeon.choi) 수정 - 적재 시 Kiwi BM25 sparse vector를 사전 생성
+        # 적재 시 Kiwi BM25 sparse vector를 사전 생성
         self.kiwi_bm25_encoder = KiwiBm25Encoder(self.settings)
-        # 2026.04.20(sooyeon.choi) 옵션 추가 - sparse encoder 초기화 (none이면 비활성)
         self.sparse_encoder = SparseEncoder(self.settings)
         self.db = get_database_manager()
-        # 2026.06.16(sooyeon.choi) 추가 - DocumentRepository 초기화
         self.doc_repo = DocumentRepository()
         self.collection_repo = collection_repo or CollectionRepository()
         self.vector_repo = vector_repo or VectorRepository(
@@ -238,10 +216,8 @@ class IngestService:
             kiwi_bm25_vector_name=self.settings.kiwi_bm25_vector_name,
         )
         self._chunk_writer = ChunkResultWriter(get_chunk_output_dir(self.settings))
-        # 2026.10.30(sooyeon.choi) 수정 - 저장소 생성을 get_original_file_storage()로 통일
         self._file_manager = get_original_file_storage(self.settings)
-        # 2026.08.27(sooyeon.choi) 추가 - parser resource staging/commit/delete 연결
-        # 2026.12.16(sooyeon.choi) 수정 - 엑셀·도면 사진 저장과 문서 삭제에만 쓴다(파서 staging 삭제)
+        # 엑셀·도면 사진 저장과 문서 삭제에만 쓴다
         resource_root = Path(self.settings.resource_storage_root)
         if not resource_root.is_absolute():
             resource_root = Path(__file__).resolve().parents[2] / resource_root
@@ -250,9 +226,6 @@ class IngestService:
             repository=SpreadsheetResourceRepository(db=self.db),
         )
 
-    # ── 유효성 검증 ────────────────────────────────────────────────────────
-
-    # 2026.06.16(sooyeon.choi) 수정 - CollectionConfig 반환으로 변경 (collection_id 포함)
     def _validate_collection(self, collection_name: str):
         """등록된 컬렉션인지 검증 후 CollectionConfig를 반환한다.
 
@@ -262,13 +235,10 @@ class IngestService:
         col = self.collection_repo.get_by_qdrant_name(collection_name)
         if col:
             return col
-        # 2026.06.16(sooyeon.choi) 수정 - get_by_name → get_by_display_name
         col = self.collection_repo.get_by_display_name(collection_name)
         if col:
             return col
         raise ValueError("등록되지 않은 컬렉션입니다")
-
-    # ── 파싱 + 청킹 ───────────────────────────────────────────────────────
 
     def _parse_and_chunk(
         self,
@@ -311,8 +281,6 @@ class IngestService:
         )
         return parse_result
 
-    # ── 임베딩 ────────────────────────────────────────────────────────────
-
     async def _embed(self, chunks: list) -> List[List[float]]:
         """청크 텍스트를 임베딩한다. 결과 정합성 검증 포함."""
         texts = [c.page_content for c in chunks]
@@ -340,9 +308,7 @@ class IngestService:
         )
         return embeddings
 
-    # ── Sparse 인코딩 ─────────────────────────────────────────────────────
-
-    # 2026.04.20(sooyeon.choi) 옵션 추가 - sparse vector 생성 (none이면 None 반환)
+    # sparse vector 생성(none이면 None 반환)
     async def _encode_sparse(self, chunks: list) -> Optional[list]:
         """sparse_encoder_type 설정에 따라 sparse vector를 생성한다."""
         if not self.sparse_encoder.is_enabled:
@@ -368,13 +334,11 @@ class IngestService:
 
     def _encode_kiwi_bm25(self, chunks: list) -> list:
         """각 청크를 Qdrant BM25 document 입력으로 변환한다."""
-        # 2026.07.07(sooyeon.choi) 수정 - 검색 시 문서 재토큰화 방지
+        # 검색 시 문서 재토큰화 방지
         return [
             self.kiwi_bm25_encoder.encode_document(chunk.page_content)
             for chunk in chunks
         ]
-
-    # ── 시맨틱 보강 ───────────────────────────────────────────────────────
 
     async def _enrich(self, texts: List[str]) -> Optional[list]:
         """LLM 기반 시맨틱 보강을 수행한다. 실패 시 None 반환."""
@@ -398,8 +362,6 @@ class IngestService:
         except Exception as e:
             logger.warning(f"[Ingest] 시맨틱 보강 실패 (건너뜀): {e}")
             return None
-
-    # ── 벡터 적재 ─────────────────────────────────────────────────────────
 
     def _build_points(
         self,
@@ -432,7 +394,7 @@ class IngestService:
 
         for i, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
             meta = chunk.metadata or {}
-            # 2026.10.16 수정 - Phase 2: 파이프라인이 정한 결정적 포인트 ID(uuid5) 사용, 없으면 기존처럼 uuid4
+            # 파이프라인이 정한 결정적 포인트 ID(uuid5) 사용, 없으면 uuid4
             chunk_id = str(meta.get("point_id") or uuid4())
             payload = build_unified_payload(
                 document_id=document_id,
@@ -446,14 +408,14 @@ class IngestService:
                 document_type=parse_result["doc_type"],
                 title=doc_title,
                 file_format=file_fmt,
-                # 2026.07.07(sooyeon.choi) 수정 - Qdrant payload 보안등급 누락 보정
+                # Qdrant payload 보안등급 누락 보정
                 security_level=security_level,
                 requested_document_type=parse_result.get("requested_doc_type", "auto"),
                 document_type_source=parse_result.get("doc_type_source"),
             )
-            # 2026.10.16 추가 - Phase 2: 버전·포인트 종류·버전 무관 키(검색 필터·개정 전환·재매핑용)
+            # 버전·포인트 종류·버전 무관 키(검색 필터·개정 전환·재매핑용)
             payload["version_no"] = meta.get("version_no", 1)
-            # 2026.11.06(sooyeon.choi) 수정 - 버전 제외 필터용 고정 키 "document_id:version_no"(설계 v1.1 7.3 C안).
+            # 버전 제외 필터용 고정 키 "document_id:version_no".
             #   버전마다 값이 고정이라 최신본 전환·복원 때 Qdrant를 다시 쓰지 않는다
             payload["doc_version"] = f"{document_id}:{int(payload['version_no'])}"
             payload["point_type"] = "text"
@@ -464,7 +426,7 @@ class IngestService:
             if semantic_results and i < len(semantic_results):
                 semantic_results[i].merge_into_payload(payload)
 
-            # 2026.07.07(sooyeon.choi) 수정 - Dense와 Kiwi BM25를 항상 함께 적재
+            # Dense와 Kiwi BM25를 항상 함께 적재
             vector = {
                 "dense": embedding,
                 self.settings.kiwi_bm25_vector_name: kiwi_bm25_documents[i],
@@ -502,9 +464,6 @@ class IngestService:
             time.perf_counter() - store_start,
         )
 
-    # ── 이력 저장 ─────────────────────────────────────────────────────────
-
-    # 2026.06.16(sooyeon.choi) 수정 - tb_ingest_documents INSERT → DocumentRepository.store()
     def _save_history(
         self,
         document_id: str,
@@ -543,8 +502,6 @@ class IngestService:
             )
         )
 
-    # ── 응답 생성 ─────────────────────────────────────────────────────────
-
     def _build_response(
         self,
         document_id: str,
@@ -568,8 +525,6 @@ class IngestService:
             "status":          "success",
         }
 
-    # ── 메인 파이프라인 ────────────────────────────────────────────────────
-
     async def ingest(
         self,
         file_path: str,
@@ -584,11 +539,11 @@ class IngestService:
         progress_callback: Optional[Callable[[str], Awaitable[None]]] = None,
         checkpoint_path: Optional[str] = None,
         resume_from: Optional[str] = None,
-        # 2026.10.16 추가 - Phase 1: 확인용 md 폴더 이름({md_save_dir}/excel/{doc_key}/{job_id})
+        # 확인용 md 폴더 이름({md_save_dir}/excel/{doc_key}/{job_id})
         job_id: Optional[str] = None,
-        # 2026.10.16 추가 - Phase 2: 제품 모델(선택)
+        # 제품 모델(선택)
         product_model: Optional[str] = None,
-        # 2026.10.19 추가 - 최신본 변경: 기존 문서의 다음 버전으로 적재
+        # 최신본 변경: 기존 문서의 다음 버전으로 적재
         target_document_id: Optional[str] = None,
         version_no: Optional[int] = None,
     ) -> Dict[str, Any]:
@@ -607,7 +562,7 @@ class IngestService:
         """
         from app.services.ingest_pipeline import IngestPipeline
 
-        # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - 도면은 변환·추출·이미지 저장까지만 하는 파이프라인으로 보낸다
+        # 도면은 변환·추출·이미지 저장까지만 하는 파이프라인으로 보낸다
         pipeline = IngestPipeline()
         if document_type == "drawing":
             from app.services.drawing_pipeline import DrawingIngestPipeline
@@ -645,7 +600,6 @@ class IngestService:
 
         Qdrant 삭제를 먼저 수행하여 검색 노출을 방지한다.
         """
-        # 1. tb_documents에서 문서 정보 조회
         doc = self.doc_repo.get_by_id(document_id)
         already_deleted = False
         if not doc:
@@ -654,7 +608,6 @@ class IngestService:
                 raise ValueError("해당 문서를 찾을 수 없습니다")
             already_deleted = True
 
-        # 2. collection_id → qdrant_name 변환
         col = self.collection_repo.get_by_id(doc.collection_id)
         if col is None or not col.qdrant_name:
             raise RuntimeError(
@@ -662,7 +615,6 @@ class IngestService:
             )
         source_collection = col.qdrant_name
 
-        # 3. 삭제 전 정확한 Qdrant 포인트 수 조회
         before_count = self.vector_repo.count_by_document_id(
             document_id=document_id,
             collection_name=source_collection,
@@ -719,14 +671,14 @@ class IngestService:
             raise RuntimeError(
                 f"DB 문서 삭제 상태 저장 실패: document_id={document_id}"
             )
-        # 2026.10.16 추가 - Phase 2: 청크·청크↔사진·흐름도 행 삭제, 버전 행은 retired로 보존(감사)
+        # 청크·청크↔사진·흐름도 행 삭제, 버전 행은 retired로 보존(감사)
         from app.repositories.ingest_record_repository import IngestRecordRepository
 
         record_repo = getattr(self, "record_repo", None) or IngestRecordRepository(
             getattr(self, "db", None) or get_database_manager()
         )
         record_repo.delete_document_chunks(document_id)
-        # 2026.10.19 추가 - 최신본 변경으로 남은 이전 버전 원본 파일도 함께 지운다(아래 8단계는 현재 버전만)
+        # 최신본 변경으로 남은 이전 버전 원본 파일도 함께 지운다(아래 8단계는 현재 버전만)
         version_paths = [
             row[0] for row in self.db.execute_query(
                 "SELECT DISTINCT source_path FROM tb_document_versions WHERE document_id = %s AND source_path <> ''",
@@ -735,7 +687,6 @@ class IngestService:
         ] if getattr(self, "db", None) is not None else []
         record_repo.retire_document_versions(document_id)
 
-        # 6. 삭제 이벤트 기록
         self.doc_repo.record_event(
             DocumentEvent(
                 document_id=document_id,
@@ -746,19 +697,17 @@ class IngestService:
             )
         )
 
-        # 7. 청크 결과 디렉토리 삭제
         filename = doc.original_filename or doc.title or ""
         self._chunk_writer.delete(filename, document_id, collection_name=source_collection)
 
-        # 8. 영구 저장된 원본 파일 삭제
         if doc.source_path:
             self._file_manager.delete(doc.source_path)
         for path in version_paths:
             if path != doc.source_path:
                 self._file_manager.delete(path)
 
-        # 2026.08.27(sooyeon.choi) 추가 - 원본 문서와 연결된 resource/analysis 디렉터리 삭제
-        # 2026.08.27(sooyeon.choi) 수정 - 삭제 실패는 문서 삭제를 막지 않고 재시도 대상으로 남긴다.
+        # 원본 문서와 연결된 resource/analysis 디렉터리 삭제
+        # 삭제 실패는 문서 삭제를 막지 않고 재시도 대상으로 남긴다.
         resource_deletion = "skipped"
         if hasattr(self, "resource_service"):
             try:
@@ -781,10 +730,6 @@ class IngestService:
             "reconciled": reconciled,
         }
 
-    # ── 조회 ──────────────────────────────────────────────────────────────
-
-    # 2026.06.16(sooyeon.choi) 수정 - tb_ingest_documents → tb_documents (v4 스키마)
-    #   _cleanup_stale_documents(): Soft Delete 방식이므로 불필요하여 제거
     def list_documents(
         self,
         collection_name: Optional[str] = None,
@@ -805,8 +750,6 @@ class IngestService:
                     d["upload_timestamp"] = d.get("created_at")
                 return rows_raw
             else:
-                # 전체 컬렉션 문서 (tb_documents JOIN tb_collections)
-                # 2026.10.19 수정 - 모델명·현재 버전·최근 변경일 포함
                 rows = self.db.execute_query(
                     """
                     SELECT d.document_id, d.collection_id, d.uploaded_by,

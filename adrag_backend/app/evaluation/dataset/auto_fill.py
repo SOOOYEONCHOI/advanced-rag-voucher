@@ -1,4 +1,3 @@
-# 2026.12.04(sooyeon.choi) 추가 - 질의셋 자동 채움
 """질의문만 적은 질의셋을 받아 근거 청크와 정답 답변 초안을 채운다.
 
 흐름 (행 1건)
@@ -40,7 +39,7 @@ logger = LoggingLogger().getLogger(__name__)
 
 # '근거 없음' 유형의 정답 답변을 비워 두면 채점 기준이 없으므로 기본 문구를 넣는다
 NO_EVIDENCE_ANSWER = "작업표준 문서에서 찾을 수 없습니다."
-# 2026.12.04(sooyeon.choi) 수정 - 검색 호출은 한 번에 하나씩만 한다.
+# 검색 호출은 한 번에 하나씩만 한다.
 #   Qdrant BM25 sparse 인코딩(qdrant_client 로컬 추론)이 동시 호출에 안전하지 않아
 #   병렬로 돌리면 "dictionary changed size during iteration",
 #   "Conversion between sparse and regular vectors failed"로 검색이 실패한다.
@@ -50,7 +49,7 @@ _JSON_PATTERN = re.compile(r"\{.*\}", re.DOTALL)
 MIN_ANSWER_CHARS = 5        # 이보다 짧으면 정답 초안으로 보지 않는다
 ANSWER_MAX_TOKENS = 768
 ANSWER_CHUNK_CHARS = 1800   # 프롬프트에 넣는 근거 1건의 길이 상한
-PROGRESS_STEP = 1           # 한 건마다 진행률 갱신(행이 수백 건이라 부담 없음)
+PROGRESS_STEP = 1
 
 
 def _hit_meta(chunk_id: str, score: Any, payload: Dict[str, Any], rank: int) -> Dict[str, Any]:
@@ -214,7 +213,6 @@ async def _fill_row(
 ) -> Dict[str, Any]:
     search_meta = {"top_k": top_k, "gold_count": gold_count}
 
-    # 1) 근거 없음(문서 범위 밖) — 검색하지 않는다
     if is_no_evidence(row.query_type):
         return _build_item(
             row,
@@ -228,7 +226,6 @@ async def _fill_row(
             search_meta={},
         )
 
-    # 2) 청크ID를 직접 적은 행 — 그대로 확정
     if row.chunk_ids:
         chunks = [direct_chunks[cid] for cid in row.chunk_ids if cid in direct_chunks]
         answer, answer_source = row.gold_answer, "file"
@@ -247,7 +244,6 @@ async def _fill_row(
             search_meta={},
         )
 
-    # 3) 질의문으로 검색해 근거를 찾는다
     gold, hits = await _search_evidence(
         retriever, row.question, qdrant_name, top_k=top_k, gold_count=gold_count
     )
@@ -284,7 +280,7 @@ def summarize(items: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     return {
         "mode": "auto_fill",
         "total": len(items),
-        "matched": status_counts.get("auto_search", 0),   # 검색으로 근거를 채운 건수
+        "matched": status_counts.get("auto_search", 0),
         "matched_weak": 0,
         "confirmed": status_counts.get("confirmed", 0),
         "unmatched": status_counts.get("unmatched", 0),

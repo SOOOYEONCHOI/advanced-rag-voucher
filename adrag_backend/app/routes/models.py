@@ -37,8 +37,6 @@ def _to_dict(model) -> dict:
     }
 
 
-# ── Pydantic 모델 ──────────────────────────────────────────────────────────────
-
 class ModelCreateRequest(BaseModel):
     model_id: str = Field(..., description="고유 식별자 (예: gpt-4o)")
     model_name: str = Field(..., description="화면 표시명")
@@ -56,15 +54,11 @@ class ModelUpdateRequest(BaseModel):
     sort_order: Optional[int] = None
 
 
-# ── Public 엔드포인트 ──────────────────────────────────────────────────────────
-
 @router.get("/models")
 async def get_enabled_models():
     """채팅 UI에서 사용할 활성화된 모델 목록을 반환한다."""
     return {"models": [_to_dict(m) for m in _repo().get_enabled()]}
 
-
-# ── 관리자 엔드포인트 ──────────────────────────────────────────────────────────
 
 @router.get("/admin/models")
 async def get_all_models(_: dict = Depends(get_current_admin)):

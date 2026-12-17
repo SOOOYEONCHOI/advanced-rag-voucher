@@ -1,10 +1,9 @@
-# 2026.11.18(sooyeon.choi) 추가 - 일괄 질의 단일 실행기 (설계 5.1, F-02~F-07, F-16)
 """앱 프로세스 안에서 대기 작업을 하나씩, 질의를 1건씩 순차 실행한다.
 
-- 답변 경로: 운영 질의 API와 같은 ``RAGService.query()`` (평가 전용 그래프 실행 안 씀, F-02)
-- 동시 실행 작업 1개(claim 시 running 작업이 있으면 대기), 질의 순차·대기 없음(F-03)
-- 응답시간 = 서비스 요청 시작 → 반환/실패까지 단조 시계로 측정(F-04/F-05)
-- 워밍업 N건은 결과·평균에서 제외(F-06), 재시도 없음(F-07)
+- 답변 경로: 운영 질의 API와 같은 ``RAGService.query()`` (평가 전용 그래프 실행 안 씀)
+- 동시 실행 작업 1개(claim 시 running 작업이 있으면 대기), 질의 순차·대기 없음
+- 응답시간 = 서비스 요청 시작 → 반환/실패까지 단조 시계로 측정
+- 워밍업 N건은 결과·평균에서 제외, 재시도 없음
 - 취소: 라우트가 DB 상태를 cancelled로 바꾸면 다음 질의 전에 멈춘다(완료 결과 보존)
 """
 
@@ -25,7 +24,7 @@ INPUT_MODE = "batch_eval"
 # 답변 오류도 경과 시간과 검색·재랭킹 결과를 독립적으로 보존한다.
 ERROR_OUTCOMES = frozenset({"validation_error", "retrieval_error", "llm_error", "system_error", "cancelled"})
 
-# 설계 5.2 단계별 시간 묶음(timed_node 이름)
+# 단계별 시간 묶음(timed_node 이름)
 STAGE_NODES = {
     "search_ms": ("validate_input", "guardrail", "analyze_and_rewrite", "build_metadata_filter", "retrieve"),
     "rerank_ms": ("rerank",),
@@ -132,7 +131,6 @@ def build_item_fields(response: Any, top_n: int) -> Dict[str, Any]:
             int(round(response.processing_time_ms))
             if response.processing_time_ms is not None else None
         ),
-        # 2026.11.18(sooyeon.choi) 수정 - 첫 토큰 시간(ms)도 timing_json에 함께 저장(마이그레이션 없음)
         "timing_json": {
             **dict(response.timing or {}),
             "first_token_ms": getattr(response, "first_token_ms", None),
@@ -173,7 +171,7 @@ async def run_job(job_id: int, repo: Optional[EvalBatchRepository] = None) -> No
     items = await asyncio.to_thread(repo.list_pending_items, job_id)
     logger.info("[eval-batch] job=%s 시작 items=%s warmup=%s", job_id, len(items), job["warmup_count"])
 
-    # 워밍업(F-06): 앞 N건을 먼저 실행하고 결과는 버린다. 실패하면 LLM·검색 서버 이상으로 보고 중단.
+    # 워밍업: 앞 N건을 먼저 실행하고 결과는 버린다. 실패하면 LLM·검색 서버 이상으로 보고 중단.
     for warm in items[: int(job["warmup_count"] or 0)]:
         try:
             response = await _run_query(job, warm["query_text"], timeout_s)
@@ -205,7 +203,7 @@ async def run_job(job_id: int, repo: Optional[EvalBatchRepository] = None) -> No
             logger.warning("[eval-batch] job=%s seq=%s 실패 type=%s", job_id, item["seq"], type(exc).__name__)
             fields = {"status": "error", "outcome_code": "system_error",
                       "error_message": f"{type(exc).__name__}: {str(exc)[:300]}"}
-        # F-04/F-05: 성공·오류·타임아웃을 같은 요청 경계로 측정한다.
+        # 성공·오류·타임아웃을 같은 요청 경계로 측정한다.
         fields["response_ms"] = int(round((time.perf_counter() - started) * 1000))
         await asyncio.to_thread(repo.save_item_result, job_id, item["item_id"], fields)
 
@@ -219,7 +217,7 @@ async def run_job(job_id: int, repo: Optional[EvalBatchRepository] = None) -> No
         logger.info("[eval-batch] job=%s 완료 ok=%s error=%s", job_id, summary["ok"], summary["error"])
 
 
-# ── 요약 통계 (설계 6.6) ─────────────────────────────────────────────────────
+# ── 요약 통계 ─────────────────────────────────────────────────────
 
 def percentile(values: List[float], pct: float) -> Optional[float]:
     """선형 보간 백분위(엑셀 PERCENTILE.INC와 같은 방식)."""
@@ -250,14 +248,14 @@ def response_stats(values: List[float]) -> Optional[Dict[str, Any]]:
 
 
 def compute_summary(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """F-05: 전체 질의의 시간이 있어야 평균을 확정한다. 오류 시간도 포함한다."""
+    """전체 질의의 시간이 있어야 평균을 확정한다. 오류 시간도 포함한다."""
     done = [r for r in rows if r.get("status") in ("ok", "error")]
     measured = [r for r in done if isinstance(r.get("response_ms"), (int, float))
                 and not isinstance(r["response_ms"], bool) and math.isfinite(r["response_ms"])
                 and r["response_ms"] >= 0]
     complete = bool(rows) and len(measured) == len(rows)
     ok_rows = [r for r in measured if r.get("status") == "ok"]
-    # 2026.11.18(sooyeon.choi) 추가 - 첫 토큰 시간(정상 건 중 답변을 생성한 건만)
+    # 첫 토큰 시간(정상 건 중 답변을 생성한 건만)
     first_token_values = [
         float(ft) for r in ok_rows
         if isinstance(ft := (r.get("timing_json") or {}).get("first_token_ms"), (int, float))
@@ -278,5 +276,5 @@ def compute_summary(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "response_ms_success": response_stats([float(r["response_ms"]) for r in ok_rows]),
         "response_ms_by_outcome": {key: response_stats(vals) for key, vals in sorted(by_outcome.items())},
         "first_token_ms": response_stats(first_token_values),
-        "recall_at_10": None,  # 정답 근거 확정 후 계산(설계 6.7, 다음 단계)
+        "recall_at_10": None,  # 정답 근거 확정 후 계산
     }

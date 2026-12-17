@@ -1,4 +1,4 @@
-"""도면 적재 파이프라인 — 원본 저장 → 변환 → 추출 → 이미지 → 저장 (2026.11.12(sooyeon.choi) 도면 파싱 기능 추가).
+"""도면 적재 파이프라인: 원본 저장 → 변환 → 추출 → 이미지 → 저장.
 
 기존 적재 파이프라인과 같은 체크포인트·재시도 방식을 쓰되, 임베딩·검색 데이터 저장(Qdrant)·청크 저장(tb_chunks)은 하지 않는다.
 문서 행·버전·이미지 리소스·적용 이력은 한 트랜잭션으로 기록한다. 버전 봉인(복원용 벡터 명세)은 하지 않으므로
@@ -21,7 +21,7 @@ from app.core.storage_paths import get_file_storage_dir
 from app.ingest.drawing.ir import export_md, read_ir, summarize, write_ir
 from app.ingest.drawing.runner import convert_step, doc_key_of, extract_step, render_step
 from app.repositories.database import get_database_manager
-from app.services.error_log_service import get_error_log_service  # 2026.12.03(sooyeon.choi) 추가 - 오류 관리
+from app.services.error_log_service import get_error_log_service
 from app.services.ingest_pipeline import (
     INITIAL_VERSION,
     IndexStep,
@@ -258,7 +258,7 @@ class DrawingStoreStep:
                 _remove_resources(rows, resource_service, context.document_id)
             raise
         data["activated"] = True
-        # 2026.12.03(sooyeon.choi) 추가 - 오류 관리: 표제란 누락·글자 깨짐 경고를 E05 03으로 기록
+        # 표제란 누락·글자 깨짐 경고를 E05 03으로 기록
         get_error_log_service().record_drawing_warnings(
             document_id=context.document_id, version_no=version_no,
             warnings=ir.get("warnings") or [], job_id=request.get("job_id"),

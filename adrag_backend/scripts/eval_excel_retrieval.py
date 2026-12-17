@@ -1,4 +1,4 @@
-"""Phase 2 완료 기준 검증 — 샘플 엑셀 실제 적재 + 테스트 질의 7개 Top-5 + 이미지 수치 (2026.10.01).
+"""엑셀 적재 검색 검증: 샘플 엑셀 실제 적재 + 테스트 질의 7개 Top-5 + 이미지 수치.
 
 실제 임베딩 서버·Qdrant를 쓰고, DB는 테스트 DB(``{POSTGRES_DB}_test``, alembic head)를 쓴다.
 Qdrant에는 임시 컬렉션(``phase2_eval_<시각>``)을 만들고 끝나면 지운다(``--keep``이면 남김).
@@ -26,7 +26,7 @@ from pathlib import Path
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT))
 
-# 설계 문서 6장 검증 테스트셋 — 기대 청크는 excel_ingest 원본 청크 ID(source_chunk_id) 패턴
+# 검증 테스트셋: 기대 청크는 excel_ingest 원본 청크 ID(source_chunk_id) 패턴
 QUERIES = [
     ("FAN 모듈 REACT FAN 조립 체크포인트 알려줘", "FAN Step 6 청크", [r":09:step:6$"]),
     ("도면 스캔본으로 성적서 제출해도 돼?", "수입검사성적서(가공품) 안내 ①", [r":04:guide_note:12$"]),

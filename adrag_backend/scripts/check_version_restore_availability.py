@@ -1,4 +1,4 @@
-"""이전 버전 복원 가용성 점검 도구 (2026.11.06(sooyeon.choi) 수정 - 신규, UI-12 R1-5, 설계 v1.1 9.1).
+"""이전 버전 복원 가용성 점검 도구.
 
 문서·버전별로 Qdrant 포인트, 청크 기록, 원본 파일, 문서 snapshot, 임베딩 프로필을 확인해 복원 가능 여부를 표로 보여 준다.
 기본은 읽기 전용(dry-run). --apply일 때만 확인 결과를 버전 행에 기록한다.
@@ -9,7 +9,7 @@
     python scripts/check_version_restore_availability.py --apply              # 결과 기록(available/missing·명세·검증 시각)
     python scripts/check_version_restore_availability.py --apply --assume-current-profile
         # 프로필 기록이 없는 버전에 현재 프로필을 기록한다. 그 버전이 현재 임베딩 설정으로 적재됐음을 운영자가
-        # 확인한 경우에만 쓴다(설계 v1.1 5.5: 증명할 수 없으면 PROFILE_UNKNOWN 유지)
+        # 확인한 경우에만 쓴다(증명할 수 없으면 PROFILE_UNKNOWN 유지)
 
 출력에는 문서 ID·버전·상태·건수만 쓰고 파일 경로·서버 주소는 쓰지 않는다.
 """

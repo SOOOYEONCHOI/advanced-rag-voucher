@@ -18,12 +18,10 @@ from .metadata_schema import (
 )
 
 
-# ── 콘텐츠 유형 탐지 패턴 ──────────────────────────────────────────────────
-
 _TABLE_PATTERN = re.compile(r"\|.+\|")
 _IMAGE_PATTERN = re.compile(r"<!--\s*image\s*-->", re.IGNORECASE)
 
-# 2026.08.27(sooyeon.choi) 추가 - Qdrant에 저장할 compact spreadsheet metadata 정본
+# Qdrant에 저장할 compact spreadsheet metadata 정본
 _SPREADSHEET_PAYLOAD_FIELDS = (
     "display_markdown",
     "sheet_id",
@@ -46,7 +44,7 @@ _SPREADSHEET_PAYLOAD_FIELDS = (
     "spreadsheet_schema_version",
     "embedding_text_version",
     "display_format_version",
-    # 2026.08.27(sooyeon.choi) 추가 - 병합 헤더 문맥과 수식 manifest
+    # 병합 헤더 문맥과 수식 manifest
     "header_paths",
     "formula_count",
     "formula_manifest",
@@ -54,7 +52,7 @@ _SPREADSHEET_PAYLOAD_FIELDS = (
     "formula_cache_status",
     "formula_dominant",
     "formula_recalculated",
-    # 2026.10.16 추가 - Phase 1 excel_ingest 청크 메타(docling 경로에서는 None)
+    # excel_ingest 청크 메타(docling 경로에서는 None)
     "processing_engine",
     "section_type",
     "step_no",
@@ -96,8 +94,7 @@ def extract_doc_title(text: str, doc_type: str) -> str:
         if re.match(r"^\d+\.\s+", first):
             return first
 
-    # 2026.12.14(sooyeon.choi) 수정 - 일반 청크의 목차 접두어("[목차: …]")는 건너뛰고, docling 헤더("## ")도 제목 후보로 본다
-    # 2026.12.16(sooyeon.choi) 수정 - 접두어 판정은 설정 header_path_format의 앞뒤 문자열로 한다
+    # 일반 청크의 목차 접두어("[목차: …]")는 건너뛰고, docling 헤더("## ")도 제목 후보로 본다
     head, _, tail = DEFAULT_CONFIG.header_path_format.partition("{path}")
     first = lines[0].strip()
     if head.strip() and first.startswith(head.strip()) and first.endswith(tail.strip()):
@@ -159,7 +156,7 @@ def build_unified_payload(
         chunk_id=chunk_id,
         chunk_index=chunk_index,
         header_path=header_path,
-        # 2026.08.27(sooyeon.choi) 수정 - chunker가 확정한 유형을 정규식 추론보다 우선
+        # chunker가 확정한 유형을 정규식 추론보다 우선
         content_type=chunk_meta.get("content_type") or detect_content_type(chunk_text),
         page_number=chunk_meta.get("page_start") or chunk_meta.get("page"),
         section_title=chunk_meta.get("section_title"),

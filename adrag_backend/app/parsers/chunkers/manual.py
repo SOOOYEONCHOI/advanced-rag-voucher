@@ -1,15 +1,11 @@
-﻿"""
-매뉴얼 문서 청킹 (메뉴 경로/화면 단위)
+﻿"""매뉴얼 문서 청킹(메뉴 경로/화면 단위).
 
-2026.06.04(sooyeon.choi) 전면 개편 - 메뉴 경로 기반 화면 단위 청킹으로 전환
-  기존: "N. 제목" 번호 섹션 경계 분리 + [섹션: {title}] 라벨 prefix 주입
-  변경:
-    - "A > B > C" 형태의 메뉴 경로 줄을 섹션 경계로 인식
-    - header_path = 메뉴 경로를 '>' 기준으로 파싱한 List[str]
-    - 청크 본문 첫 줄 = "A > B > C" (라벨 없이 경로 문자열만 삽입)
-    - chunk_size 초과 시 동일 header_path 유지한 채 하위 분할
-  메뉴 경로가 없는 문서 (표지/목차 등) 폴백:
-    - RecursiveCharacterTextSplitter로 단순 분할, header_path=[]
+  - "A > B > C" 형태의 메뉴 경로 줄을 섹션 경계로 인식
+  - header_path = 메뉴 경로를 '>' 기준으로 파싱한 List[str]
+  - 청크 본문 첫 줄 = "A > B > C" (라벨 없이 경로 문자열만 삽입)
+  - chunk_size 초과 시 동일 header_path 유지한 채 하위 분할
+메뉴 경로가 없는 문서(표지/목차 등) 폴백:
+  - RecursiveCharacterTextSplitter로 단순 분할, header_path=[]
 """
 
 import re
@@ -23,11 +19,10 @@ from ..utils.header_promoter import strip_docling_heading_marks
 
 from app.utils.log.log import LoggingLogger
 
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 
-# ── 2026.06.04(sooyeon.choi) 추가 - 메뉴 경로 기반 패턴 ────────────────────
+# ── 메뉴 경로 기반 패턴 ────────────────────
 
 # 메뉴 경로 줄 패턴: 줄 전체가 "A > B > C" 형태인 경우만 인식
 # - 선택적 앞 번호(01.) 허용
@@ -55,9 +50,7 @@ def _parse_menu_path(menu_line: str) -> List[str]:
     '01. 공사 및 작업허가 > 위험성평가 > 위험성평가 등록'
       → ['공사 및 작업허가', '위험성평가', '위험성평가 등록']
     """
-    # 선행 번호(01.) 제거
     clean = re.sub(r"^\d{1,2}\.\s+", "", menu_line.strip())
-    # HTML 엔티티 처리
     clean = clean.replace("&gt;", ">")
     return [p.strip() for p in clean.split(">") if p.strip()]
 
@@ -79,11 +72,10 @@ def _make_screen_content(header_path: List[str], body: str) -> str:
 
 
 def _split_into_menu_sections(full_text: str) -> List[Tuple[Optional[str], str]]:
-    """전체 텍스트를 메뉴 경로 줄 경계로 분리.
+    """전체 텍스트를 메뉴 경로 줄 경계로 분리한다.
 
-    Returns:
-        List of (menu_path_line | None, body_content)
-        - menu_path_line=None 이면 메뉴 경로 이전 사전 텍스트 (표지/목차 등)
+        반환: (menu_path_line | None, body_content) 목록.
+            menu_path_line=None 이면 메뉴 경로 이전 사전 텍스트(표지/목차 등)
     """
     matches = list(_MENU_PATH_LINE_PATTERN.finditer(full_text))
 
@@ -112,10 +104,9 @@ def _resolve_page_range(
     full_text: str,
     page_boundaries: List[dict],
 ) -> Tuple[Optional[int], Optional[int], Optional[int], dict]:
-    """청크 텍스트의 페이지 범위(start, end)와 메타데이터를 반환.
+    """청크 텍스트의 페이지 범위(start, end)와 메타데이터를 반환한다.
 
-    Returns:
-        (page_start, page_end, char_pos, base_metadata)
+        반환: (page_start, page_end, char_pos, base_metadata)
     """
     if not page_boundaries:
         return None, None, -1, {}
@@ -152,28 +143,26 @@ def split_manual_markdown(
     chunk_overlap: int = DEFAULT_CONFIG.manual_chunk_overlap,
     section_prefix_format: str = DEFAULT_CONFIG.manual_section_prefix_format,
 ) -> List[LCDocument]:
-    """매뉴얼 문서를 메뉴 경로(header_path) 기반 화면 단위로 청킹.
+    """매뉴얼 문서를 메뉴 경로(header_path) 기반 화면 단위로 청킹한다.
 
-    흐름:
-      1. 전체 텍스트에서 'A > B > C' 형태의 메뉴 경로 줄을 경계로 섹션 분리
-      2. 각 섹션의 header_path = 메뉴 경로를 '>' 기준 List[str]로 파싱
-      3. 청크 본문 첫 줄 = "A > B > C" (라벨 없이 경로 문자열만 삽입)
-      4. body가 chunk_size 초과 시 동일 header_path 유지한 채 RecursiveCharacterTextSplitter로 분할
-      5. 메뉴 경로가 없는 문서는 RecursiveCharacterTextSplitter 단순 분할 (폴백)
+        흐름:
+          1. 전체 텍스트에서 'A > B > C' 형태의 메뉴 경로 줄을 경계로 섹션 분리
+          2. 각 섹션의 header_path = 메뉴 경로를 '>' 기준 List[str]로 파싱
+          3. 청크 본문 첫 줄 = "A > B > C" (라벨 없이 경로 문자열만 삽입)
+          4. body가 chunk_size 초과 시 동일 header_path 유지한 채 RecursiveCharacterTextSplitter로 분할
+          5. 메뉴 경로가 없는 문서는 RecursiveCharacterTextSplitter 단순 분할 (폴백)
 
-    Args:
-        section_prefix_format: 하위 호환용 파라미터 (이 함수에서는 미사용)
+        section_prefix_format: 하위 호환용 파라미터(이 함수에서는 미사용)
     """
     if not docs:
         return []
 
-    # ── 전체 텍스트 합산 (페이지 경계 보존) ──────────────────────────────────
     full_text_parts: List[str] = []
     page_boundaries: List[dict] = []
     current_pos = 0
 
     for doc in docs:
-        # 2026.12.14(sooyeon.choi) 수정 - docling 헤더 표시를 페이지마다 떼고 합친다(페이지 경계 offset 유지, 수정 전과 같은 입력)
+        # docling 헤더 표시를 페이지마다 떼고 합친다(페이지 경계 offset 유지)
         page_content = strip_docling_heading_marks(doc.page_content)
         page_num = (doc.metadata or {}).get("page")
 
@@ -196,7 +185,6 @@ def split_manual_markdown(
     full_text = "".join(full_text_parts)
     full_text = _clean_docling_list_numbering(full_text).replace("&gt;", ">")
 
-    # ── 섹션 분리 ────────────────────────────────────────────────────────────
     sections = _split_into_menu_sections(full_text)
     has_menu_paths = any(menu_line is not None for menu_line, _ in sections)
 
@@ -206,11 +194,9 @@ def split_manual_markdown(
         separators=["\n\n", "\n", " ", ""],
     )
 
-    # ── 메뉴 경로 없는 문서 폴백 ─────────────────────────────────────────────
     if not has_menu_paths:
         return _fallback_split(full_text, page_boundaries, splitter, docs)
 
-    # ── 메뉴 경로 기반 청킹 ──────────────────────────────────────────────────
     out: List[LCDocument] = []
 
     for menu_line, body in sections:
@@ -258,7 +244,6 @@ def split_manual_markdown(
             out.append(LCDocument(page_content=content, metadata=meta))
             continue
 
-        # body 분할 결정
         sub_chunks = splitter.split_text(body) if len(body) > chunk_size else [body]
 
         for sub in sub_chunks:

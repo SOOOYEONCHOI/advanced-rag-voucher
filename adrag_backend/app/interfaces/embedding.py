@@ -1,7 +1,5 @@
-"""
-임베딩 프로바이더 인터페이스.
+"""임베딩 프로바이더 인터페이스.
 
-2026.07.16(sooyeon.choi) 추가 - 3단계 리팩토링: 인터페이스 도입
 기준 구현: app/clients/embedding_client.py EmbeddingClient (vLLM)
 임베딩 모델/서버 교체 시 이 계약을 만족하는 클라이언트를 작성해
 컨테이너(app/core/container.py)에서 교체하면 된다.

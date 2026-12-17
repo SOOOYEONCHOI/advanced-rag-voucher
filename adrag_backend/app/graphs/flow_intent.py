@@ -1,14 +1,14 @@
-"""흐름 청크 질문 의도 필터 (2026.12.01(sooyeon.choi) 추가 - 흐름도 보강 A안, R3-4).
+"""흐름 청크 질문 의도 필터.
 
-보고서 `flowchart-vlm-6.md` §4 A안. 흐름도 보강(`FLOWCHART_GEOM_ENABLED`)을 켜면 판단 노드 이름이 검사 시트
-이름과 같은 경우("전장 BOX 사전 검수", "Rotor 입고 검수", "출하 검사", "중간 검수") "○○ 항목" 질문의 문맥
-절반 이상을 흐름 청크(`flow_overview`·`flow_branch`)가 차지하고, 실제 검수 항목이 답변에서 빠졌다.
+흐름도 보강(`FLOWCHART_GEOM_ENABLED`)을 켜면 판단 노드 이름이 검사 시트 이름과 같은 경우
+("전장 BOX 사전 검수", "Rotor 입고 검수", "출하 검사", "중간 검수") "○○ 항목" 질문의 문맥
+절반 이상을 흐름 청크(`flow_overview`·`flow_branch`)가 차지하고, 실제 검수 항목이 답변에서 빠진다.
 
 - 질문에 **흐름 의도 낱말**이 하나도 없으면 흐름 청크를 문맥 후보의 **맨 뒤로** 보낸다(`demote`, 기본) 또는 뺀다(`drop`).
 - 흐름 의도가 있으면 아무것도 하지 않는다(흐름 질문의 현재 동작 유지).
-- `FLOW_CHUNK_FILTER_ENABLED=false`(기본)면 호출해도 입력을 그대로 돌려준다.
+- `FLOW_CHUNK_FILTER_ENABLED=false`면 호출해도 입력을 그대로 돌려준다.
 - 대상 판단은 payload `content_type`(없으면 `chunk_type`·`block_type`)으로 한다. `vlm_status`·`review_status`는
-  Qdrant payload에 실리지 않으므로 신뢰도 기준으로는 거를 수 없다(보고서 5.4절).
+  Qdrant payload에 실리지 않으므로 신뢰도 기준으로는 거를 수 없다.
 - 순위 자체(검색·리랭커 점수)는 바꾸지 않는다. 문맥에 넣을 후보의 순서만 바꾼다.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Optional, Sequence
 
-# 보고서 §4 A안이 든 낱말 + 같은 뜻의 흔한 표현. 모두 소문자·공백 제거 기준으로 비교한다.
+# 흐름 의도 낱말과 같은 뜻의 흔한 표현. 모두 소문자·공백 제거 기준으로 비교한다.
 DEFAULT_FLOW_INTENT_KEYWORDS: tuple[str, ...] = (
     "다음", "이후", "다음공정", "다음단계", "이전", "전에", "앞에",
     "어디로", "어디서", "어디에", "흐름", "순서", "절차", "분기", "공정도", "플로우",

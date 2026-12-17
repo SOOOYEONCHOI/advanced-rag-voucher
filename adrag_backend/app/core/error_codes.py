@@ -1,11 +1,10 @@
 """오류 관리(오류 정제 로그) 코드 정의와 원본 신호 → (code, sub_code) 대응.
 
-# 2026.12.03(sooyeon.choi) 추가 - 오류 관리 코드 7종(E01~E06, E99)
-#   설계: docs/design/오류관리_정제로그_설계_초안_v0.1.md 2절
-#   - code는 'E01' 형태(대분류)만, 세부 번호는 sub_code('01', '02' …, '00' = 대분류 행)
-#   - tb_error_code 초기 데이터(migrations/versions/0016_error_log.py)와 ERROR_CODE_ROWS는 같아야 한다
-#     (tests/test_error_log.py가 비교한다)
-#   - 이 모듈은 무거운 모듈을 import하지 않는다(예외 종류는 클래스 이름으로 판별)
+오류 관리 코드 7종(E01~E06, E99)
+  - code는 'E01' 형태(대분류)만, 세부 번호는 sub_code('01', '02' …, '00' = 대분류 행)
+  - tb_error_code 초기 데이터(migrations/versions/0016_error_log.py)와 ERROR_CODE_ROWS는 같아야 한다
+    (tests/test_error_log.py가 비교한다)
+  - 이 모듈은 무거운 모듈을 import하지 않는다(예외 종류는 클래스 이름으로 판별)
 """
 
 from __future__ import annotations
@@ -68,14 +67,14 @@ def _build_rows() -> tuple[ErrorCode, ...]:
 ERROR_CODE_ROWS: tuple[ErrorCode, ...] = _build_rows()
 ERROR_CODES: dict[tuple[str, str], ErrorCode] = {(row.code, row.sub_code): row for row in ERROR_CODE_ROWS}
 
-# ── 원본 신호 대응표 (설계 2.2절) ─────────────────────────────────────────────
+# ── 원본 신호 대응표 ─────────────────────────────────────────────
 
 # 질의 결과 outcome_code → (code, sub_code, 하루 1행 집계 여부)
 QUERY_OUTCOME_CODES: dict[str, tuple[str, str, bool]] = {
     "retrieval_error": ("E03", "01", True),
     "llm_error": ("E03", "02", True),
     "system_error": ("E03", "03", True),
-    "no_context": ("E04", "01", False),  # 검색 오류는 질문마다 1행(12-03 결정)
+    "no_context": ("E04", "01", False),  # 검색 오류는 질문마다 1행
 }
 
 # 도면 처리 오류 코드(E_…) → (code, sub_code)
@@ -95,7 +94,7 @@ DRAWING_WARNING_CODES: frozenset[str] = frozenset({"W_TITLE_MISSING", "W_ENCODIN
 EXCLUDED_INPUT_MODES: frozenset[str] = frozenset({"batch_eval"})
 
 
-# ── 적재 실패 분류 (설계 2.2절 "적재 실패 분류 순서") ───────────────────────────
+# ── 적재 실패 분류 ───────────────────────────
 
 def _exception_chain(exc: BaseException) -> Iterator[BaseException]:
     seen: set[int] = set()

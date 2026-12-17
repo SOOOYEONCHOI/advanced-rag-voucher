@@ -1,9 +1,7 @@
-"""
-LLM 프로바이더 인터페이스.
+"""LLM 프로바이더 인터페이스.
 
-2026.07.16(sooyeon.choi) 추가 - 3단계 리팩토링: 인터페이스 도입
 기준 구현: app/services/llm_service.py LLMService (local vLLM / OpenAI)
-신규 프로바이더(Gemini, Claude 등)는 이 계약을 만족하는 서비스를 작성해
+새 프로바이더는 이 계약을 만족하는 서비스를 작성해
 app/core/registry.py의 LLM 레지스트리에 등록하면 노드 수정 없이 편입된다.
 """
 

@@ -1,15 +1,9 @@
-"""
-파이프라인 컴포넌트 조립 컨테이너 (Composition Root).
+"""파이프라인 컴포넌트 조립 컨테이너(Composition Root).
 
-2026.07.16(sooyeon.choi) 추가 - 3단계 리팩토링: 인터페이스 도입
-  기존: 컴포넌트 싱글턴이 노드 파일마다 모듈 전역으로 흩어져 있어
-        (retrieve.py 6개, rerank.py 1개, analyze_and_rewrite.py 1개 ...)
-        구현을 교체하려면 생성 지점을 전부 찾아야 했음.
-  변경: 조립을 이 컨테이너 한 곳으로 단일화. 구현 교체 = 여기 한 곳 수정.
-        각 컴포넌트는 cached_property로 지연 생성되어 기존 lazy 싱글턴과
-        동일한 초기화 시점을 유지한다 (기능 변화 없음).
+구현 교체는 이 컨테이너 한 곳만 고치면 된다. 각 컴포넌트는 cached_property로
+지연 생성되어 첫 사용 시점에 초기화된다.
 
-  테스트에서는 PipelineContainer를 직접 구성해 GraphDependencies에 주입한다.
+테스트에서는 PipelineContainer를 직접 구성해 GraphDependencies에 주입한다.
 """
 
 from functools import cached_property
@@ -38,11 +32,11 @@ from app.utils.log.log import LoggingLogger
 
 logger = LoggingLogger().getLogger(__name__)
 
-# 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+# AI+ 시험 소스 코드 확인 위치
 # [AI+ 시험] Recall@10 - 2) 임베딩 모델 및 하이브리드 검색에 필요한 구성 요소를 불러오는 코드 (④ 임베딩 클라이언트 생성(처음 한 번 생성 후 재사용))
 # [AI+ 시험] NDCG@5 - 2) 임베딩 모델 및 Reranker 모델을 불러오는 코드 (③ 임베딩 클라이언트 생성(처음 한 번 생성 후 재사용))
 _EMBEDDING_FACTORIES = {"vllm": lambda settings: EmbeddingClient(settings)}
-# 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+# AI+ 시험 소스 코드 확인 위치
 # [AI+ 시험] Recall@10 - 2) 임베딩 모델 및 하이브리드 검색에 필요한 구성 요소를 불러오는 코드 (④ Qdrant 연결 생성(호스트·포트·BM25 벡터 이름))
 _VECTOR_STORE_FACTORIES = {
     "qdrant": lambda settings: VectorRepository(
@@ -74,8 +68,6 @@ class PipelineContainer:
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
 
-    # ── 검색 계층 ────────────────────────────────────────────────────────────
-
     @cached_property
     def embedding(self) -> EmbeddingProvider:
         """임베딩 프로바이더 (기본: vLLM EmbeddingClient)."""
@@ -94,7 +86,7 @@ class PipelineContainer:
     @cached_property
     def kiwi_bm25_encoder(self) -> KiwiBm25Encoder:
         """Qdrant BM25 적재/검색 정책을 공유하는 Kiwi 인코더."""
-        # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+        # AI+ 시험 소스 코드 확인 위치
         # [AI+ 시험] Recall@10 - 2) 임베딩 모델 및 하이브리드 검색에 필요한 구성 요소를 불러오는 코드 (④ Kiwi BM25 인코더 생성)
         return KiwiBm25Encoder(self.settings)
 
@@ -112,13 +104,9 @@ class PipelineContainer:
         """컬렉션 검증/관리 서비스."""
         return CollectionService()
 
-    # ── 전처리/리랭킹 ────────────────────────────────────────────────────────
-
     @cached_property
     def query_preprocessor(self) -> QueryPreprocessorProtocol:
         """규칙 기반 질의 전처리기 (기본: Kiwi 기반 QueryPreprocessor)."""
-        # 2026.11.10(sooyeon.choi) 수정 - 법령 표기 정규화 여부를 설정값으로 전달
-        # 2026.12.08(sooyeon.choi) 수정 - 추출 키워드 조사 제거 여부 전달
         return QueryPreprocessor(
             law_notation_normalize=getattr(self.settings, "query_law_notation_normalize", True),
             keyword_strip_particles=getattr(self.settings, "query_keyword_strip_particles", False),
@@ -129,15 +117,11 @@ class PipelineContainer:
         """리랭커 (기본: vLLM /v1/score RerankerClient)."""
         return _create(_RERANKER_FACTORIES, self.settings.reranker_provider, self.settings, "reranker")
 
-    # ── LLM ─────────────────────────────────────────────────────────────────
-
     @property
     def local_llm(self) -> LLMProvider:
         """내부 파이프라인 단계(질의 재작성·가드레일)용 로컬 vLLM 싱글턴."""
         return get_local_llm_service()
 
-
-# ── 컨테이너 싱글턴 ──────────────────────────────────────────────────────────
 
 _container: PipelineContainer | None = None
 

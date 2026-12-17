@@ -1,14 +1,13 @@
-# 2026.11.18(sooyeon.choi) 추가 - 검색 완전성 Recall@10 계산 (설계 7.3, F-08·F-09, 시험 항목 1)
 """질의별 정답 집합 = 제외되지 않은 근거들의 확정 청크 ID 합집합.
 
 - 적중 = 정답 청크 1개 이상이 상위 k(중복 제거)에 있으면 1 (retrieval_metrics.hit_at_k 재사용)
 - basis: retrieved(재랭킹 전, 시험 기본) | reranked(재랭킹 후) — 저장값으로 재계산, 재실행 불필요
-- 2026.11.19(sooyeon.choi) 수정 - 분모 = 전체 시험 질의 수(합의서 시험 1·2 계산식).
+- 분모 = 전체 시험 질의 수(합의서 시험 1·2 계산식).
   검색 단계 오류와 정답이 없거나 모두 '제외'인 질의는 0으로 센다. 답변 오류는 검색 성과와 분리한다.
   (evaluated = 정답이 확정된 질의 수, 참고용)
 - 실행 당시 문서 버전(doc_versions_json)과 정답 청크의 버전이 다르면 version_mismatch 표시.
-  2026.11.19(sooyeon.choi) 수정 - 청크ID가 포인트 ID(UUID)라 버전은 chunk_versions(DB 조회 결과)로 확인
-- 2026.11.18(sooyeon.choi) 추가 - NDCG@5(시험 항목 2): 재랭킹 후 상위 5(중복 제거), 이진 관련도.
+  청크ID가 포인트 ID(UUID)라 버전은 chunk_versions(DB 조회 결과)로 확인
+- NDCG@5(시험 항목 2): 재랭킹 후 상위 5(중복 제거), 이진 관련도.
   basis와 무관하게 항상 재랭킹 결과 기준. 재랭킹 오류·비활성화·정답 미확정은 0(분모 = 전체 질의 수).
 """
 
@@ -73,7 +72,6 @@ def compute_recall(
             status = stages.get(stage)
             if status is not None:
                 return status in ("ok", "empty")
-            # 기존 저장 결과는 단계 상태가 없으므로 결과 존재 여부로 보완한다.
             return item.get("status") == "ok" or bool(item.get(field))
 
         retrieval_ok = stage_ok("retrieval", "retrieved_top_json")

@@ -10,7 +10,6 @@ import os
 from datetime import datetime
 
 # adrag_backend 루트를 Python 경로 및 CWD로 고정
-# 2026.12.01(sooyeon.choi) 수정 - app/graphs/scripts/ → scripts/로 이동해 루트·출력 경로 기준 변경
 _backend_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, _backend_root)
 os.chdir(_backend_root)

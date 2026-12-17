@@ -1,4 +1,3 @@
-# 2026.06.16(sooyeon.choi) 수정 - collection_name(TEXT) → collection_id(INTEGER FK)
 """
 사용자별/컬렉션별 LLM 설정 Repository.
 
@@ -18,7 +17,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class UserLlmSetting:
     user_id: str
-    collection_id: int          # 2026.06.16(sooyeon.choi) 수정: collection_name → collection_id
+    collection_id: int
     model_id: str
     api_key_enc: Optional[str]
     setting_id: Optional[int] = None
@@ -27,7 +26,7 @@ class UserLlmSetting:
 
 
 class UserLlmSettingsRepository:
-    """tb_user_llm_settings CRUD Repository."""
+    """tb_user_llm_settings CRUD 저장소."""
 
     def __init__(self):
         self.db = get_database_manager()

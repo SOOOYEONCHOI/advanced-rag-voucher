@@ -10,32 +10,24 @@ import json
 import time
 from dataclasses import asdict
 from datetime import timedelta
-# 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - AsyncGenerator import 추가
 from typing import Any, AsyncGenerator, Dict, List, Optional
 from uuid import uuid4
 
 from app.core.config import get_settings
 from app.core.runtime_settings import get_runtime_settings_version
 from app.graphs.rag_graph import build_rag_graph
-from app.graphs.nodes.generate_answer import FIRST_TOKEN_AT_KEY  # 2026.11.18(sooyeon.choi) 추가
-# 2026.07.16(sooyeon.choi) 수정 - 초기 state 40줄 dict 중복 제거용 팩토리 import
+from app.graphs.nodes.generate_answer import FIRST_TOKEN_AT_KEY
 from app.graphs.state import PipelineState, make_initial_state
-# 2026.07.16(sooyeon.choi) 추가 - 스트리밍 fallback 확장 규칙 공유, 임계값 헬퍼
 from app.core.user_messages import UserMessageType, get_user_message
 from app.models.data_models import ChunkSummary, Citation, QueryContext, QueryResponse
 from app.repositories.metadata_repository import MetadataRepository
-# 2026.06.16(sooyeon.choi) 수정 - collection_id 조회를 위해 CollectionRepository import
 from app.repositories.collection_repository import CollectionRepository
-# 2026.06.16(sooyeon.choi) 추가 - SCR-006 API 비용 계산
-# 2026.06.19(sooyeon.choi) 추가 - 비스트리밍 질의 결과 코드 확정
 from app.services.query_outcome import resolve_query_outcome
 from app.services.query_recorder import QueryRecord, QueryRecorder
-# 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - 노드 직접 호출용 import
 
 from app.utils.log.log import LoggingLogger
 from app.utils.datetime import now_kst
 
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 
@@ -45,14 +37,13 @@ def _sse(payload: Dict[str, Any]) -> str:
 
 def _resolve_collection_id(qdrant_name: Optional[str]) -> Optional[int]:
     """qdrant_name → collection_id 변환. 미등록이면 None 반환."""
-    # 2026.06.16(sooyeon.choi) 추가 - QueryContext.collection_id(int) 대입용 헬퍼
     if not qdrant_name:
         return None
     col = CollectionRepository().get_by_qdrant_name(qdrant_name)
     return col.collection_id if col else None
 
 
-# 2026.11.18(sooyeon.choi) 추가 - 일괄 질의 결과 기록용 청크 위치(시트·단계)와 순위
+# 일괄 질의 결과 기록용 청크 위치(시트·단계)와 순위
 def _chunk_location(chunk: Dict[str, Any], rank: int) -> Dict[str, Any]:
     metadata = chunk.get("metadata") or {}
     step_no = metadata.get("step_no")
@@ -63,7 +54,7 @@ def _chunk_location(chunk: Dict[str, Any], rank: int) -> Dict[str, Any]:
     }
 
 
-# 2026.11.18(sooyeon.choi) 추가 - 재랭킹 전 검색 결과를 중복 제거 순위로 상위 N개만 요약
+# 재랭킹 전 검색 결과를 중복 제거 순위로 상위 N개만 요약
 #   (Recall@10은 중복 제거 후 상위 10개 기준, retrieval_metrics.hit_at_k와 같은 규칙)
 def _summarize_ranked_chunks(chunks: List[Dict[str, Any]], limit: int) -> List[ChunkSummary]:
     summaries: List[ChunkSummary] = []
@@ -89,8 +80,7 @@ def _summarize_ranked_chunks(chunks: List[Dict[str, Any]], limit: int) -> List[C
     return summaries
 
 
-# 2026.11.09(sooyeon.choi) 추가 - 대화 이력 1턴 저장(query·query_stream 공통)
-#   저장 조건·실패 시 로그 문구는 호출하는 쪽이 정한다(query: collection_name 기준, stream: collection_id 기준).
+# 대화 이력 1턴 저장(query·query_stream 공통)
 async def _store_history_turn(
     meta_repo: MetadataRepository,
     *,
@@ -104,7 +94,6 @@ async def _store_history_turn(
     images_total: Optional[int],
 ) -> None:
     """기존 대화 이력(같은 사용자일 때만)에 질문·답변 1턴을 붙여 최근 20개를 14일 보관으로 저장한다."""
-    # 2026.07.16(sooyeon.choi) 수정 - 동기 DB 조회/기록을 to_thread로 이동
     stored_history: List[Dict[str, Any]] = []
     stored_context = await asyncio.to_thread(meta_repo.get_query_context, session_id)
     if stored_context and stored_context.user_id == user_id:
@@ -115,9 +104,9 @@ async def _store_history_turn(
         "role": "assistant",
         "content": answer,
         "citations": citations,
-        # 2026.10.19 추가 - Phase 4-A: 대화 이력 복원 시 사진도 다시 표시
+        # 대화 이력 복원 시 사진도 다시 표시
         "images": images or [],
-        # 2026.11.06(sooyeon.choi) 추가 - 이력 복원 시 "전체 N장 보기" 표시용
+        # 이력 복원 시 "전체 N장 보기" 표시용
         "images_total": images_total if images_total is not None else len(images or []),
     })
 
@@ -158,14 +147,13 @@ class RAGService:
         collection_name: Optional[str] = None,
         top_k: Optional[int] = None,
         relevance_threshold: Optional[float] = None,
-        # 2026.04.10(sooyeon.choi) 추가 - LLM 모델 선택 파라미터
         llm_provider: Optional[str] = None,
         llm_model: Optional[str] = None,
         openai_api_key: Optional[str] = None,
         enable_metadata_filtering: Optional[bool] = None,
-        # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로(text·voice·recommended·popular), 질의 로그에 기록
+        # 질문 입력 경로(text·voice·recommended·popular), 질의 로그에 기록
         input_mode: str = "text",
-        # 2026.11.18(sooyeon.choi) 추가 - 일괄 질의용: 재랭킹 전 검색 상위 N을 응답에 담음(기본 False, 기존 응답 동일)
+        # 일괄 질의용: 재랭킹 전 검색 상위 N을 응답에 담음(기본 False)
         capture_retrieval: bool = False,
     ) -> QueryResponse:
         """RAG 질의를 실행하고 구조화된 응답을 반환한다."""
@@ -173,7 +161,7 @@ class RAGService:
         logger.info("[RAG][pipeline] 시작 mode=query")
         settings = get_settings()
         meta_repo = MetadataRepository()
-        # 2026.07.08(sooyeon.choi) 수정 - top_k 생략과 명시를 구분해 단계별 설정 우선순위 보장
+        # top_k 생략과 명시를 구분해 단계별 설정 우선순위 보장
         normalized_top_k = (
             max(1, min(top_k, settings.max_query_top_k))
             if top_k is not None
@@ -185,11 +173,9 @@ class RAGService:
             settings.max_citation_results,
         )
 
-        # 2026.05.07(sooyeon.choi) 추가 - (user_id, collection_name)으로 기존 세션 조회/재사용
-        # 2026.06.16(sooyeon.choi) 수정 - collection_id(int) 파악 후 QueryContext에 전달
-        # 2026.07.16(sooyeon.choi) 수정 - 동기 DB 조회를 to_thread로 이동해 이벤트 루프 블로킹 방지
+        # (user_id, collection_name)으로 기존 세션 조회/재사용
         collection_id: Optional[int] = None
-        # 2026.11.18(sooyeon.choi) 추가 - 일괄 질의(batch_eval)는 세션을 쓰지 않는다(대화 이력 미저장, 화면 이력과 분리)
+        # 일괄 질의(batch_eval)는 세션을 쓰지 않는다(대화 이력 미저장, 화면 이력과 분리)
         is_batch_eval = input_mode == "batch_eval"
         if collection_name and is_batch_eval:
             session_id = None
@@ -217,10 +203,9 @@ class RAGService:
             session_id=session_id,
             collection_id=collection_id,
             model_id=llm_model or "local",
-            input_mode=input_mode,  # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로
+            input_mode=input_mode,
         )
 
-        # 2026.07.16(sooyeon.choi) 수정 - 중복 dict 리터럴 제거, 공용 팩토리 사용
         initial_state: PipelineState = make_initial_state(
             user_id=user_id,
             session_id=session_id,
@@ -245,8 +230,7 @@ class RAGService:
                 time.time() - start,
                 exc,
             )
-            # 2026.06.19(sooyeon.choi) 추가 - 그래프 미처리 예외도 질의 로그에 1회 기록
-            # 2026.07.16(sooyeon.choi) 수정 - 동기 DB 기록을 to_thread로 이동
+            # 그래프 미처리 예외도 질의 로그에 1회 기록
             try:
                 await recorder.record(
                     record,
@@ -264,7 +248,7 @@ class RAGService:
             elapsed_ms / 1000,
         )
 
-        # 2026.11.18(sooyeon.choi) 추가 - 첫 토큰 시간(ms) = 요청 시작 → LLM 첫 답변 토큰(답변 생성 안 했으면 None)
+        # 첫 토큰 시간(ms) = 요청 시작 → LLM 첫 답변 토큰(답변 생성 안 했으면 None)
         timing = dict(result.get("timing") or {})
         first_token_at = timing.pop(FIRST_TOKEN_AT_KEY, None)
         first_token_ms = (
@@ -281,7 +265,7 @@ class RAGService:
                 score=c["score"],
                 section_name=c["metadata"].get("section_name"),
                 page_number=c["metadata"].get("page_number"),
-                # 2026.11.18(sooyeon.choi) 추가 - 일괄 질의 결과 기록용(재랭킹 후 순위·시트·단계)
+                # 일괄 질의 결과 기록용(재랭킹 후 순위·시트·단계)
                 **(_chunk_location(c, rank) if capture_retrieval else {}),
             )
             for rank, c in enumerate(result.get("reranked_chunks", []), start=1)
@@ -300,7 +284,6 @@ class RAGService:
                 document_type=c.get("document_type"),
                 score=c.get("score"),
                 referenced_in_answer=c.get("referenced_in_answer", False),
-                # 2026.08.27(sooyeon.choi) 추가 - spreadsheet citation API 필드 전달
                 sheet_name=c.get("sheet_name"),
                 source_range=c.get("source_range"),
                 display_markdown=c.get("display_markdown"),
@@ -315,9 +298,9 @@ class RAGService:
             chunks=chunks,
             citations=citations,
             processing_time_ms=elapsed_ms,
-            # 2026.10.19 추가 - Phase 4-A 답변 사진
+            # 답변 사진
             images=list(result.get("answer_images") or []),
-            # 2026.11.06(sooyeon.choi) 추가 - 출처 사진 전체 장수(같은 그림 1장)
+            # 출처 사진 전체 장수(같은 그림 1장)
             images_total=result.get("answer_images_total") or len(result.get("answer_images") or []),
             timing=timing,
             first_token_ms=first_token_ms,
@@ -327,7 +310,7 @@ class RAGService:
                 "answer": "error" if resolve_query_outcome(result) == "llm_error"
                 else "ok" if result.get("generated_answer") else "not_run",
             } if capture_retrieval else {},
-            # 2026.11.18(sooyeon.choi) 추가 - 결과 코드, 재랭킹 전 상위 N(capture_retrieval일 때만)
+            # 결과 코드, 재랭킹 전 상위 N(capture_retrieval일 때만)
             outcome_code=resolve_query_outcome(result),
             retrieved_chunks=(
                 _summarize_ranked_chunks(
@@ -337,11 +320,7 @@ class RAGService:
             ),
         )
 
-        # 2026.11.05(woojin.jung) 수정 - 대화 이력(세션) 저장을 쿼리 로그 기록보다 먼저 수행
-        #   (세션 행이 없으면 log_query가 FK 때문에 session_id를 비움 → 새로고침 시 피드백 복원 불가)
-        # 2026.05.07(sooyeon.choi) 추가 - collection_name 있을 때만 대화 이력 저장
-        # 2026.06.16(sooyeon.choi) 수정 - QueryContext.collection_id(int) 사용
-        # 2026.11.09(sooyeon.choi) 수정 - _store_history_turn 사용(저장 조건: collection_name 있음)
+        # 대화 이력(세션) 저장을 쿼리 로그 기록보다 먼저 수행
         if session_id and collection_name:
             try:
                 await _store_history_turn(
@@ -359,9 +338,7 @@ class RAGService:
                 logger.warning(f"세션 히스토리 저장 실패 (무시): {e}")
 
         try:
-            # 2026.06.16(sooyeon.choi) 수정 - SCR-006 통계 컬럼 추가 (usage, cost, keywords, answer_text)
-            # 2026.06.19(sooyeon.choi) 추가 - 정상 답변의 결과 코드와 컬렉션 스냅샷 저장
-            # 2026.07.16(sooyeon.choi) 수정 - 동기 DB 조회/기록을 to_thread로 이동
+            # 정상 답변의 결과 코드와 컬렉션 스냅샷 저장
             collection_name_snapshot = None
             if collection_id is not None:
                 collection = await asyncio.to_thread(
@@ -387,9 +364,8 @@ class RAGService:
 
         return response
 
-    # 2026.06.05(sooyeon.choi) 추가 - 대화 이력 저장 공동 헬퍼
-    # 2026.06.16(sooyeon.choi) 수정 - collection_name → collection_id(int) 파라미터 변경
-    #   query_stream의 정상/가드레일·no_result 세 경로에서 중복 없이 호출
+    # 대화 이력 저장 공동 헬퍼
+    # query_stream의 정상/가드레일·no_result 세 경로에서 호출
     async def _save_stream_history(
             self,
             meta_repo: MetadataRepository,
@@ -400,13 +376,12 @@ class RAGService:
             answer: str,
             citation: list,
             images: Optional[list] = None,
-            images_total: Optional[int] = None,  # 2026.11.06(sooyeon.choi) 추가
+            images_total: Optional[int] = None,
     ) -> None:
         """(session_id, collection_id)이 유효한 경우에만 대화 이력을 저장한다."""
         if not (session_id and collection_id is not None):
             return
         try:
-            # 2026.11.09(sooyeon.choi) 수정 - _store_history_turn 사용(저장 조건: collection_id 있음)
             await _store_history_turn(
                 meta_repo,
                 session_id=session_id,
@@ -435,9 +410,9 @@ class RAGService:
         llm_model: Optional[str],
         openai_api_key: Optional[str],
         enable_metadata_filtering: Optional[bool],
-        input_mode: str = "text",  # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로
+        input_mode: str = "text",
     ) -> AsyncGenerator[str, None]:
-        """Run the compiled graph once and translate its events to SSE."""
+        """컴파일된 그래프를 한 번 실행하고 이벤트를 SSE로 바꾼다."""
         settings = get_settings()
         repository = MetadataRepository()
         started_at = time.time()
@@ -479,7 +454,7 @@ class RAGService:
             collection_id=collection_id,
             collection_name=collection_snapshot,
             model_id=llm_model or "local",
-            input_mode=input_mode,  # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로
+            input_mode=input_mode,
         )
         recorder = QueryRecorder(repository)
         final_state: Dict[str, Any] = dict(state)
@@ -499,7 +474,7 @@ class RAGService:
                     stage = "searching"
                 elif event_type == "on_chain_start" and node == "generate_answer":
                     stage = "generating"
-                    # 2026.11.11(sooyeon.choi) 추가 - LLM 재시도로 generate_answer가 다시 시작되면
+                    # LLM 재시도로 generate_answer가 다시 시작되면
                     #   앞서 보낸(실패한) 토큰을 화면이 지우도록 reset을 보낸다(이어 붙임 방지)
                     if name == "generate_answer" and accumulated:
                         accumulated = ""
@@ -519,12 +494,12 @@ class RAGService:
                         final_state = output
 
             answer = final_state.get("generated_answer") or final_state.get("error") or accumulated
-            # 2026.11.11(sooyeon.choi) 추가 - LLM이 토큰을 보내다 끝내 실패하면 잘린 답변 대신
+            # LLM이 토큰을 보내다 끝내 실패하면 잘린 답변 대신
             #   오류 안내를 보여 준다(대화 이력에 저장되는 answer와 화면을 일치)
             if accumulated and final_state.get("outcome_code") == "llm_error":
                 accumulated = ""
                 yield _sse({"type": "reset"})
-            # 2026.12.09(sooyeon.choi) 추가 - CITATION_COMPACT_ENABLED: 정리된 답변([n] 반복 제거)을 화면에도 반영
+            # 정리된 답변([n] 반복 제거)을 화면에도 반영한다.
             #   스트리밍 토큰은 정리 전 원문이므로 reset 후 저장되는 답변과 같은 내용을 한 번에 다시 보낸다
             if (
                 getattr(settings, "citation_compact_enabled", False)
@@ -539,13 +514,12 @@ class RAGService:
                 yield _sse({"type": "token", "content": answer})
             citations = final_state.get("citations") or []
             yield _sse({"type": "citations", "data": citations})
-            # 2026.10.19 추가 - Phase 4-A 답변 사진: 검증된 사진 목록. 화면은 이 목록에 없는 [IMG:ref]를 지운다
+            # 검증된 사진 목록. 화면은 이 목록에 없는 [IMG:ref]를 지운다
             images = list(final_state.get("answer_images") or [])
-            # 2026.11.06(sooyeon.choi) 수정 - total(출처 사진 전체 장수) 추가. data 모양은 그대로(기존 화면 호환)
             images_total = final_state.get("answer_images_total") or len(images)
             if images:
                 yield _sse({"type": "images", "data": images, "total": images_total})
-            # 2026.11.05(woojin.jung) 수정 - 세션(대화 이력)을 먼저 저장해야 새 대화의 첫 질의 로그에도
+            # 세션(대화 이력)을 먼저 저장해야 새 대화의 첫 질의 로그에도
             #   session_id가 남는다(세션 행이 없으면 log_query가 FK 때문에 session_id를 비움 → 새로고침 시 피드백 복원 불가)
             if session_id and collection_name:
                 await self._save_stream_history(
@@ -572,7 +546,7 @@ class RAGService:
                 "message": get_user_message(UserMessageType.TEMPORARY_ERROR),
             })
 
-    # 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - SSE 실시간 스트리밍 응답 생성기
+    # SSE 실시간 스트리밍 응답 생성기
     async def query_stream(
         self,
         query: str,
@@ -585,7 +559,7 @@ class RAGService:
         llm_model: Optional[str] = None,
         openai_api_key: Optional[str] = None,
         enable_metadata_filtering: Optional[bool] = None,
-        # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로(text·voice·recommended·popular), 질의 로그에 기록
+        # 질문 입력 경로(text·voice·recommended·popular), 질의 로그에 기록
         input_mode: str = "text",
     ) -> AsyncGenerator[str, None]:
         """
@@ -619,7 +593,7 @@ class RAGService:
             llm_model=llm_model,
             openai_api_key=openai_api_key,
             enable_metadata_filtering=enable_metadata_filtering,
-            input_mode=input_mode,  # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로
+            input_mode=input_mode,
         ):
             yield event
         return

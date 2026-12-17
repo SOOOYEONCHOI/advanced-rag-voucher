@@ -13,8 +13,6 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 
-# ── Document 레벨 ───────────────────────────────────────────────────────────
-
 @dataclass
 class DocumentMeta:
     """문서 수준 메타데이터."""
@@ -33,8 +31,6 @@ class DocumentMeta:
     version: Optional[str] = None       # 버전 또는 판본
 
 
-# ── Chunk 레벨 ──────────────────────────────────────────────────────────────
-
 @dataclass
 class ChunkMeta:
     """청크 수준 메타데이터."""
@@ -47,8 +43,6 @@ class ChunkMeta:
     char_start_offset: Optional[int] = None
     char_end_offset: Optional[int] = None
 
-
-# ── Semantic 레벨 ───────────────────────────────────────────────────────────
 
 @dataclass
 class SemanticMeta:
@@ -72,8 +66,6 @@ class SemanticMeta:
             payload["section_title"] = self.section_title
 
 
-# ── 통합 Payload ────────────────────────────────────────────────────────────
-
 @dataclass
 class UnifiedChunkPayload:
     """Qdrant에 저장되는 통합 payload 구조."""
@@ -84,7 +76,6 @@ class UnifiedChunkPayload:
     def to_qdrant_payload(self) -> Dict[str, Any]:
         """Qdrant payload용 flat dict로 변환."""
         return {
-            # ── document ──
             "document_id": self.document.document_id,
             "source_path": self.document.source_path,
             "original_filename": self.document.original_filename,
@@ -98,7 +89,6 @@ class UnifiedChunkPayload:
             "version": self.document.version,
             "security_level": self.document.security_level,
             "file_format": self.document.file_format,
-            # ── chunk ──
             "chunk_id": self.chunk.chunk_id,
             "chunk_index": self.chunk.chunk_index,
             "page_number": self.chunk.page_number,
@@ -107,7 +97,6 @@ class UnifiedChunkPayload:
             "content_type": self.chunk.content_type,
             "char_start_offset": self.chunk.char_start_offset,
             "char_end_offset": self.chunk.char_end_offset,
-            # ── semantic ──
             "summary": self.semantic.summary or None,
             "keywords": self.semantic.keywords or [],
             "topics": self.semantic.topics,

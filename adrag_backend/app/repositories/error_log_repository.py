@@ -1,8 +1,7 @@
-"""오류 관리(오류 정제 로그) 저장소 — tb_error_code, tb_error_log.
+"""오류 관리(오류 정제 로그) 저장소: tb_error_code, tb_error_log.
 
-# 2026.12.03(sooyeon.choi) 추가 - 오류 관리 저장·조회·상태 변경·보관 기간 정리
-#   - 같은 dedup_key의 처리 중인 행이 있으면 횟수만 올린다(부분 유니크 인덱스 uq_error_log_dedup_open)
-#   - 종결·반려된 행은 다시 열지 않는다. 같은 키로 다시 나면 새 행이 생긴다
+  - 같은 dedup_key의 처리 중인 행이 있으면 횟수만 올린다(부분 유니크 인덱스 uq_error_log_dedup_open)
+  - 종결·반려된 행은 다시 열지 않는다. 같은 키로 다시 나면 새 행이 생긴다
 """
 
 from __future__ import annotations
@@ -61,8 +60,6 @@ class ErrorLogRepository:
     def __init__(self, db=None) -> None:
         self.db = db or get_database_manager()
 
-    # ── 기록 ──────────────────────────────────────────────────────────────────
-
     def upsert(
         self,
         *,
@@ -91,8 +88,6 @@ class ErrorLogRepository:
                 ),
             ).fetchone()
         return int(row["error_id"]) if row else None
-
-    # ── 조회 ──────────────────────────────────────────────────────────────────
 
     def get(self, error_id: int) -> Optional[dict[str, Any]]:
         rows = self.db.execute_query("SELECT * FROM tb_error_log WHERE error_id = %s", (error_id,))
@@ -187,8 +182,6 @@ class ErrorLogRepository:
         )
         return rows[0]["role"] if rows else None
 
-    # ── 상태 변경 ──────────────────────────────────────────────────────────────
-
     def update_status(
         self,
         error_id: int,
@@ -226,7 +219,7 @@ class ErrorLogRepository:
             (code, sub_code, severity, actor, json.dumps(previous), error_id),
         )
 
-    # ── 보관 기간 정리 (설계 6절) ───────────────────────────────────────────────
+    # ── 보관 기간 정리 ───────────────────────────────────────────────
 
     def purge_expired(self, *, retention_days: int, detail_retention_days: int) -> tuple[int, int]:
         """종결·반려 후 retention_days가 지난 행을 지우고, detail_retention_days가 지난 행의 detail을 비운다."""

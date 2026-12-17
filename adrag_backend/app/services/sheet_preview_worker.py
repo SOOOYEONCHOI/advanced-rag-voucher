@@ -110,7 +110,7 @@ def _add_highlight(document: object, sheet: object, source_range: str) -> object
     return target
 
 
-# 2026.10.28(woojin.jung) 추가 - 답변 근거 범위만 첫 화면에 온전히 보이도록 단일 페이지 인쇄영역 구성
+# 답변 근거 범위만 첫 화면에 온전히 보이도록 단일 페이지 인쇄영역 구성
 def _configure_print_area(document: object, sheet: object, target: object) -> None:
     target_address = target.getRangeAddress()
     sheet.setPrintAreas((target_address,))
@@ -176,20 +176,20 @@ def _render(input_path: Path, output_path: Path, sheet_name: str, source_range: 
         target_sheet.IsVisible = True
         for name in tuple(sheets.getElementNames()):
             if name != sheet_name:
-                # 2026.10.28(woojin.jung) 수정 - SinglePageSheets가 숨김 시트도 출력하므로
+                # SinglePageSheets가 숨김 시트도 출력하므로
                 # 미리보기용 메모리 문서에서는 대상 시트만 남겨 PDF 첫 페이지를 보장
                 sheets.removeByName(name)
         controller = document.getCurrentController()
         if controller is not None:
             controller.setActiveSheet(target_sheet)
 
-        # 2026.10.28(woojin.jung) 추가 - 원본 셀 서식을 덮지 않는 반투명 도형으로 답변 근거 범위 강조
+        # 원본 셀 서식을 덮지 않는 반투명 도형으로 답변 근거 범위 강조
         normalized_range = _normalize_range(target_sheet, source_range)
         target = target_sheet.getCellRangeByName(normalized_range)
-        # 2026.10.28(woojin.jung) 수정 - 전체 시트 대신 근거 셀 범위만 PDF 첫 페이지에 출력
+        # 전체 시트 대신 근거 셀 범위만 PDF 첫 페이지에 출력
         _configure_print_area(document, target_sheet, target)
-        # 2026.10.28(woojin.jung) 수정 - 범위 밖 행·열 정리 후 변경된 셀 좌표에 강조 도형 배치
-        # 2026.11.26(sooyeon.choi) 수정 - 흐름도 VLM 보강: VLM 입력 이미지는 강조 없이 그린다(--no-highlight)
+        # 범위 밖 행·열 정리 후 변경된 셀 좌표에 강조 도형 배치
+        # VLM 입력 이미지는 강조 없이 그린다(--no-highlight)
         if highlight:
             _add_highlight(document, target_sheet, normalized_range)
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -198,7 +198,7 @@ def _render(input_path: Path, output_path: Path, sheet_name: str, source_range: 
             (
                 _property("FilterName", "calc_pdf_Export"),
                 _property("Overwrite", True),
-                # 2026.10.28(woojin.jung) 추가 - 기존 Excel 페이지 나눔과 무관하게 근거 인쇄영역을 한 페이지로 출력
+                # 기존 Excel 페이지 나눔과 무관하게 근거 인쇄영역을 한 페이지로 출력
                 _property(
                     "FilterData",
                     uno.Any(
@@ -238,7 +238,7 @@ def main() -> int:
     parser.add_argument("--range", dest="source_range", required=True)
     parser.add_argument("--profile", required=True)
     parser.add_argument("--soffice", required=True)
-    # 2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강: 강조 도형 없이 출력(기본은 기존처럼 강조)
+    # 강조 도형 없이 출력(기본은 강조)
     parser.add_argument("--no-highlight", dest="highlight", action="store_false")
     args = parser.parse_args()
 

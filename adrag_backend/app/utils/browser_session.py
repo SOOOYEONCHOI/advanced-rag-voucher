@@ -1,4 +1,4 @@
-"""Web session storage and same-origin request checks."""
+"""웹 세션 저장과 동일 출처 요청 확인."""
 
 from hashlib import sha256
 from secrets import token_urlsafe

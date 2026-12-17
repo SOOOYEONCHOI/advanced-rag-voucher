@@ -5,13 +5,13 @@ from typing import Any, Dict, Optional
 
 
 class ManualDisplayService:
-    # 2026.07.10(sooyeon.choi) 추가 - 매뉴얼 citation 표시용 원본 PDF 매핑 처리
+    # 매뉴얼 citation 표시용 원본 PDF 매핑 처리
     def __init__(self, base_dir: Optional[Path] = None):
         self.backend_root = Path(__file__).resolve().parents[2]
         self.base_dir = (base_dir or self.backend_root / "instance" / "manual_display").resolve()
         self.map_path = self.base_dir / "manual_citation_map.json"
         self.pdf_dir = self.base_dir / "pdf"
-        # 2026.07.10(sooyeon.choi) 추가 - Docker 신규 instance 환경에서 표시용 PDF 디렉터리 자동 생성
+        # Docker 신규 instance 환경에서 표시용 PDF 디렉터리 자동 생성
         self.pdf_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod

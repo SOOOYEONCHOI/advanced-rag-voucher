@@ -1,7 +1,7 @@
-"""L1 좌표 보강 — 도형 실제 좌표로 XML이 못 붙인 연결을 채운다 (2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강, R3-4).
+"""L1 좌표 보강: 도형 실제 좌표로 XML이 못 붙인 연결을 채운다.
 
 excel_ingest ``_flow_graph``는 연결선의 ``stCxn``·``endCxn``(XML 연결 정보)만 쓰므로, 끝이 도형에 붙지 않은 선(모선·분기선)과
-OK/NG 라벨이 빠진다. 여기서는 drawing XML을 다시 읽어 EMU 좌표를 계산하고 다음 순서로 보강한다(설계 v0.2 §5).
+OK/NG 라벨이 빠진다. 여기서는 drawing XML을 다시 읽어 EMU 좌표를 계산하고 다음 순서로 보강한다.
 
 1. 연결선 경로: ``xfrm``(위치·크기·flipH·flipV·rot) + 그룹 좌표 변환 + 꺾은선 모양(bentConnector2·3)
 2. 끝점 → 노드: 허용 오차(``tol_emu``) 안의 가장 가까운 노드에 붙인다(출처 ``geom``)
@@ -9,7 +9,7 @@ OK/NG 라벨이 빠진다. 여기서는 drawing XML을 다시 읽어 EMU 좌표�
 4. OK/NG 라벨: 판단 노드에서 나가는 연결 중 라벨 중심과 가장 가까운 선에 붙인다
 5. 공정단계: 노드 세로 범위와 가장 많이 겹치는 공정단계 행으로 다시 정한다(원래 값은 ``stage_no_xml``)
 
-입력 ``flow_graph``는 바꾸지 않고 보강한 사본을 돌려준다. excel_ingest는 가져다 쓰기만 한다(절대 규칙 5).
+입력 ``flow_graph``는 바꾸지 않고 보강한 사본을 돌려준다. excel_ingest는 가져다 쓰기만 한다.
 """
 from __future__ import annotations
 

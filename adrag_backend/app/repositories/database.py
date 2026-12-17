@@ -11,7 +11,6 @@
 - 결과 행: ``Row`` (이름·순번 접근, ``dict(row)``)
 - 같은 실행 흐름에서 ``get_connection()``을 중첩 호출하면 같은 트랜잭션을 공유하고, 가장 바깥 블록이 끝날 때 커밋한다.
 """
-# 2026.12.14(sooyeon.choi) 수정 - 옛 DB 호환 계층 제거: 자리표시자 변환 함수 삭제, SQL은 %s 직접 사용
 
 from __future__ import annotations
 
@@ -40,8 +39,6 @@ ALEMBIC_INI = BACKEND_ROOT / "alembic.ini"
 MIGRATIONS_DIR = BACKEND_ROOT / "migrations"
 
 
-# ── 설정 → 접속 URL ────────────────────────────────────────────────────────────
-
 def build_database_url(settings=None) -> URL:
     """``DATABASE_URL``이 있으면 그 값, 없으면 ``POSTGRES_*``로 접속 URL을 만든다."""
     if settings is None:
@@ -62,8 +59,6 @@ def build_database_url(settings=None) -> URL:
         database=settings.postgres_db,
     )
 
-
-# ── 값 변환 (연결마다 등록) ─────────────────────────────────────────────────────
 
 class _KstIsoTimestamptzLoader(TimestamptzLoader):
     """timestamptz → ``YYYY-MM-DDTHH:MM:SS+09:00`` (저장소·API가 쓰는 KST 문자열 형식)."""
@@ -94,8 +89,6 @@ def _register_loaders(dbapi_connection) -> None:
     adapters.register_loader("jsonb", _JsonTextLoader)
     adapters.register_loader("bool", _BoolIntLoader)
 
-
-# ── 결과 행 ─────────────────────────────────────────────────────────────────────
 
 class Row(Sequence):
     """결과 행: 이름·순번 접근(``row["col"]``, ``row[0]``), ``dict(row)``, ``row.keys()``를 지원한다."""
@@ -209,8 +202,6 @@ _current_connection: contextvars.ContextVar[Optional[_Connection]] = contextvars
 )
 
 
-# ── DatabaseManager ────────────────────────────────────────────────────────────
-
 class DatabaseManager:
     """PostgreSQL 커넥션 풀과 트랜잭션을 관리하는 싱글톤."""
 
@@ -258,7 +249,7 @@ class DatabaseManager:
             raise
         finally:
             _current_connection.reset(token)
-            raw.close()  # 풀로 반환
+            raw.close()
 
     def execute_query(self, query: str, params: Iterable[Any] = ()) -> list[Row]:
         with self.get_connection() as conn:
@@ -313,8 +304,6 @@ def close_database_manager() -> None:
     DatabaseManager._instance = None
 
 
-# ── 스키마 버전 (Alembic) ──────────────────────────────────────────────────────
-
 def alembic_config():
     from alembic.config import Config
 
@@ -333,7 +322,7 @@ def alembic_head() -> str:
 
 
 def ensure_schema_ready() -> str:
-    """DB 스키마가 코드의 Alembic head인지 확인한다. 아니면 RuntimeError(운영은 자동 upgrade 하지 않는다, N-10)."""
+    """DB 스키마가 코드의 Alembic head인지 확인한다. 아니면 RuntimeError(운영은 자동 upgrade 하지 않는다)."""
     head = alembic_head()
     try:
         rows = get_database_manager().execute_query("SELECT version_num FROM alembic_version")

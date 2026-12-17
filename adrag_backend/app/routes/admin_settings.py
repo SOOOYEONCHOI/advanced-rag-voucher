@@ -1,4 +1,4 @@
-"""Administrator API for runtime RAG tuning settings."""
+"""런타임 RAG 튜닝 설정 관리자 API."""
 
 import asyncio
 from typing import Any, Dict

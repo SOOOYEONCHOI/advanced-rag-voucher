@@ -1,10 +1,10 @@
-"""excel_ingest 청크 → 적재 파이프라인 청크(LCDocument) 변환 (2026.10.16 Phase 1, Phase 2 보강).
+"""excel_ingest 청크 → 적재 파이프라인 청크(LCDocument) 변환.
 
 - 기존 임베딩·Qdrant 적재 단계를 그대로 쓰도록 docling 스프레드시트 청크와 같은 메타데이터 이름을 쓴다
-  (``sheet_name``·``source_range``·``display_markdown``·``chunk_key``·``block_type``, 출처 표시 R4-4).
-- 이미지 청크(content_type=image)는 적재하지 않는다(사진 포인트는 넣지 않음, Phase 2).
+  (``sheet_name``·``source_range``·``display_markdown``·``chunk_key``·``block_type``, 출처 표시).
+- 이미지 청크(content_type=image)는 적재하지 않는다(사진 포인트는 넣지 않음).
   사진은 배치 행으로 저장되고 텍스트 청크의 ``resource_ids``로 연결된다.
-- Phase 2: 버전 무관 키 ``source_key``(예: ``09:step:6``), ``MAX_CHUNK_SIZE`` 초과 시 행 단위 분할
+- 버전 무관 키 ``source_key``(예: ``09:step:6``), ``MAX_CHUNK_SIZE`` 초과 시 행 단위 분할
   (머리말 ``[… > …]``·열 안내 줄을 조각마다 반복, ``part_no``).
 """
 from __future__ import annotations
@@ -25,11 +25,16 @@ def _sheet_index(chunk_id: str) -> int | None:
         return None
 
 
-def _source_range(meta: dict[str, Any]) -> str | None:
-    rows = meta.get("rows")
+def _row_text(rows: Any) -> str | None:
     if isinstance(rows, (list, tuple)) and len(rows) == 2 and all(isinstance(r, int) for r in rows):
         return f"{rows[0]}:{rows[1]}"  # 엑셀 행 범위 표기(예: 5:12)
-    return meta.get("shape_range") or None
+    return None
+
+
+def _source_range(meta: dict[str, Any], fallback_rows: Any = None) -> str | None:
+    """청크 자체의 행 범위 → 도형 범위 → IR에서 찾은 행 범위 순서로 쓴다.
+    흐름 청크는 흐름도 전체 범위(``shape_range``)를 일부러 쓰므로 IR 행 범위보다 앞에 둔다."""
+    return _row_text(meta.get("rows")) or meta.get("shape_range") or _row_text(fallback_rows)
 
 
 def source_key_of(chunk_id: str) -> str:
@@ -76,10 +81,12 @@ def excel_chunks_to_documents(
     resource_ids_by_index: Optional[dict[int, list[str]]] = None,
     keep_indexes: Iterable[int] = (),
     flow_image_resources: Optional[dict[str, str]] = None,
+    rows_by_index: Optional[dict[int, tuple[int, int]]] = None,
 ) -> list[LCDocument]:
-    """2026.10.22(sooyeon.choi) 추가 - ``resource_ids_by_index``(청크 순번 → 사진, ``link_excel_images`` 결과)로 사진을 연결하고,
-    ``keep_indexes``의 이미지 청크는 적재한다.
-    2026.12.16(sooyeon.choi) 삭제 - ``resource_lookup``(Step ``image_ids`` 기준 연결): 항상 셀 위치 기준 연결을 써서 실행되지 않았다."""
+    """``resource_ids_by_index``(청크 순번 → 사진, ``link_excel_images`` 결과)로 사진을 연결하고,
+        ``keep_indexes``의 이미지 청크는 적재한다.
+        ``rows_by_index``(청크 순번 → 행 범위, ``chunk_row_ranges`` 결과)는 청크에 위치가 없을 때 출처 범위로 쓴다.
+    """
     documents: list[LCDocument] = []
     used_keys: dict[str, int] = {}
     keep = set(keep_indexes)
@@ -97,7 +104,7 @@ def excel_chunks_to_documents(
         if seen:
             key = f"{key}~{seen + 1}"
         resource_ids = list((resource_ids_by_index or {}).get(index, []))
-        # 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED): 흐름 청크는 흐름도 구역 그림을 맨 앞에
+        # 흐름도 그림(FLOWCHART_IMAGE_ENABLED): 흐름 청크는 흐름도 구역 그림을 맨 앞에
         flow_ids = [flow_image_resources[k] for k in meta.get("flow_image_keys") or [] if k in (flow_image_resources or {})]
         if flow_ids:
             resource_ids = flow_ids + [r for r in resource_ids if r not in flow_ids]
@@ -115,7 +122,7 @@ def excel_chunks_to_documents(
                     "block_type": content_type,
                     "chunk_type": content_type,
                     "content_type": content_type,
-                    "source_range": _source_range(meta),
+                    "source_range": _source_range(meta, (rows_by_index or {}).get(index)),
                     "display_markdown": piece,
                     "section_type": meta.get("section_type"),
                     "step_no": meta.get("step_no"),

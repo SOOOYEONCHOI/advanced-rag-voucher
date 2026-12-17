@@ -1,8 +1,8 @@
-"""적재 기록용 청크 식별자·행 만들기 (2026.10.16 Phase 2). excel·docling 두 경로 공통.
+"""적재 기록용 청크 식별자·행 만들기. excel·docling 두 경로 공통.
 
 - ``chunk_id`` = ``{document_id}:{version_no}:{source_key}#{part_no}`` (tb_chunks PK, 사람이 읽을 수 있는 키)
 - ``point_id`` = uuid5(chunk_id) — Qdrant 포인트 ID. 같은 입력이면 재시도해도 같은 ID(중복 포인트 없음).
-  payload의 ``chunk_id``는 기존대로 포인트 ID 문자열이다(평가 코드가 포인트 ID로 비교 — 호환 유지).
+  payload의 ``chunk_id``는 포인트 ID 문자열이다(평가 코드가 포인트 ID로 비교).
 - ``source_key``는 버전과 무관한 위치 키(excel: ``09:step:6``, docling: ``chunk_key`` 또는 순번).
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Any, Iterable, Optional
 
-# 개정본(Phase 3) 전까지 업로드는 항상 v1
+# 신규 업로드는 항상 v1
 INITIAL_VERSION = 1
 _POINT_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "adrag/tb_chunks")
 
@@ -71,7 +71,7 @@ def chunk_resource_links(chunks: Iterable) -> list[tuple[str, str, int]]:
 
 
 def flow_graph_rows(ir: dict[str, Any], overrides: Optional[dict[str, dict[str, Any]]] = None) -> list[dict[str, Any]]:
-    """2026.11.26(sooyeon.choi) 수정 - ``overrides``(시트명 → 흐름도 보강 그래프)가 있으면 그 시트는 보강본을 저장한다."""
+    """``overrides``(시트명 → 흐름도 보강 그래프)가 있으면 그 시트는 보강본을 저장한다."""
     graphs = []
     for section in ir.get("sections", []):
         graph = (overrides or {}).get(section.get("name")) or section.get("flow_graph")

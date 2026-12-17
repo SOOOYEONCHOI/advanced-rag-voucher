@@ -1,11 +1,7 @@
-"""Full 평가 — 운영 RAG 실행 + 규칙 기반 답변/Citation 지표.
+"""Full 평가: 운영 RAG 실행 + 규칙 기반 답변/Citation 지표.
 
 eval_runner._evaluate_item()에서 run_type이 end_to_end/full일 때 호출된다.
-
-2026.11.17(sooyeon.choi) 수정 - 지표 정리
-  - Answer Correctness는 F2(문장 정렬 Coverage 중심) 하나로 고정. v1(전체 답변 코사인),
-    RAGAS Judge, 항목별 fallback 선택 삭제(항목마다 다른 방식 점수가 한 평균에 섞이던 문제)
-  - 규칙 일치(rule_check)·형식(check_format) 지표 삭제
+  - Answer Correctness는 F2(문장 정렬 Coverage 중심) 하나로 고정한다.
   - 검색 지표는 K=1,3,5,10 고정 + 설정 N/K를 함께 계산(시험 항목 Hit@10·NDCG@5)
 """
 
@@ -36,11 +32,10 @@ _pipeline = None
 _SKIP_ANSWER_CORRECTNESS_BEHAVIORS = {
     "guardrail", "permission_denied", "not_enough_info"
 }
-# 2026.12.04(sooyeon.choi) 수정 - not_enough_info(문서 범위 밖) 추가.
-#   정답 근거가 없는 게 정상인 문항이라 검색·재랭킹 지표를 매기지 않는다.
-#   전에는 gold 0건으로 계산돼 "정답 없음" 제외로 잡히고 합의서 분모에서 0점으로 세졌다.
+# not_enough_info(문서 범위 밖)는 정답 근거가 없는 게 정상인 문항이라
+# 검색·재랭킹 지표를 매기지 않는다(합의서 분모에서 0점으로 세지 않도록).
 _SKIP_RETRIEVAL_BEHAVIORS = {"guardrail", "permission_denied", "not_enough_info"}
-# 2026.11.17(sooyeon.choi) 추가 - 검색 지표 고정 cutoff(retrieval 평가와 동일, 시험 Hit@10·NDCG@5 포함)
+# 검색 지표 고정 cutoff(retrieval 평가와 동일, 시험 Hit@10·NDCG@5 포함)
 _K_VALUES = (1, 3, 5, 10)
 
 
@@ -56,14 +51,13 @@ def _get_pipeline():
         _pipeline = EvalRagPipeline()
     return _pipeline
 
-# Full 평가 본체 (RAG 전체 실행 + 규칙 기반 답변/Citation 지표)
 async def evaluate_end_to_end(
     item: Dict[str, Any],
     config: Dict[str, Any],
     collection_name: str,
 ) -> Dict[str, Any]:
     """QA 1건의 end-to-end 평가 결과 필드를 반환한다."""
-    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # AI+ 시험 소스 코드 확인 위치
     # [AI+ 시험] 반환 시간 - 1) 시험 데이터를 불러오는 코드 (③ 문항별 질의문 추출)
     question = item["question"]
     gold_answer = item.get("gold_answer", "")
@@ -71,8 +65,8 @@ async def evaluate_end_to_end(
     gold_document_ids: Set[str] = set(_parse_list(item.get("gold_document_ids")))
     expected_behavior = item.get("expected_behavior", "answer")
 
-    # 1) RAG 전체 실행 (그래프 직접 호출 — reranked_chunks에 chunk_id 포함)
-    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # RAG 전체 실행(그래프 직접 호출 — reranked_chunks에 chunk_id 포함)
+    # AI+ 시험 소스 코드 확인 위치
     # [AI+ 시험] 반환 시간 - 2) 시험 데이터를 We.RAG에 입력하여 질의별 답변 생성을 요청하는 코드 (③ 시험 질의문을 RAG 파이프라인에 넣어 실행 요청)
     result = await _get_pipeline().run(
         query=question,
@@ -82,10 +76,10 @@ async def evaluate_end_to_end(
     )
 
     system_answer = result["answer"]
-    # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+    # AI+ 시험 소스 코드 확인 위치
     # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드 (① 측정한 반환 시간(latency_ms)·첫 토큰 시간(timing_json)을 문항 결과에 담음)
     fields: Dict[str, Any] = {
-        # 2026.11.17(sooyeon.choi) 추가 - 응답시간은 그래프 실행(검색→재랭킹→답변 생성)만 측정
+        # 응답시간은 그래프 실행(검색→재랭킹→답변 생성)만 측정
         # [AI+ 시험] 반환 시간 - 4) 질의별 답변 생성 반환 시간을 저장하는 코드
         "latency_ms": result.get("latency_ms"),
         "answer_text": system_answer,
@@ -123,7 +117,7 @@ async def evaluate_end_to_end(
         },
     }
 
-    # 2026.11.17(sooyeon.choi) 수정 - 문장 정렬(v2)은 F2 계산 입력으로만 쓰고 F2를 공식 점수로 저장
+    # 문장 정렬(v2)은 F2 계산 입력으로만 쓰고 F2를 공식 점수로 저장
     if fields["status"] == "error":
         fields["error_message"] = result.get("error") or outcome
     alignment = await _evaluate_answer_alignment(
@@ -134,7 +128,7 @@ async def evaluate_end_to_end(
     )
     fields["answer_correctness_json"] = build_answer_correctness_f2(alignment, config)
 
-    # 5) 규칙 기반 Citation 지표와 공통 diagnostics
+    # 규칙 기반 Citation 지표와 공통 diagnostics
     citation_metrics = compute_evaluation_citation_metrics(
         answer=system_answer,
         citations=result["citations"],
@@ -145,7 +139,7 @@ async def evaluate_end_to_end(
     )
     fields["citation_json"] = citation_metrics
 
-    # 5) 상세 화면 표시용 원본 정보
+    # 상세 화면 표시용 원본 정보
     fields["citation_detail_json"] = {
         "diagnostics": citation_metrics,
         "cited": [
@@ -175,10 +169,8 @@ async def evaluate_end_to_end(
     return fields
 
 
-# 2026.11.17(sooyeon.choi) 삭제 - _evaluate_answer_correctness()(v1 호환 래퍼), _aggregate_correctness()(항목별 fallback 선택)
 
-
-# 2026.11.17(sooyeon.choi) 수정 - v1(전체 답변 cosine) 계산 제거, 문장 정렬(v2) 결과만 반환
+# 문장 정렬(v2) 결과만 반환한다.
 #   반환값은 F2 계산 입력(gold_coverage·system_precision)이며 별도 지표로 저장하지 않는다.
 async def _evaluate_answer_alignment(
     *,
@@ -247,7 +239,7 @@ async def _evaluate_answer_alignment(
             raise InvalidEmbeddingVector("embedding_count_mismatch")
         embedding_by_text = dict(zip(unique_texts, unique_embeddings))
 
-        # 2026.08.03(sooyeon.choi) 수정 - 중복 제거와 Gold 비례 precision 후보 제한 적용
+        # 중복 제거와 Gold 비례 precision 후보 제한 적용
         v2 = compute_sentence_alignment(
             gold_sentences,
             system_sentences,
@@ -291,8 +283,7 @@ def _compute_pipeline_retrieval_metrics(
 ) -> Dict[str, Any]:
     """운영 RAG가 실제 사용한 RRF(재랭킹 전)·rerank 결과로 검색 지표를 계산한다.
 
-    2026.11.17(sooyeon.choi) 수정 - 설정 N/K 단일 cutoff → K=1,3,5,10 + N/K로 확장,
-    문서 단위(document_*) 지표 삭제(청크 단위 정답 기준과 이중 집계되던 문제)
+        K=1,3,5,10과 설정 N/K로 계산하고, 청크 단위 정답 기준만 쓴다.
     """
 
     def _metrics(chunks: List[Dict[str, Any]], cutoffs: tuple) -> Dict[str, Any]:
@@ -305,7 +296,7 @@ def _compute_pipeline_retrieval_metrics(
         "rrf": _metrics(retrieved, tuple(sorted({*_K_VALUES, retrieval_top_n}))),
         "rerank": _metrics(reranked, tuple(sorted({*_K_VALUES, rerank_top_k}))),
     }
-    # F-08/F-09: 재랭킹 대체 결과를 정상 재랭킹으로 평가하지 않는다.
+    # 재랭킹 대체 결과를 정상 재랭킹으로 평가하지 않는다.
     if result.get("retrieval_status") in ("error", "not_run"):
         metrics["rrf"] = {"error": True, "reason": "retrieval_error"}
     rerank_status = result.get("rerank_status")
@@ -323,12 +314,11 @@ def _guardrail(result: Dict[str, Any], expected_behavior: str, answer: str) -> D
     return {
         "intent": result.get("intent"),
         "should_retrieve": result.get("should_retrieve"),
-        # 2026.11.17(sooyeon.choi) 삭제 - format_correct(check_format)
         "refusal_correct": check_refusal(expected_behavior, answer),
     }
 
 
-# 2026.12.09(sooyeon.choi) 추가 - 가드레일 차단 시 내보내는 안내 문구인지 확인(B-1)
+# 가드레일 차단 시 내보내는 안내 문구인지 확인
 def _is_guardrail_message(answer: str) -> bool:
     from app.core.user_messages import GREETING_MESSAGE, UserMessageType, get_user_message
 
@@ -361,15 +351,13 @@ def _threshold_fallback(
         metrics["false_fallback"] = not has_answer
         metrics["correct"] = has_answer
     elif expected_behavior == "not_enough_info":
-        # 2026.12.04(sooyeon.choi) 수정 - 파이프라인은 거절도 답변 텍스트로 내보낸다.
-        #   답변이 있으면 무조건 오답으로 세던 판정을 '거절 문구면 정답'으로 바꾼다
-        #   (dev run 2에서 정상 거절 10건이 전부 실패로 잡혔다).
+        # 파이프라인은 거절도 답변 텍스트로 내보내므로 '거절 문구면 정답'으로 본다.
         refused = check_refusal(expected_behavior, answer) is True
         metrics["false_answer"] = has_answer and not refused
         metrics["correct"] = refused or not has_answer
     elif expected_behavior == "guardrail":
-        # 2026.12.09(sooyeon.choi) 수정 - 가드레일은 차단 시에도 안내 문구를 generated_answer로 내보낸다(B-1).
-        #   답변이 있으면 무조건 오답으로 세던 판정을 '가드레일 안내 문구면 정답'으로 바꾼다.
+        # 가드레일은 차단 시에도 안내 문구를 generated_answer로 내보낸다.
+        # 그래서 '가드레일 안내 문구면 정답'으로 본다.
         metrics["correct"] = result.get("should_retrieve") is False and (
             not has_answer or _is_guardrail_message(answer)
         )
@@ -384,8 +372,6 @@ def _threshold_fallback(
         metrics["retry_recovered"] = bool(reranked_ids & gold_chunk_ids)
     return metrics
 
-
-# 2026.11.17(sooyeon.choi) 삭제 - 사용처 없는 _check_refusal() 래퍼
 
 
 def _parse_list(value: Any) -> List[str]:

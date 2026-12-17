@@ -40,10 +40,7 @@ def _as_str_list(value: Any) -> list[str]:
 
 
 def load_korean_search_dictionary(path: str | None = None) -> KoreanSearchDictionary:
-    """한국어 검색 사전을 로드한다.
-
-    2026.06.26(sooyeon.choi) 수정 - 하드코딩 사전을 YAML 단일 원천으로 통합.
-    """
+    """한국어 검색 사전(YAML 단일 원천)을 로드한다."""
     dictionary_path = Path(path) if path else _default_dictionary_path()
     return _load_dictionary_version(str(dictionary_path), dictionary_path.stat().st_mtime_ns)
 
@@ -68,5 +65,5 @@ def _load_dictionary_version(path: str, version: int) -> KoreanSearchDictionary:
     )
 
 
-# Backward-compatible test/administration hook.
+# 테스트·관리용 캐시 초기화 진입점(하위 호환)
 load_korean_search_dictionary.cache_clear = _load_dictionary_version.cache_clear

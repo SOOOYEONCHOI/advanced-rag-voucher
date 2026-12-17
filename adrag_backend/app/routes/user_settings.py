@@ -5,10 +5,8 @@ GET  /api/user/llm-settings                — 현재 사용자의 LLM 설정 �
 POST /api/user/llm-settings                — LLM 설정 저장 (모델 선택 + API 키)
 DELETE /api/user/llm-settings              — LLM 설정 초기화
 """
-# 2026.06.16(sooyeon.choi) 수정
-#   UserLlmSettingsRepository.get/save/delete 가 collection_id(int)로 변경됨
-#   API 계약은 collection_name(qdrant_name:str) 유지, 내부에서 collection_id로 변환
-#   collection_name == "" (전체 기본값) 은 v4에서 미지원 (NOT NULL FK) → None 반환
+# API 계약은 collection_name(qdrant_name:str)을 유지하고, 내부에서 collection_id로 변환한다
+# collection_name == "" (전체 기본값)은 지원하지 않는다(NOT NULL FK) → None 반환
 
 import logging
 from typing import Optional
@@ -51,7 +49,6 @@ async def get_llm_setting(
     api_key 값은 저장 여부(has_api_key)만 반환하고 복호화 값은 노출하지 않는다.
     """
     user_id = current_user["user_id"]
-    # 2026.06.16(sooyeon.choi) 수정 - collection_name → collection_id 변환
     collection_id = _resolve_collection_id(collection_name)
     if collection_id is None:
         return {"setting": None}
@@ -78,14 +75,12 @@ async def save_llm_setting(
     """모델 선택과 API 키를 저장한다."""
     user_id = current_user["user_id"]
 
-    # 모델 유효성 검증
     model = ModelRepository().get_by_id(body.model_id)
     if not model:
         raise HTTPException(status_code=404, detail=f"모델을 찾을 수 없습니다: {body.model_id}")
     if not model.is_enabled:
         raise HTTPException(status_code=400, detail="비활성화된 모델입니다.")
 
-    # 2026.06.16(sooyeon.choi) 수정 - collection_name → collection_id 변환
     collection_id = _resolve_collection_id(body.collection_name)
     if collection_id is None:
         raise HTTPException(status_code=400, detail="유효하지 않은 컬렉션입니다.")
@@ -123,7 +118,6 @@ async def delete_llm_setting(
 ):
     """현재 사용자+컬렉션의 LLM 설정을 초기화한다."""
     user_id = current_user["user_id"]
-    # 2026.06.16(sooyeon.choi) 수정 - collection_name → collection_id 변환
     collection_id = _resolve_collection_id(collection_name)
     if collection_id is not None:
         UserLlmSettingsRepository().delete(user_id, collection_id)

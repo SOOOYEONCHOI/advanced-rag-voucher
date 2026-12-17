@@ -1,9 +1,4 @@
-# 2026.06.16(sooyeon.choi) 추가 - 대화 세션 Repository 신규 (tb_query_sessions)
-#   기존 metadata_repository의 QueryContext 관련 메서드 대체
-#   변경: collection_name(TEXT) → collection_id(Optional[int])
-"""
-Session repository for tb_query_sessions.
-"""
+"""tb_query_sessions 저장소."""
 
 import json
 import logging
@@ -20,7 +15,7 @@ _SESSION_TTL_DAYS = 14
 
 
 class SessionRepository:
-    """tb_query_sessions CRUD Repository."""
+    """tb_query_sessions CRUD 저장소."""
 
     def __init__(self):
         self.db = get_database_manager()
@@ -40,8 +35,6 @@ class SessionRepository:
             updated_at=_parse_dt(row["updated_at"]) or now_kst(),
             expires_at=_parse_dt(row["expires_at"]),
         )
-
-    # ── 저장 ─────────────────────────────────────────────────────────────────
 
     def upsert(self, context: QueryContext) -> bool:
         """세션을 INSERT 또는 UPDATE한다."""
@@ -74,8 +67,6 @@ class SessionRepository:
             logger.error("Session upsert failed: %s", e)
             return False
 
-    # ── 조회 ─────────────────────────────────────────────────────────────────
-
     def get_by_id(self, session_id: str) -> Optional[QueryContext]:
         """session_id로 유효한(만료되지 않은) 세션 조회."""
         now = now_kst_iso()
@@ -105,8 +96,6 @@ class SessionRepository:
             (user_id, collection_id, now),
         )
         return self._row_to_context(rows[0]) if rows else None
-
-    # ── 초기화 / 삭제 ─────────────────────────────────────────────────────────
 
     def reset(self, user_id: str, collection_id: int) -> bool:
         """대화 이력을 초기화하고 만료 기간을 갱신한다 ('새 채팅 시작')."""

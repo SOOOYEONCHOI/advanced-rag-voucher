@@ -1,9 +1,4 @@
-# 2026.06.16(sooyeon.choi) 추가 - 쿼리 로그 Repository 신규 (tb_query_logs + tb_query_citations)
-#   기존 metadata_repository의 log_query / get_query_history 대체
-#   log_query() 반환값: bool → Optional[int] (log_id 반환, 피드백 API 연동)
-"""
-Query log repository for tb_query_logs and tb_query_citations.
-"""
+"""tb_query_logs·tb_query_citations 저장소."""
 
 import json
 import logging
@@ -16,13 +11,11 @@ logger = logging.getLogger(__name__)
 
 
 class QueryLogRepository:
-    """tb_query_logs + tb_query_citations Write/Read Repository."""
+    """tb_query_logs + tb_query_citations 쓰기·읽기 저장소."""
 
     def __init__(self):
         self.db = get_database_manager()
         logger.debug("QueryLogRepository initialized")
-
-    # ── tb_query_logs ──────────────────────────────────────────────────────
 
     def log_query(
         self,
@@ -46,9 +39,9 @@ class QueryLogRepository:
         extracted_keywords: Optional[List[str]] = None,
         department_snapshot: Optional[str] = None,
         collection_name_snapshot: Optional[str] = None,
-        # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로(text·voice·recommended·popular), 많이 찾는 질문 집계 기준
+        # 질문 입력 경로(text·voice·recommended·popular), 많이 찾는 질문 집계 기준
         input_mode: str = "text",
-        # 2026.12.09(sooyeon.choi) 추가 - 가드레일 판별 기록(0017, 모두 NULL 허용)
+        # 가드레일 판별 기록(모두 NULL 허용)
         guardrail_intent: Optional[str] = None,
         guardrail_route: Optional[str] = None,
         guardrail_reason: Optional[str] = None,
@@ -58,7 +51,7 @@ class QueryLogRepository:
         try:
             with self.db.get_connection() as conn:
                 cursor = conn.cursor()
-                # 2026.06.30(sooyeon.choi) 수정 - 동기화된 사용자 부서명을 질의 시점 스냅샷으로 사용
+                # 동기화된 사용자 부서명을 질의 시점 스냅샷으로 사용
                 user_row = cursor.execute(
                     """
                     SELECT u.department_name AS department
@@ -90,7 +83,7 @@ class QueryLogRepository:
                         )
                         session_id = None
 
-                # 2026.06.19(sooyeon.choi) 추가 - 질의 시점 부서·컬렉션 표시명 스냅샷 보완
+                # 질의 시점 부서·컬렉션 표시명 스냅샷 보완
                 if department_snapshot is None:
                     department_snapshot = user_row["department"]
                 if collection_name_snapshot is None and collection_id is not None:
@@ -147,7 +140,7 @@ class QueryLogRepository:
                         round(guardrail_ms, 2) if guardrail_ms is not None else None,
                     ),
                 )
-                return cursor.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
+                return cursor.fetchone()[0]
         except Exception as e:
             logger.error(
                 "Query log failed: %s | user_id=%r, session_id=%r, collection_id=%r",
@@ -170,7 +163,6 @@ class QueryLogRepository:
         user_id 조건으로 본인 로그만 수정 가능하다.
         사유·의견은 매 호출마다 덮어쓴다(평가만 바꾸면 이전 사유·의견은 비워진다).
         """
-        # 2026.11.05(woojin.jung) 수정 - 피드백 사유(feedback_reasons)·의견(feedback_comment) 저장 추가
         feedback_at = now_kst_iso() if feedback is not None else None
         affected = self.db.execute_update(
             """
@@ -230,7 +222,7 @@ class QueryLogRepository:
                 "user_id": r["user_id"],
                 "collection_id": r["collection_id"],
                 "query_text": r["query_text"],
-                # 2026.06.24(woojin.jung) 추가 - 채팅 히스토리와 쿼리 로그의 응답 매칭
+                # 채팅 히스토리와 쿼리 로그의 응답 매칭
                 "answer_text": r["answer_text"],
                 "context_text": json.loads(r["context_text"]) if r["context_text"] is not None else None,
                 "context_meta": json.loads(r["context_meta"]) if r["context_meta"] is not None else None,
@@ -251,8 +243,6 @@ class QueryLogRepository:
             for r in rows
         ]
 
-    # ── tb_query_citations ─────────────────────────────────────────────────
-
     def store_citations(
         self, log_id: int, citations: List[Dict[str, Any]]
     ) -> None:
@@ -260,7 +250,7 @@ class QueryLogRepository:
 
         citations 항목은 document_id, original_filename, collection_id 키를 포함해야 한다.
         """
-        # 2026.06.19(sooyeon.choi) 추가 - 동일 질의의 동일 문서 인용 중복 제거
+        # 동일 질의의 동일 문서 인용 중복 제거
         unique_citations: Dict[str, Dict[str, Any]] = {}
         for citation in citations:
             document_id = citation.get("document_id")

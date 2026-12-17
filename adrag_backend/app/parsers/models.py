@@ -20,7 +20,7 @@ MdMeta = List[Dict[str, Any]]
 
 @dataclass(frozen=True)
 class DocumentTypeDecision:
-    """Resolved document type and the evidence used to select it."""
+    """결정된 문서 유형과 그 판단 근거."""
 
     requested_doc_type: str
     effective_doc_type: str

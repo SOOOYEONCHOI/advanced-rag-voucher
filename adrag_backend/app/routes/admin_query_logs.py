@@ -1,5 +1,4 @@
-# 2026.12.03(woojin.jung) 추가 - 질의 로그 조회 · 피드백 보기 · 엑셀 다운로드 API
-#   목업: adrag_frontend/docs/admin_UI-질의로그_피드백_20261203.html
+# 질의 로그 조회 · 피드백 보기 · 엑셀 다운로드 API
 """
 관리자 · 부서 운영관리자 공용 질의 로그 API.
 관리자는 전체, 부서 운영관리자는 질의한 사용자의 현재 소속 부서가 자기 부서인 질의만 본다(요청한 부서 값은 무시).
@@ -54,7 +53,7 @@ def _where(viewer: dict, start_date: date, end_date: date, department_id, collec
 
 
 def _with_label(item: dict) -> dict:
-    # 2026.12.09(sooyeon.choi) 수정 - 가드레일 인사 응답 구분(B-2)
+    # 가드레일 인사 응답 구분
     return {**item, "outcome_label": outcome_label(item["outcome_code"], item.get("guardrail_intent"))}
 
 

@@ -1,5 +1,4 @@
-"""
-시맨틱 메타데이터 추출기 (Phase 3, v2).
+"""시맨틱 메타데이터 추출기.
 
 vLLM에 연결된 LLM을 사용하여 청크 텍스트에서
 keywords, entities, summary, topics, intent를 추출한다.
@@ -9,7 +8,6 @@ JSON Schema의 entity/numericValue 구조에 맞춤.
 import json
 from typing import Any, Dict, List
 
-# 2026.07.16(sooyeon.choi) 수정 - httpx 직접 사용 제거, 공유 클라이언트로 전환
 from .metadata_schema import SemanticMeta
 
 
@@ -100,7 +98,6 @@ class SemanticEnricher:
 
     async def extract_semantic(self, text: str) -> SemanticMeta:
         """단일 텍스트에서 시맨틱 메타데이터를 추출한다."""
-        # LLM 기반 추출
         payload = {
             "model": self.model_name,
             "messages": [
@@ -115,7 +112,6 @@ class SemanticEnricher:
         }
 
         try:
-            # 2026.07.16(sooyeon.choi) 수정 - 공유 AsyncClient + 요청 단위 타임아웃
             from app.core.http import get_shared_async_client
             resp = await get_shared_async_client().post(
                 f"{self.vllm_api_url}/v1/chat/completions",

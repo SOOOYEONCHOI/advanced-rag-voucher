@@ -1,14 +1,14 @@
-"""문서 이전 버전 복원 (2026.11.06(sooyeon.choi) 수정 - 신규, UI-12 / R1-5 / SC-06 / VR-01~06 / D-22).
+"""문서 이전 버전 복원.
 
-설계: docs/design/문서_이전버전_복원_백엔드_최종설계_v1.1.md 6·8절, API 명세 v1.1
+설계: docs/design/문서_이전버전_복원_백엔드_최종설계_v1.1.md, API 명세 v1.1
 - 복원은 보존된 과거 버전을 다시 적용하는 RDB 전환이다. 파싱·임베딩·포인트 쓰기를 하지 않는다.
 - 접수(submit_restore): 문서 잠금 아래 멱등 키·상태 검사 → queued 작업 + 점유 표식(pending_job_id)을 한 트랜잭션으로 저장.
 - 실행(run_restore_job): validate(권한·상태·사전 판정 재검사) → snapshot(원본·청크·사진·Qdrant 포인트 실물 확인)
   → activate(짧은 트랜잭션에서 최종 재검사 후 전환·적용 이력·점유 해제·작업 완료).
 - 커밋 전 실패는 기존 적용 버전 유지 + 작업 failed + 점유 해제. 커밋 후 실패를 실패로 바꾸거나 되돌리지 않는다.
 - 가능 여부는 서버만 판단한다. 이력 GET은 저장된 검증 기록으로만 판정(Qdrant 전체 읽기 없음), 실행 시 실물을 다시 확인한다.
-- 2026.11.06(sooyeon.choi) 수정 - 권한(사용자 결정, D-22 변경): 관리자 전용 → **문서를 볼 수 있는 모든 사용자**.
-  볼 수 있는지(대화 주제 접근 + 보안 등급)는 라우트의 기존 판정(_load_visible_document, 볼 수 없으면 404)을 그대로 쓰고,
+- 권한: **문서를 볼 수 있는 모든 사용자**.
+  볼 수 있는지(대화 주제 접근 + 보안 등급)는 라우트의 판정(_load_visible_document, 볼 수 없으면 404)을 그대로 쓰고,
   실행 시점에 실행자가 여전히 문서를 볼 수 있는지 다시 확인한다(권한이 빠졌으면 NOT_FOUND로 실패).
 """
 from __future__ import annotations
@@ -18,7 +18,6 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-# 2026.11.09(sooyeon.choi) 삭제 - 미사용 import(pathlib.Path, get_database_manager)
 from typing import Any, Callable, Optional
 from uuid import uuid4
 
@@ -26,13 +25,12 @@ from app.core.config import get_settings
 from app.repositories.ingest_job_repository import IngestJobRepository
 from app.repositories.ingest_record_repository import IngestRecordRepository, RestoreStateError
 from app.repositories.metadata_repository import MetadataRepository
-# 2026.11.09(sooyeon.choi) 수정 - 열람 범위는 공통 함수로 판정
 from app.utils.security import document_scope, in_document_scope
 from app.services.embedding_profile import current_profile_id
 
 logger = logging.getLogger(__name__)
 
-# 화면에 그대로 보여 줄 문구(내부 경로·주소·DB 오류는 넣지 않는다). 명세 v1.1 8절
+# 화면에 그대로 보여 줄 문구(내부 경로·주소·DB 오류는 넣지 않는다)
 BLOCK_MESSAGES = {
     "FEATURE_DISABLED": "버전 적용 기능이 꺼져 있습니다.",
     "ALREADY_ACTIVE": "현재 적용 중인 버전입니다.",
@@ -52,9 +50,9 @@ BLOCK_MESSAGES = {
     "RESTORE_RETRY_REQUIRES_NEW_REQUEST": "버전 적용 작업은 다시 시도할 수 없습니다. 버전 이력에서 새로 적용하세요.",
     "DEPENDENCY_UNAVAILABLE": "검색 데이터 확인 중 연결이 끊어졌습니다.",
     "INVALID_REQUEST": "요청 형식이 올바르지 않습니다.",
-    # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - 도면 버전은 검색 데이터가 없어 적용 대상이 아니다
+    # 도면 버전은 검색 데이터가 없어 적용 대상이 아니다
     "DRAWING_NOT_SUPPORTED": "도면은 아직 검색에 쓰이지 않아 이전 버전 적용 대상이 아닙니다.",
-    # 2026.11.23(woojin.jung) 추가 - 부서 기준 수정 권한(이력 화면 표시용, 실행은 라우트가 403으로 차단)
+    # 부서 기준 수정 권한(이력 화면 표시용, 실행은 라우트가 403으로 차단)
     "NO_PERMISSION": "소속 부서의 운영관리자만 버전을 적용할 수 있습니다.",
     "DEPARTMENT_INACTIVE": "소속 부서가 비활성화되어 버전을 적용할 수 없습니다.",
 }
@@ -63,7 +61,7 @@ STATUS_BY_CODE = {
     "NOT_FOUND": 404, "ALREADY_ACTIVE": 409, "JOB_IN_PROGRESS": 409, "STATE_CHANGED": 409,
     "IDEMPOTENCY_KEY_REUSED": 409, "RESTORE_RETRY_REQUIRES_NEW_REQUEST": 409, "DEPENDENCY_UNAVAILABLE": 503,
 }
-_DOC_LEVEL_ORDER = ("FEATURE_DISABLED", "JOB_IN_PROGRESS")  # 2026.11.06(sooyeon.choi) 수정 - 관리자 사유 제거
+_DOC_LEVEL_ORDER = ("FEATURE_DISABLED", "JOB_IN_PROGRESS")
 
 
 class RestoreError(Exception):
@@ -83,8 +81,10 @@ def restore_enabled(settings=None) -> bool:
 # ── 가능 여부 판정(이력 GET·접수·실행 공통) ─────────────────────────────────────
 
 def document_block_code(*, settings, principal: dict, pending_job: Optional[dict]) -> Optional[str]:
-    """문서 단위 사유(설계 8절 1). 우선순위: 기능 → 진행 작업.
-    2026.11.06(sooyeon.choi) 수정 - 관리자 여부는 보지 않는다(문서를 볼 수 있으면 복원 가능, 호출 전 라우트가 확인)."""
+    """문서 단위 사유. 우선순위: 기능 → 진행 작업.
+
+        관리자 여부는 보지 않는다(문서를 볼 수 있으면 복원 가능, 호출 전 라우트가 확인).
+    """
     if not restore_enabled(settings):
         return "FEATURE_DISABLED"
     if pending_job:
@@ -95,10 +95,10 @@ def document_block_code(*, settings, principal: dict, pending_job: Optional[dict
 def version_block_code(version: dict, *, profile_id: Optional[int]) -> Optional[str]:
     """행 고유 사유(문서 단위 사유가 없을 때). 저장된 검증 기록만 본다(Qdrant·파일 실물 확인은 실행 시).
 
-    순서: 정상 적용 이력 → 벡터 없음(삭제 확정) → 프로필 → snapshot → 검증. 기존 버전 대부분이 '벡터 삭제됨'이므로
-    그 사유를 프로필 불명보다 먼저 보여 준다(설계 8절 순서에서 VECTOR_MISSING만 앞당김 — 보고서에 기록).
+        순서: 정상 적용 이력 → 벡터 없음(삭제 확정) → 프로필 → snapshot → 검증. 기존 버전 대부분이 '벡터 삭제됨'이므로
+        그 사유를 프로필 불명보다 먼저 보여 준다.
     """
-    # 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - 도면 버전(봉인·벡터 없음)은 항상 거부
+    # 도면 버전(봉인·벡터 없음)은 항상 거부
     if version.get("processing_engine") == "drawing_ingest":
         return "DRAWING_NOT_SUPPORTED"
     if version.get("status") != "retired" or not version.get("activated_at"):
@@ -316,7 +316,7 @@ def verify_version_data(
     _check_points(vector_repo, collection_name, document_id, version_no, point_ids)
 
 
-# 2026.11.06(sooyeon.choi) 수정 - 관리자 확인 → 실행자가 지금도 문서를 볼 수 있는지 확인(라우트의 판정과 같은 규칙:
+# 실행자가 지금도 문서를 볼 수 있는지 확인(라우트의 판정과 같은 규칙:
 #   관리자는 전체, 그 외는 접근 가능한 대화 주제 + 보안 등급 계층)
 def _actor_can_view(db, actor_id: Optional[str], collection_name: Optional[str], security_level: Optional[str]) -> bool:
     rows = db.execute_query("SELECT role FROM tb_users WHERE user_id = %s", (actor_id,))
@@ -325,7 +325,7 @@ def _actor_can_view(db, actor_id: Optional[str], collection_name: Optional[str],
     if rows[0][0] == "admin":
         return True
     permissions = MetadataRepository().get_user_permissions(actor_id)
-    # 2026.11.09(sooyeon.choi) 수정 - 열람 범위 공통 함수 사용(권한 행이 없으면 불가)
+    # 열람 범위 공통 함수 사용(권한 행이 없으면 불가)
     return in_document_scope(document_scope(permissions), collection_name, security_level or "public")
 
 

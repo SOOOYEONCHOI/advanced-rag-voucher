@@ -43,7 +43,6 @@ from app.utils.security import get_current_admin
 
 logger = LoggingLogger().getLogger(__name__)
 
-# 2026.11.17(sooyeon.choi) 수정 - 지표 정리(Hit@N 주 지표, F2 단일, 화이트리스트 집계)로 버전 올림
 _METRIC_VERSION = "rule-v1.3"
 _ANSWER_NORMALIZATION_VERSION = "v2"
 
@@ -97,7 +96,7 @@ async def delete_dataset_generation_openai_key(admin: dict = Depends(get_current
 
 @router.get("/settings/dataset-generation/models")
 async def list_dataset_generation_models(_: dict = Depends(get_current_admin)):
-    """2026.11.18(sooyeon.choi) 추가 - 데이터셋 생성에 쓸 수 있는 vLLM 모델(모델명·기본 여부·켜짐 여부, 주소 제외)."""
+    """데이터셋 생성에 쓸 수 있는 vLLM 모델(모델명·기본 여부·켜짐 여부, 주소 제외)."""
     from app.evaluation.adapters.gen_model_catalog import list_generation_models
     return {"items": await list_generation_models()}
 
@@ -111,13 +110,12 @@ async def create_dataset(
 ):
     """테스트셋 자동 생성을 시작한다 (백그라운드). 생성기는 P4에서 추가된다."""
     repo = _repo()
-    # 2026.11.19(sooyeon.choi) 추가 - 생성 방식 확인(기본 typed = 기존 유형별 생성)
     if body.gen_config.get("generation_mode", "typed") not in ("typed", "law_article", "single_section"):
         raise HTTPException(status_code=400, detail="생성 방식은 typed, law_article, single_section 중 하나입니다.")
-    # 2026.07.24(sychoi) 수정 - OpenAI 생성 시 저장된 평가 전용 키를 서버에서 리졸브.
+    # OpenAI 생성 시 저장된 평가 전용 키를 서버에서 리졸브.
     #   키 원문은 gen_config_json에 저장하지 않는다(런타임 config에만 주입).
     persist_config = {k: v for k, v in body.gen_config.items() if k not in ("openai_api_key", "vllm_api_url")}
-    # 2026.11.18(sooyeon.choi) 수정 - vllm_api_url은 요청에서 받지 않는다(아래에서 서버 설정으로만 채움)
+    # vllm_api_url은 요청에서 받지 않는다(아래에서 서버 설정으로만 채움)
     runtime_config = {k: v for k, v in body.gen_config.items() if k != "vllm_api_url"}
     if body.gen_config.get("llm_backend") == "openai" and not runtime_config.get("openai_api_key"):
         key = resolve_dataset_generation_openai_key(admin.get("admin_id"))
@@ -127,7 +125,7 @@ async def create_dataset(
                 detail="OpenAI 생성에는 저장된 데이터셋 생성용 OpenAI 키가 필요합니다. 생성 설정에서 키를 먼저 등록하세요.",
             )
         runtime_config["openai_api_key"] = key
-    # 2026.11.18(sooyeon.choi) 추가 - vLLM 생성 모델 선택. 모델명으로 서버 주소를 찾고(화면에서 주소를 받지 않음),
+    # vLLM 생성 모델 선택. 모델명으로 서버 주소를 찾고(화면에서 주소를 받지 않음),
     #   켜져 있는지 확인한다. 주소는 런타임 config에만 넣고, 모델명은 gen_config_json에 남긴다.
     if body.gen_config.get("llm_backend", "vllm") == "vllm":
         from app.evaluation.adapters.gen_model_catalog import (
@@ -155,15 +153,14 @@ async def create_dataset(
         gen_config=persist_config,
         created_by=admin.get("admin_id"),
     )
-    # 생성 파이프라인은 dataset/generator.py — 지연 import
     from app.evaluation.dataset.generator import start_generation
     start_generation(dataset_id=dataset, gen_config=runtime_config)
     return {"dataset_id": dataset, "status": "generating"}
 
 
-# ── 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드 → 평가 데이터셋 ──────────────────
+# ── 질의셋 업로드 → 평가 데이터셋 ──────────────────
 #   사람이 만든 질의셋(엑셀·CSV)의 '근거 문서명·시트명'을 근거 청크 ID로 바꿔 평가 데이터셋을 만든다.
-#   LLM 자동 생성 경로(POST /eval/datasets)는 그대로 둔다.
+# LLM 자동 생성 경로(POST /eval/datasets)와 별개다.
 
 def require_dataset_import_enabled() -> None:
     if not get_settings().eval_dataset_import_enabled:
@@ -191,7 +188,7 @@ async def import_dataset_from_queryset(
     collection_id: int = Form(...),
     name: Optional[str] = Form(default=None),
     match_threshold: Optional[float] = Form(default=None),
-    # 2026.12.04(sooyeon.choi) 추가 - 자동 채움: 질의문으로 검색해 근거를 찾고 정답 초안을 LLM이 쓴다
+    # 자동 채움: 질의문으로 검색해 근거를 찾고 정답 초안을 LLM이 쓴다
     auto_fill: bool = Form(default=False),
     admin: dict = Depends(get_current_admin),
 ):
@@ -254,7 +251,7 @@ async def import_dataset_from_queryset(
                 },
             )
 
-    # 2026.12.04(sooyeon.choi) 추가 - 자동 채움 분기(근거 표기 대조를 하지 않는다)
+    # 자동 채움 분기(근거 표기 대조를 하지 않는다)
     if auto_fill:
         if not settings.eval_import_auto_fill_enabled:
             raise HTTPException(status_code=400, detail="자동 채움 기능이 꺼져 있습니다")
@@ -320,7 +317,7 @@ async def import_dataset_from_queryset(
     return summary
 
 
-# ── 2026.11.20(sooyeon.choi) 수정 - 합본 데이터셋 (eval-merged-dataset-design-v1.0.md) ──────────────
+# ── 합본 데이터셋 (eval-merged-dataset-design-v1.0.md) ──────────────
 
 def _ensure_not_merged(repo: EvalRepository, dataset_id: int) -> None:
     """합본 문항은 원본에서 수정·확정한 뒤 합본을 다시 만든다(합본 직접 수정 금지)."""
@@ -410,13 +407,13 @@ async def merge_datasets(body: DatasetMergeRequest, admin: dict = Depends(get_cu
 @router.get("/datasets")
 async def list_datasets(_: dict = Depends(get_current_admin)):
     settings = get_settings()
-    # 2026.11.20(sooyeon.choi) 수정 - 화면의 [합본 데이터셋 만들기] 버튼 표시 여부
-    # 2026.12.04(sooyeon.choi) 추가 - [질의셋 업로드] 버튼 표시 여부
+    # 화면의 [합본 데이터셋 만들기] 버튼 표시 여부
+    # [질의셋 업로드] 버튼 표시 여부
     return {
         "items": _repo().list_datasets(),
         "merge_enabled": settings.eval_dataset_merge_enabled,
         "import_enabled": settings.eval_dataset_import_enabled,
-        # 2026.12.04(sooyeon.choi) 추가 - 업로드 모달의 [근거·정답 자동으로 채우기] 체크박스 표시 여부
+        # 업로드 모달의 [근거·정답 자동으로 채우기] 체크박스 표시 여부
         "import_auto_fill_enabled": settings.eval_dataset_import_enabled
         and settings.eval_import_auto_fill_enabled,
     }
@@ -430,7 +427,7 @@ async def get_dataset(dataset_id: int, _: dict = Depends(get_current_admin)):
     return dataset
 
 
-# 2026.11.23(sooyeon.choi) 추가 - 질의ID 접두어 변경(확정 데이터셋도 가능, 합본 충돌 해소용)
+# 질의ID 접두어 변경(확정 데이터셋도 가능, 합본 충돌 해소용)
 @router.patch("/datasets/{dataset_id}/query-id-prefix")
 async def update_dataset_query_id_prefix(
     dataset_id: int,
@@ -500,7 +497,7 @@ async def download_testset_excel(
     dataset_id: int,
     admin: dict = Depends(get_current_admin),
 ):
-    """2026.11.19(sooyeon.choi) 추가 - 시험 데이터셋(질의·정답 근거·요약) Excel. 승인·수정 문항만 포함."""
+    """시험 데이터셋(질의·정답 근거·요약) Excel. 승인·수정 문항만 포함."""
     repo = _repo()
     dataset = repo.get_dataset(dataset_id)
     if not dataset:
@@ -552,8 +549,8 @@ async def list_qa_items(
     )
 
 
-# 2026.12.04(sooyeon.choi) 추가 - 근거 청크ID → 본문·문서ID. 검수에서 근거를 바꿔도 '근거 원문'이
-#   옛 값으로 남지 않게 서버에서 다시 읽는다(설계 eval-dataset-import-design-v0.1.md 5.1 ②)
+# 근거 청크ID → 본문·문서ID. 검수에서 근거를 바꿔도 '근거 원문'이
+# 옛 값으로 남지 않게 서버에서 다시 읽는다
 def _resolve_gold_chunks(
     repo: EvalRepository,
     item: dict,
@@ -594,7 +591,7 @@ async def update_qa_item(
     admin: dict = Depends(get_current_admin),
 ):
     repo = _repo()
-    item = _ensure_item_not_merged(repo, qa_id)  # 2026.11.20(sooyeon.choi) 수정 - 합본 문항 수정 금지
+    item = _ensure_item_not_merged(repo, qa_id)  # 합본 문항 수정 금지
     gold_chunk_texts = None
     gold_document_ids = body.gold_document_ids
     if body.gold_chunk_ids is not None:
@@ -619,13 +616,13 @@ async def update_qa_item(
 @router.post("/items/{qa_id}/approve")
 async def approve_qa_item(qa_id: int, admin: dict = Depends(get_current_admin)):
     repo = _repo()
-    _ensure_item_not_merged(repo, qa_id)  # 2026.11.20(sooyeon.choi) 수정 - 합본 문항 수정 금지
+    _ensure_item_not_merged(repo, qa_id)  # 합본 문항 수정 금지
     repo.update_qa_item(qa_id, review_status="approved", reviewed_by=admin.get("admin_id"))
     return {"qa_id": qa_id, "review_status": "approved"}
 
 
 async def _regeneration_llm_config(persisted: dict, admin_id: Optional[str]) -> dict:
-    """2026.11.19(sooyeon.choi) 추가 - 데이터셋 생성 때 쓴 모델로 다시 생성(주소·키는 서버에서만 채움)."""
+    """데이터셋 생성 때 쓴 모델로 다시 생성(주소·키는 서버에서만 채움)."""
     config = {k: v for k, v in (persisted or {}).items() if k not in ("openai_api_key", "vllm_api_url")}
     if config.get("llm_backend") == "openai":
         key = resolve_dataset_generation_openai_key(admin_id)
@@ -654,12 +651,12 @@ async def _regeneration_llm_config(persisted: dict, admin_id: Optional[str]) -> 
 
 @router.post("/items/{qa_id}/regenerate")
 async def regenerate_qa_item(qa_id: int, admin: dict = Depends(get_current_admin)):
-    """2026.11.19(sooyeon.choi) 추가 - '검색 확인 필요' 문항을 같은 조항(섹션)으로 다시 생성.
+    """'검색 확인 필요' 문항을 같은 조항(섹션)으로 다시 생성.
 
     법령 조항·일반 문서 방식으로 만든 문항만, 사람이 누를 때 1회 실행한다. 결과는 검수 대기로 돌아간다.
     """
     repo = _repo()
-    item = _ensure_item_not_merged(repo, qa_id)  # 2026.11.20(sooyeon.choi) 수정 - 합본 문항 다시 생성 금지
+    item = _ensure_item_not_merged(repo, qa_id)  # 합본 문항 다시 생성 금지
     if item.get("question_type") not in ("law", "general"):
         raise HTTPException(status_code=400, detail="법령 조항·일반 문서 방식으로 생성한 문항만 다시 생성할 수 있습니다.")
     if item.get("self_valid_rank") is not None:
@@ -683,7 +680,7 @@ async def regenerate_qa_item(qa_id: int, admin: dict = Depends(get_current_admin
 @router.post("/items/{qa_id}/reject")
 async def reject_qa_item(qa_id: int, admin: dict = Depends(get_current_admin)):
     repo = _repo()
-    _ensure_item_not_merged(repo, qa_id)  # 2026.11.20(sooyeon.choi) 수정 - 합본 문항 수정 금지
+    _ensure_item_not_merged(repo, qa_id)  # 합본 문항 수정 금지
     repo.update_qa_item(qa_id, review_status="rejected", reviewed_by=admin.get("admin_id"))
     return {"qa_id": qa_id, "review_status": "rejected"}
 
@@ -694,7 +691,7 @@ async def set_qa_review_status(
     body: ReviewStatusRequest,
     admin: dict = Depends(get_current_admin),
 ):
-    """2026.11.26 추가 - 검수 상태를 지정한 값으로 되돌린다(검수 화면의 [실행 취소]용, 문항 내용은 그대로)."""
+    """검수 상태를 지정한 값으로 되돌린다(검수 화면의 [실행 취소]용, 문항 내용은 그대로)."""
     repo = _repo()
     _ensure_item_not_merged(repo, qa_id)  # 합본 문항 수정 금지
     repo.update_qa_item(qa_id, review_status=body.review_status, reviewed_by=admin.get("admin_id"))
@@ -705,7 +702,7 @@ async def set_qa_review_status(
 async def bulk_review(body: BulkReviewRequest, admin: dict = Depends(get_current_admin)):
     repo = _repo()
     status = "approved" if body.action == "approve" else "rejected"
-    # 2026.11.20(sooyeon.choi) 수정 - 합본 문항 수정 금지(하나라도 있으면 전체 거부)
+    # 합본 문항 수정 금지(하나라도 있으면 전체 거부)
     for qa_id in body.qa_ids:
         item = repo.get_qa_item(qa_id)
         if item:
@@ -724,7 +721,7 @@ async def finalize_dataset(
     repo = _repo()
     if not repo.get_dataset(dataset_id):
         raise HTTPException(status_code=404, detail="데이터셋을 찾을 수 없습니다")
-    _ensure_not_merged(repo, dataset_id)  # 2026.11.20(sooyeon.choi) 수정 - 합본은 만들 때 확정(v1)
+    _ensure_not_merged(repo, dataset_id)  # 합본은 만들 때 확정(v1)
     goldset_id = repo.create_goldset(dataset_id, note=body.note, created_by=admin.get("admin_id"))
     if goldset_id is None:
         raise HTTPException(status_code=400, detail="승인된 QA 항목이 없습니다")
@@ -771,11 +768,11 @@ async def create_run(body: RunCreateRequest, admin: dict = Depends(get_current_a
         raise HTTPException(status_code=404, detail="골드셋을 찾을 수 없습니다")
 
     items = json.loads(goldset["items_snapshot_json"])
-    # 2026.11.20(sooyeon.choi) 수정 - 합본 문항의 검색 컬렉션이 모두 있는지 실행 전에 확인
+    # 합본 문항의 검색 컬렉션이 모두 있는지 실행 전에 확인
     from app.evaluation.runner.eval_runner import item_collection
     from app.repositories.collection_repository import CollectionRepository
 
-    #   단독 데이터셋 문항(qdrant_name 없음)은 기존처럼 확인하지 않는다
+    # 단독 데이터셋 문항(qdrant_name 없음)은 확인하지 않는다
     needed = {item_collection(item, "") for item in items} - {""}
     missing = sorted(name for name in needed if not CollectionRepository().get_by_qdrant_name(name))
     if missing:
@@ -787,8 +784,7 @@ async def create_run(body: RunCreateRequest, admin: dict = Depends(get_current_a
 
         settings = get_settings()
         embedding_model = getattr(settings, "embedding_model_name", "unknown")
-        # 2026.11.17(sooyeon.choi) 삭제 - answer_correctness_primary·fallback_chain, v1(embedding_cosine)·judge snapshot
-        #   Answer Correctness는 F2 한 종류로 고정. 아래 v2(문장 정렬)는 F2 계산 입력 조건이다.
+        # Answer Correctness는 F2 한 종류로 고정한다. 아래 v2(문장 정렬)는 F2 계산 입력 조건이다.
         config["answer_correctness_v2"] = {
             "enabled": True,
             "mode": "f2_input",
@@ -800,7 +796,7 @@ async def create_run(body: RunCreateRequest, admin: dict = Depends(get_current_a
             "sentence_split_version": "ko-rule-v2",
             "min_sentence_chars": settings.answer_correctness_v2_min_sentence_chars,
             "max_sentences_per_answer": settings.answer_correctness_v2_max_sentences_per_answer,
-            # 2026.08.03(sooyeon.choi) 수정 - 반복 문장과 과도한 형식 문장 패널티 완화 조건 고정
+            # 반복 문장과 과도한 형식 문장 패널티 완화 조건 고정
             "semantic_dedupe_threshold": settings.answer_correctness_v2_dedupe_threshold,
             "precision_candidate_ratio": settings.answer_correctness_v2_precision_candidate_ratio,
         }
@@ -821,7 +817,6 @@ async def create_run(body: RunCreateRequest, admin: dict = Depends(get_current_a
         total=len(items),
         created_by=admin.get("admin_id"),
     )
-    # 러너는 runner/eval_runner.py — 지연 import
     from app.evaluation.runner.eval_runner import start_run
     start_run(run_id=run_id)
     return {
@@ -882,7 +877,7 @@ async def download_run_results_excel(
 
     config = json.loads(run.get("config_json") or "{}")
     presented = present_run_metrics(run.get("run_type", "retrieval"), config, metrics)
-    _attach_query_ids(repo, run, items)  # 2026.11.20(sooyeon.choi) 수정 - 질의ID·법령 열
+    _attach_query_ids(repo, run, items)  # 질의ID·법령 열
     stream = build_run_result_workbook(
         run,
         presented["primary_metrics"],
@@ -935,14 +930,14 @@ async def list_run_results(
     type: Optional[str] = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
-    law: Optional[str] = Query(default=None, max_length=100),  # 2026.11.20(sooyeon.choi) 수정 - 합본 법령 필터
+    law: Optional[str] = Query(default=None, max_length=100),  # 합본 법령 필터
     _: dict = Depends(get_current_admin),
 ):
     repo = _repo()
     result = repo.list_item_results(
         run_id, status=status, question_type=type, page=page, page_size=page_size, law=law
     )
-    # 2026.11.20(sooyeon.choi) 수정 - 항목 표 질의ID·법령 열
+    # 항목 표 질의ID·법령 열
     run = repo.get_run(run_id)
     if run:
         _attach_query_ids(repo, run, result["items"])

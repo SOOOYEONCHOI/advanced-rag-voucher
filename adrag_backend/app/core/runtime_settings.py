@@ -1,4 +1,4 @@
-"""Version-aware runtime settings layered over environment defaults."""
+"""환경 기본값 위에 버전 단위로 덧씌우는 런타임 설정."""
 
 import threading
 

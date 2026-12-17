@@ -1,12 +1,12 @@
-"""적재 파이프라인용 흐름도 보강 진입점 (2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강, R3-4, D-24).
+"""적재 파이프라인용 흐름도 보강 진입점.
 
-3단계 결정(A안, 보고서 flowchart-vlm-3.md §6-1): 적재에서는 **L1 좌표 보강 + 공정단계 이름 매칭**만 한다(결정적, VLM 없음).
-- ``flowchart_geom_enabled=false``(기본)면 이 모듈을 부르지 않는다 → 청크·``tb_flow_graphs``·로그가 지금과 같다.
+적재에서는 **L1 좌표 보강 + 공정단계 이름 매칭**만 한다(결정적, VLM 없음).
+- ``flowchart_geom_enabled=false``면 이 모듈을 부르지 않는다 → 청크·``tb_flow_graphs``·로그가 바뀌지 않는다.
 - VLM 판정(``needs_vlm``)은 좌표로 못 찾은 선이 남았을 때만 참. 적재 중 VLM 호출은 아직 연결하지 않았다
   (``EXCEL_VLM_ENABLED``여도 ``pending(vlm)``으로 남김). TODO(결정필요: 다른 파일에서 선이 남는 경우가 나오면 적재 중 VLM 호출 연결)
-- 시트 하나가 실패해도 그 시트는 excel_ingest 결과(XML 청크) 그대로 두고 적재는 계속한다(결정 4 ``keep_xml``).
-- 로그에는 건수·시간만 남긴다(도형 문구·이미지·응답 원문 없음, 절대 규칙 3).
-- 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(``image_options``, FLOWCHART_IMAGE_ENABLED): 흐름도를 도형 묶음 구역마다 PNG로
+- 시트 하나가 실패해도 그 시트는 excel_ingest 결과(XML 청크) 그대로 두고 적재는 계속한다(``keep_xml``).
+- 로그에는 건수·시간만 남긴다(도형 문구·이미지·응답 원문 없음).
+- 흐름도 그림(``image_options``, FLOWCHART_IMAGE_ENABLED): 흐름도를 도형 묶음 구역마다 PNG로
   렌더링(LibreOffice, 시트 미리보기 워커)하고 흐름 청크 ``meta.flow_image_keys``에 구역 키를 단다. 사진 자원 행·resource_id는
   문서 ID·버전을 아는 적재 파이프라인에서 만든다(``app.ingest.excel_images.add_flow_images``). 렌더링 실패는 그림 없이 계속.
 """

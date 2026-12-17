@@ -16,15 +16,10 @@ from app.core.config import get_settings
 from app.repositories.database import get_database_manager
 from app.utils.browser_session import get_browser_token
 
-# bcrypt 컨텍스트
 _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-# Bearer 토큰 파서
 _bearer = HTTPBearer(auto_error=False)
 
-# 2026.07.16(sooyeon.choi) 추가 - 보안등급 계층 단일 정의
-#   기존: build_metadata_filter.py와 routes/ingest.py에 동일 dict가 중복 정의되어
-#   등급 추가/변경 시 한쪽 누락 위험 → 공통 모듈로 통합
 # 보안등급 계층: 상위 등급은 하위 등급도 조회 가능
 SECURITY_HIERARCHY: dict[str, list[str]] = {
     "public":       ["public"],
@@ -34,8 +29,7 @@ SECURITY_HIERARCHY: dict[str, list[str]] = {
 }
 
 
-# 2026.11.09(sooyeon.choi) 추가 - 문서 열람 범위 계산 공통 함수
-#   주의: 검색 필터(graphs/nodes/build_metadata_filter.py)는 accessible_collections가 비면 "전체 허용"으로
+# 주의: 검색 필터(graphs/nodes/build_metadata_filter.py)는 accessible_collections가 비면 "전체 허용"으로
 #   규칙이 달라 이 함수를 쓰지 않는다(빈 목록 = 열람 불가인 아래 규칙과 다름).
 def document_scope(permissions) -> tuple[set[str], set[str]]:
     """사용자 권한(UserPermission) → (접근 가능한 대화 주제 qdrant_name 집합, 열람 가능한 보안 등급 집합).
@@ -59,8 +53,6 @@ def in_document_scope(
     return collection_name in accessible and security_level in allowed
 
 
-# ── 비밀번호 ─────────────────────────────────────────────────────────────────
-
 def hash_password(plain: str) -> str:
     """비밀번호를 bcrypt 해시로 변환한다."""
     return _pwd_context.hash(plain)
@@ -70,8 +62,6 @@ def verify_password(plain: str, hashed: str) -> bool:
     """입력 비밀번호와 bcrypt 해시를 비교한다."""
     return _pwd_context.verify(plain, hashed)
 
-
-# ── JWT ──────────────────────────────────────────────────────────────────────
 
 def _create_token_payload(
     subject: str,
@@ -120,7 +110,7 @@ def decode_access_token(token: str) -> dict:
     return jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
 
 
-# 2026.11.13(woojin.jung) 추가 - 비밀번호 변경 전에 발급된 일반 사용자 토큰 무효화
+# 비밀번호 변경 전에 발급된 일반 사용자 토큰 무효화
 def _is_revoked_user_token(payload: dict) -> bool:
     """일반 사용자 토큰이 마지막 비밀번호 변경(tb_users.pwd_changed_at)보다 먼저 발급됐으면 True."""
     if payload.get("type") != "user_access":
@@ -135,9 +125,7 @@ def _is_revoked_user_token(payload: dict) -> bool:
     return changed_epoch is not None and payload.get("iat", 0) < changed_epoch
 
 
-# ── FastAPI Depends ───────────────────────────────────────────────────────────
-
-# 2026.11.09(sooyeon.choi) 추가 - Depends 3종 공통 토큰 확인
+# Depends 3종 공통 토큰 확인
 def _decode_request_payload(request: Request, credentials: Optional[HTTPAuthorizationCredentials]) -> dict:
     token = credentials.credentials if credentials else get_browser_token(request)
     if not token:
@@ -163,7 +151,7 @@ def _decode_request_payload(request: Request, credentials: Optional[HTTPAuthoriz
     return payload
 
 
-# admin + user 토큰 모두 허용하는 Depends 함수 (is_admin/is_superadmin 플래그 포함)
+# admin + user 토큰 모두 허용하는 Depends 함수
 async def get_current_principal(
     request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
@@ -179,7 +167,7 @@ async def get_current_principal(
         )
 
     is_admin = token_type == "admin_access"
-    # 2026.11.20(woojin.jung) 추가 - 역할·부서는 토큰이 아니라 매 요청 DB에서 읽는다(운영관리자 교체 즉시 반영)
+    # 역할·부서는 토큰이 아니라 매 요청 DB에서 읽는다(운영관리자 교체 즉시 반영)
     account = get_user_role(payload.get("sub"))
     if not account or not account["is_active"]:
         raise HTTPException(status_code=403, detail="비활성화된 사용자입니다. 관리자에게 문의하세요.")
@@ -193,7 +181,7 @@ async def get_current_principal(
         "is_superadmin": payload.get("is_superadmin", False),
         "role": account["role"],
         "department_id": account["department_id"],
-        # 2026.11.23(woojin.jung) 추가 - 비활성 부서의 운영관리자는 읽기 전용
+        # 비활성 부서의 운영관리자는 읽기 전용
         "department_active": account["department_active"],
     }
 
@@ -204,7 +192,7 @@ async def get_current_admin(principal: dict = Depends(get_current_principal)) ->
     return {"admin_id": principal["user_id"], "is_superadmin": principal["is_superadmin"]}
 
 
-# ── 역할 (2026.11.20(woojin.jung) 추가 - 부서 운영관리자) ─────────────────────────
+# ── 역할 ─────────────────────────
 #   관리자: 계정·부서 관리 / 부서 운영관리자: 자기 부서 문서·대화 주제·FAQ·사용자 주제 권한 / 일반 사용자: 챗봇
 #   문서·대화 주제 수정 권한은 업로더·생성자가 아니라 "부서" 기준이다(can_manage_department 한 곳에서 판단).
 
@@ -239,7 +227,7 @@ def is_manager(principal: dict) -> bool:
     return principal.get("role") == ROLE_MANAGER and bool(principal.get("department_id"))
 
 
-# 2026.11.23(woojin.jung) 추가 - 비활성 부서: 운영관리자는 조회만(쓰기는 can_manage_department 에서 일괄 차단)
+# 비활성 부서: 운영관리자는 조회만(쓰기는 can_manage_department 에서 일괄 차단)
 DEPARTMENT_INACTIVE_MESSAGE = "소속 부서가 비활성화되어 조회만 할 수 있습니다. 관리자에게 문의하세요."
 
 

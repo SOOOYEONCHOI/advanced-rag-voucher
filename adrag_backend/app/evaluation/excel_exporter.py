@@ -27,7 +27,7 @@ QUESTION_TYPE_LABELS = {
     "procedural": "절차형",
     "comparative": "비교형",
     "multihop": "멀티홉",
-    # 2026.11.19(sooyeon.choi) 추가 - 단일 출처 생성(유형 구분 없음)
+    # 단일 출처 생성(유형 구분 없음)
     "law": "법령",
     "general": "일반",
 }
@@ -192,15 +192,14 @@ def build_excel_filename(dataset: dict, now: datetime | None = None) -> str:
     return f"평가데이터셋_{name}_{timestamp}.xlsx"
 
 
-# ── 2026.11.19(sooyeon.choi) 추가 - 시험 데이터셋 Excel 다운로드 ─────────────────
-# API: GET /api/eval/datasets/{dataset_id}/test-set.xlsx  (설계 eval-law-testset-design-v1.0 4장)
+# ── 시험 데이터셋 Excel 다운로드 ─────────────────
+# API: GET /api/eval/datasets/{dataset_id}/test-set.xlsx
 # - 질의 시트: 일괄 질의 업로드 파일 호환(질의ID·질의문)
 # - 정답 근거 시트: 일괄 질의 정답 파일 호환(청크ID가 있으면 자동 매칭 없이 확정)
 # - 청크ID = Qdrant 포인트 ID(검색 결과와 같은 ID)
 
 TESTSET_QUERY_HEADERS = ["질의ID", "질의문", "정답 답변"]
 TESTSET_GOLD_HEADERS = ["질의ID", "근거순번", "근거 문서명", "근거 조항", "페이지", "청크ID", "근거 내용"]
-# 2026.11.19(sooyeon.choi) 추가 - 승인 QA Excel에만 있던 검수 정보(다운로드 통합)
 TESTSET_REVIEW_HEADERS = [
     "질의ID", "QA ID", "유형", "검수 상태", "검수자", "검수일시", "자체 검증 순위",
     "기대 동작", "태그", "난이도", "문서 ID", "생성일시",
@@ -209,7 +208,6 @@ GENERATION_MODE_LABELS = {
     "typed": "유형별(사실·절차·비교·멀티홉)",
     "law_article": "법령 조항 단일 출처",
     "single_section": "일반 문서 단일 출처",
-    # 2026.11.20(sooyeon.choi) 수정 - 합본 데이터셋
     "merged": "합본(확정 데이터셋 합치기)",
 }
 _QUERY_ID_PREFIX = re.compile(r"[^0-9A-Za-z가-힣_-]+")
@@ -219,7 +217,7 @@ def _testset_sort_key(item: dict) -> tuple:
     meta = _parse_json(item.get("source_meta_json"), {})
     meta = meta if isinstance(meta, dict) else {}
     unit_order = meta.get("unit_order")
-    # 2026.11.20(sooyeon.choi) 수정 - 합본 문항은 합친 순서(merge_order)가 우선. 단독 데이터셋은 항상 0이라 순서 그대로
+    # 합본 문항은 합친 순서(merge_order)가 우선. 단독 데이터셋은 항상 0이라 순서 그대로
     merge_order = meta.get("merge_order")
     return (
         merge_order if isinstance(merge_order, int) else 0,
@@ -231,7 +229,6 @@ def _testset_sort_key(item: dict) -> tuple:
     )
 
 
-# 2026.11.23(sooyeon.choi) 추가 - 접두어 정리 규칙을 접두어 변경 API와 함께 쓰도록 분리
 def normalize_query_id_prefix(raw: Any) -> str:
     """허용 문자(영문·숫자·한글·_·-)만 남기고 앞뒤 _·- 제거, 최대 20자. 빈 값이면 ''."""
     return _QUERY_ID_PREFIX.sub("", str(raw or "")).strip("-_")[:20]
@@ -264,7 +261,7 @@ def build_testset_workbook(
     prefix = testset_query_id_prefix(dataset)
     ordered = sorted(items, key=_testset_sort_key)
     width = max(3, len(str(len(ordered))))
-    # 2026.11.20(sooyeon.choi) 수정 - 합본은 문항에 저장한 원본 질의ID를 쓰고, 질의 시트에 법령 열을 둔다
+    # 합본은 문항에 저장한 원본 질의ID를 쓰고, 질의 시트에 법령 열을 둔다
     is_merged = config.get("dataset_kind") == "merged"
 
     workbook = Workbook()
@@ -395,7 +392,7 @@ def build_testset_filename(dataset: dict, now: datetime | None = None) -> str:
 # API: GET /api/eval/runs/{run_id}/results.xlsx
 
 def _metric_summary_value(metric: dict) -> float | str:
-    # 2026.11.19(sooyeon.choi) 추가 - 합의서 필수 지표 중 아직 계산하지 않는 것(3종 LLM 심사)
+    # 합의서 필수 지표 중 아직 계산하지 않는 것(3종 LLM 심사)
     if metric.get("status") == "not_measured":
         return "미측정"
     if metric.get("status") == "incomplete":
@@ -436,7 +433,6 @@ def _item_metric_values(item: dict, run_type: str, n: int, k: int) -> list[float
     metrics = _parse_json(item.get("metric_status_json"), {})
     if not isinstance(metrics, dict):
         metrics = {}
-    # 2026.11.17(sooyeon.choi) 수정 - 검색 열을 Recall@N → Hit@N(검색 완전성)으로 변경
     hit = metrics.get(f"retrieval.rrf.hit@{n}") or _legacy_metric(
         item.get("retrieval_json"), "rrf", f"hit@{n}"
     )
@@ -450,7 +446,6 @@ def _item_metric_values(item: dict, run_type: str, n: int, k: int) -> list[float
     if run_type != "full":
         return [*values, "해당 없음", "해당 없음"]
 
-    # 2026.11.17(sooyeon.choi) 수정 - answer.correctness(F2)만 사용, v2 shadow 대체 삭제
     correctness = metrics.get("answer.correctness")
     citation = metrics.get("citation.completeness")
     if citation is None:
@@ -477,7 +472,7 @@ def _append_metric_table(sheet, title: str, metrics: list[dict], start_row: int)
         cell.fill = PatternFill("solid", fgColor="D9EAF7")
         cell.alignment = Alignment(horizontal="center")
     for metric in metrics:
-        # 2026.11.19(sooyeon.choi) 수정 - ms 단위 지표(반환 시간)는 초로 표시, 비율 지표는 %
+        # ms 단위 지표(반환 시간)는 초로 표시, 비율 지표는 %
         is_ms = metric.get("unit") == "ms"
         label = metric.get("label") or metric.get("key") or ""
         summary_value = _metric_summary_value(metric)
@@ -498,7 +493,7 @@ def _append_metric_table(sheet, title: str, metrics: list[dict], start_row: int)
 
 
 # 전체 RAG 응답시간은 오류 포함 전체 항목, 첫 토큰 시간은 정상 답변 생성 건 기준.
-# 2026.11.18(sooyeon.choi) 수정 - 표시 단위 ms → 초(s), 소수 둘째 자리. DB 저장은 ms 그대로
+# 표시 단위 ms → 초(s), 소수 둘째 자리. DB 저장은 ms 그대로
 TIMING_HEADERS = ["구분", "평균(s)", "p50(s)", "p90(s)", "p95(s)", "최대(s)", "건수"]
 
 
@@ -568,8 +563,8 @@ def build_run_result_workbook(
 ) -> BytesIO:
     """실행 결과를 `지표 요약`, `항목별 결과` 두 시트의 Excel로 생성한다.
 
-    2026.11.20(sooyeon.choi) 수정 - law_metrics(합본 실행의 법령별 주요 지표)가 있으면 요약 시트에 법령별 표,
-    항목별 결과 시트에 법령 열을 넣는다. 항목별 결과에 질의ID·정답 답변·생성 답변·인용 출처 열 추가.
+        law_metrics(합본 실행의 법령별 주요 지표)가 있으면 요약 시트에 법령별 표,
+        항목별 결과 시트에 법령 열을 넣는다.
     """
     config = _parse_json(run.get("config") or run.get("config_json"), {})
     n = int(config.get("retrieval_top_n", config.get("top_k", 10)))
@@ -602,7 +597,7 @@ def build_run_result_workbook(
     if law_metrics:
         next_row = _append_law_table(summary, primary_metrics, law_metrics, next_row)
     next_row = _append_metric_table(summary, "보조 지표 (내부 참고 · 인증 합격 판정 제외)", secondary_metrics, next_row)
-    # 2026.11.18(sooyeon.choi) 추가 - 전체 RAG 평가만 응답시간 표(검색·재정렬 평가는 답변을 생성하지 않음)
+    # 전체 RAG 평가만 응답시간 표(검색·재정렬 평가는 답변을 생성하지 않음)
     if run_type == "full":
         _append_timing_table(summary, run_timing_stats(items), next_row)
     summary.column_dimensions["A"].width = 29
@@ -611,8 +606,6 @@ def build_run_result_workbook(
         summary.column_dimensions[column].width = 14
 
     results = workbook.create_sheet("항목별 결과")
-    # 2026.11.18(sooyeon.choi) 수정 - 응답시간(ms)·첫 토큰(ms) 열 추가(전체 RAG 평가만 값, 검색 평가는 '해당 없음')
-    # 2026.11.20(sooyeon.choi) 수정 - 질의ID·(합본)법령·정답 답변·생성 답변·인용 출처 열 추가
     with_law = bool(law_metrics)
     text_headers = ["번호", "질의ID", *(["법령"] if with_law else []), "유형", "질문", "정답 답변", "생성 답변", "인용 출처"]
     first_metric = len(text_headers) + 1
@@ -667,7 +660,7 @@ def build_run_result_workbook(
 
 
 def _cited_sources(item: dict) -> str:
-    """2026.11.20(sooyeon.choi) 수정 - 생성 답변의 인용 출처([번호] 문서명 · 조항 · 쪽), 한 줄에 하나."""
+    """생성 답변의 인용 출처([번호] 문서명 · 조항 · 쪽), 한 줄에 하나."""
     detail = _parse_json(item.get("citation_detail_json"), {})
     cited = detail.get("cited") if isinstance(detail, dict) else None
     lines = []
@@ -684,7 +677,7 @@ def _cited_sources(item: dict) -> str:
 
 
 def _append_law_table(sheet, primary_metrics: list[dict], law_metrics: list[dict], start_row: int) -> int:
-    """2026.11.20(sooyeon.choi) 수정 - 합본 실행의 법령별 주요 지표(같은 실행 항목을 법령으로 나눈 참고 값)."""
+    """합본 실행의 법령별 주요 지표(같은 실행 항목을 법령으로 나눈 참고 값)."""
     headers = ["구분", *[metric.get("label") or metric.get("key") for metric in primary_metrics], "문항 수"]
     sheet.cell(start_row, 1, "법령별 주요 지표 (참고 · 합격 판정은 전체 값)")
     sheet.cell(start_row, 1).font = Font(bold=True, color="FFFFFF")

@@ -2,8 +2,6 @@
 
 - cosine_similarity: 임베딩 벡터 코사인 유사도 (순수 함수)
 - normalize_answer_v2: 인용 태그·공백 정규화
-
-2026.11.17(sooyeon.choi) 수정 - 규칙 일치(rule_check)·인용 태그 수 집계 삭제
 """
 
 import math
@@ -48,6 +46,3 @@ def normalize_answer_v2(value: str) -> str:
     text = re.sub(r"\s+([,.!?;:])", r"\1", text)
     return re.sub(r"\s+", " ", text).strip()
 
-
-# 2026.11.17(sooyeon.choi) 삭제 - count_citation_tags(), extract_critical_tokens(), rule_check()
-#   (rule_check는 법령 조항 패턴 기반이라 SOP 도메인과 맞지 않고, 정답 토큰이 없으면 1.0으로 통과 처리돼 평균을 부풀림)

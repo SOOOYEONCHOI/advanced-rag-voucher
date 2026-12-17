@@ -1,15 +1,15 @@
-"""시트 범위 → PNG 렌더링 (2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강, R3-4).
+"""시트 범위 → PNG 렌더링.
 
-- PDF: 시트 미리보기 워커(``scripts/sheet_preview_worker.py``, LibreOffice UNO 별도 프로세스)를 강조 없이(``--no-highlight``) 부른다.
-- PNG: ``pypdfium2``로 첫 페이지를 ``dpi``로 그리고 흰 여백을 잘라 낸다(새 패키지 없음).
-- 나누기: 긴 변이 ``max_px``를 넘으면 **전체 이미지를 잘라** 나눈다(설계 v0.2 §7, 2026-11-26 실험으로 변경).
+- PDF: 시트 미리보기 워커(``app/services/sheet_preview_worker.py``, LibreOffice UNO 별도 프로세스)를 강조 없이(``--no-highlight``) 부른다.
+- PNG: ``pypdfium2``로 첫 페이지를 ``dpi``로 그리고 흰 여백을 잘라 낸다.
+- 나누기: 긴 변이 ``max_px``를 넘으면 **전체 이미지를 잘라** 나눈다.
   - 범위를 다시 정해 렌더링하지 않는다: 워커가 범위 밖 행을 숨기면 LibreOffice가 숨긴 행에 걸친 그룹 도형을
     통째로 그리거나 빠뜨린다.
   - 공정단계 행 경계로 자르지 않는다: 높이를 지정하지 않은 행은 LibreOffice가 글자에 맞춰 늘려 그려,
     시트의 행 높이 비율과 이미지 위치가 맞지 않는다.
   - 대신 같은 높이로 나눌 위치 근처(±8%)에서 어두운 점이 가장 적은 가로줄(도형이 덜 지나가는 줄)을 찾아 자르고,
     앞뒤 조각을 ``overlap`` 비율만큼 겹친다. 노드 ID가 그림에 찍혀 있어 VLM이 조각을 이어 볼 수 있다.
-렌더링 결과는 DB·청크·API로 내보내지 않는다(권한 규칙 8).
+렌더링 결과는 DB·청크·API로 내보내지 않는다.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from pathlib import Path
 from app.services.sheet_preview_service import _render_sheet_preview
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-WORKER_PATH = BACKEND_ROOT / "scripts" / "sheet_preview_worker.py"
+WORKER_PATH = BACKEND_ROOT / "app" / "services" / "sheet_preview_worker.py"
 
 
 class RenderError(RuntimeError):

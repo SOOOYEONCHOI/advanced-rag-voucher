@@ -11,7 +11,7 @@ _TOC_ARTICLE_PATTERN = TOC_PATTERNS["article"]
 _TOC_CHAPTER_PATTERN = TOC_PATTERNS["chapter"]
 _TOC_SECTION_PATTERN = TOC_PATTERNS["section"]
 
-# 2026.07.13(sooyeon.choi) 수정 - 목차 없이 본문부터 시작하는 공식 법령 문서 판정 추가
+# 목차 없이 본문부터 시작하는 공식 법령 문서 판정
 _OFFICIAL_LAW_HEADER_PATTERN = re.compile(
     r"\[시행\s+\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.\s*\]"
     r"[\s\S]{0,200}?"
@@ -70,7 +70,7 @@ def is_law_like(
     has_official_body = False
     if first_page_text is not None:
         has_toc = has_toc_structure(first_page_text)
-        # 2026.07.13(sooyeon.choi) 수정 - 기존 목차 판정은 유지하고 공식 법령 본문을 OR 조건으로 허용
+        # 목차 판정 또는 공식 법령 본문(OR 조건)
         has_official_body = has_official_law_body(first_page_text)
 
     return has_score and (has_toc or has_official_body)

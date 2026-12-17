@@ -5,7 +5,6 @@ Qdrant 벡터 저장소 레포지토리.
 검색 방식: 벡터 유사도(semantic), 전문 키워드(BM25).
 """
 
-# 2026.07.16(sooyeon.choi) 수정 - os.getenv fallback 제거로 os import 불필요
 from typing import Any, Dict, List, Optional, Tuple
 
 from qdrant_client import QdrantClient
@@ -22,58 +21,49 @@ from qdrant_client.models import (
     PayloadSchemaType,
     TextIndexParams,
     TokenizerType,
-    # 2026.04.20(sooyeon.choi) 옵션 추가 - sparse vector 지원
     SparseVectorParams,
     SparseIndexParams,
     SparseVector,
-    # 2026.07.07(sooyeon.choi) 수정 - Qdrant BM25 IDF 및 서버 측 weighted RRF 지원
 )
 
 try:
     from qdrant_client.models import Modifier, Prefetch, Rrf, RrfQuery
-except ImportError:  # older clients and lightweight unit-test stubs
+except ImportError:  # 구버전 클라이언트·가벼운 단위 테스트 스텁 대응
     Modifier = Prefetch = Rrf = RrfQuery = None
 
-# 2026.06.29(sooyeon.choi) 수정 - BM25 query 전용 정규화/불용어 정책 API 사용
 from app.utils.kiwi_tokenizer import tokenize_corpus, tokenize_query_for_bm25
 from app.utils.log.log import LoggingLogger
 
-# 로거 초기화
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 
 class VectorRepository:
-    """Repository for vector storage and retrieval operations using Qdrant."""
+    """Qdrant 기반 벡터 저장·검색 저장소."""
     
     def __init__(
         self,
-        # 2026.07.16(sooyeon.choi) 수정 - os.getenv fallback 제거
-        #   설정은 Settings 단일 소스에서 주입받는다. 모든 호출부(retrieve/ingest/
-        #   collection_service/routes.collections)가 host/port를 명시 전달 중이며,
-        #   환경변수 직접 참조는 설정 우선순위를 우회하므로 제거함.
+        # 설정은 Settings에서 주입받는다(환경 변수를 직접 읽으면 설정 우선순위를 우회한다).
         host: str,
         port: int,
         collection_name: str = "documents",
-        # 2026.04.20(sooyeon.choi) 옵션 추가 - sparse encoder 타입 ("none" | "bm42" | "splade")
+        # sparse encoder 타입 ("none" | "bm42" | "splade")
         sparse_encoder_type: str = "none",
-        # 2026.06.29(sooyeon.choi) 수정 - 평가 결과에 따라 코드 변경 없이 조정할 BM25 파라미터
+        # 평가 결과에 따라 코드 변경 없이 조정할 BM25 파라미터
         bm25_k1: float = 1.2,
         bm25_b: float = 0.5,
         kiwi_bm25_vector_name: str = "kiwi_bm25",
     ):
-        """Initialize vector repository with Qdrant client."""
+        """Qdrant 클라이언트로 벡터 저장소를 초기화한다."""
         self.host = host
         self.port = port
         self.collection_name = collection_name
-        # 2026.04.20(sooyeon.choi) 옵션 추가 - sparse 사용 여부 저장
         self.sparse_encoder_type = sparse_encoder_type
         self.bm25_k1 = bm25_k1
         self.bm25_b = bm25_b
         self.kiwi_bm25_vector_name = kiwi_bm25_vector_name
 
         try:
-            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # AI+ 시험 소스 코드 확인 위치
             # [AI+ 시험] Recall@10 - 2) 임베딩 모델 및 하이브리드 검색에 필요한 구성 요소를 불러오는 코드 (⑤ Qdrant 벡터 DB 연결)
             self.client = QdrantClient(host=self.host, port=self.port)
             logger.info(f"Connected to Qdrant at {self.host}:{self.port}")
@@ -88,16 +78,16 @@ class VectorRepository:
         vector_size: int,
         distance: Distance = Distance.COSINE
     ) -> bool:
-        """Create a new collection in Qdrant."""
+        """Qdrant에 새 컬렉션을 만든다."""
         try:
-            # 2026.07.07(sooyeon.choi) 수정 - Dense+Kiwi BM25를 항상 같은 컬렉션에 저장
+            # Dense+Kiwi BM25를 항상 같은 컬렉션에 저장
             sparse_vectors = {
                 self.kiwi_bm25_vector_name: SparseVectorParams(
                     index=SparseIndexParams(on_disk=False),
                     modifier=Modifier.IDF,
                 )
             }
-            # 기존 BM42/SPLADE 실험 채널은 별도 named vector로 보존한다.
+            # BM42/SPLADE 실험 채널은 별도 named vector로 보존한다.
             if self.sparse_encoder_type != "none":
                 sparse_vectors["sparse"] = SparseVectorParams(
                     index=SparseIndexParams(on_disk=False)
@@ -131,7 +121,6 @@ class VectorRepository:
             logger.error(f"Failed to create collection {collection_name}: {e}")
             return False
 
-    # 2026.04.10(sooyeon.choi) 추가 - IngestService의 QdrantClient 직접 접근 제거를 위한 메서드
     def _has_valid_schema(self, collection_name: str, vector_size: int) -> bool:
         """컬렉션의 벡터 스키마가 현재 설정과 일치하는지 확인한다.
 
@@ -141,7 +130,7 @@ class VectorRepository:
         try:
             info = self.client.get_collection(collection_name=collection_name)
             vectors_config = info.config.params.vectors
-            # 2026.07.07(sooyeon.choi) 수정 - named dense 차원과 Kiwi BM25 sparse 스키마 검증
+            # named dense 차원과 Kiwi BM25 sparse 스키마 검증
             if not isinstance(vectors_config, dict) or "dense" not in vectors_config:
                 return False
             if vectors_config["dense"].size != vector_size:
@@ -191,8 +180,7 @@ class VectorRepository:
     ) -> None:
         """포인트 목록을 배치 단위로 Qdrant에 upsert한다.
 
-        2026.04.10(sooyeon.choi) 추가 - IngestService의 QdrantClient 직접 접근 제거를 위한 메서드
-        실패 시 RuntimeError를 발생시켜 상위에서 처리한다.
+                실패 시 RuntimeError를 발생시켜 상위에서 처리한다.
         """
         if not points:
             raise ValueError("upsert할 포인트가 없습니다.")
@@ -201,7 +189,7 @@ class VectorRepository:
                 self.client.upsert(
                     collection_name=collection_name,
                     points=points[i:i + batch_size],
-                    # 2026.07.07(sooyeon.choi) 수정 - 적재 반영 완료 후 후속 이력 저장 수행
+                    # 적재 반영 완료 후 후속 이력 저장 수행
                     wait=True,
                 )
             logger.info(f"[VectorRepository] upsert 완료: {len(points)}개 → '{collection_name}'")
@@ -211,7 +199,7 @@ class VectorRepository:
     def ensure_payload_indexes(self, collection_name: str) -> bool:
         """검색 필터에 사용하는 주요 payload 필드 인덱스를 생성한다."""
         indexed_fields = {
-            # 2026.08.27(sooyeon.choi) 추가 - spreadsheet 필터 검색용 payload index
+            # spreadsheet 필터 검색용 payload index
             "document_id": PayloadSchemaType.KEYWORD,
             "source_collection": PayloadSchemaType.KEYWORD,
             "security_level": PayloadSchemaType.KEYWORD,
@@ -224,11 +212,11 @@ class VectorRepository:
             "resource_ids": PayloadSchemaType.KEYWORD,
             "keywords": PayloadSchemaType.KEYWORD,
             "intent": PayloadSchemaType.KEYWORD,
-            # 2026.10.16 추가 - Phase 2: 버전 전환·포인트 종류 필터·버전 무관 키
+            # 버전 전환·포인트 종류 필터·버전 무관 키
             "version_no": PayloadSchemaType.INTEGER,
             "point_type": PayloadSchemaType.KEYWORD,
             "source_key": PayloadSchemaType.KEYWORD,
-            # 2026.11.06(sooyeon.choi) 추가 - 비활성 버전 제외 조건(match any) 대상 키
+            # 비활성 버전 제외 조건(match any) 대상 키
             "doc_version": PayloadSchemaType.KEYWORD,
         }
         try:
@@ -281,32 +269,25 @@ class VectorRepository:
     ) -> List[Tuple[str, float, Dict[str, Any]]]:
         """Qdrant 전문 인덱스 기반 BM25 검색.
 
-        처리 흐름:
-          1. MatchText 필터로 키워드 매칭 후보를 Qdrant에서 가져온다 (top_k * 3).
-          2. rank_bm25(BM25Okapi)로 후보 텍스트에 대해 BM25 점수를 계산한다.
-          3. 점수 내림차순 정렬 후 top_k개를 반환한다.
+                처리 흐름:
+                  1. MatchText 필터로 키워드 매칭 후보를 Qdrant에서 가져온다.
+                  2. rank_bm25(BM25Okapi)로 후보 텍스트에 대해 BM25 점수를 계산한다.
+                  3. 점수 내림차순 정렬 후 top_k개를 반환한다.
 
-        Args:
-            query_text: 검색 질의 문자열.
-            top_k: 반환할 최대 결과 수.
-            collection_name: 검색할 Qdrant 컬렉션명.
-            filters: 기존 메타데이터 필터 (search_similar와 동일 포맷 지원).
+                query_text: 검색 질의 문자열
+                top_k: 반환할 최대 결과 수
+                collection_name: 검색할 Qdrant 컬렉션명
+                filters: 메타데이터 필터(search_similar와 같은 형식)
 
-        Returns:
-            List of (chunk_id, bm25_score, payload) tuples, score 내림차순 정렬.
+                반환: (chunk_id, bm25_score, payload) 튜플 목록, 점수 내림차순.
         """
         collection = collection_name or self.collection_name
         try:
             from rank_bm25 import BM25Okapi
 
-            # ── 1단계: MatchText + 기존 필터 조합 ──
-            # MatchText: Qdrant 전문(Full-Text) 검색 필터.
-            #   - ensure_text_index()로 생성한 text 필드 인덱스를 활용한다.
-            #   - query_text를 토큰으로 분리하여 하나라도 포함된 문서를 반환한다.
-            #   - MatchValue/MatchAny(정확히 일치)와 달리 부분 키워드 매칭을 지원한다.
-            #   - 이 단계는 필터(있다/없다)만 판단하며 점수를 부여하지 않는다.
-            #     → 실제 BM25 점수는 2단계에서 rank_bm25가 별도 계산한다.
-            # 2026.06.29(sooyeon.choi) 수정 - 원문 전체 대신 Kiwi가 추출한 핵심 검색어로 Qdrant 후보 조회
+            # 1단계: MatchText + 메타데이터 필터 조합
+            # MatchText는 토큰 중 하나라도 포함된 문서를 고르는 필터로, 점수는 매기지 않는다(점수는 2단계).
+            # 원문 전체 대신 Kiwi가 추출한 핵심 검색어로 Qdrant 후보 조회
             tokenized_query = tokenize_query_for_bm25(query_text)
             match_text = " ".join(tokenized_query) if tokenized_query else query_text
             text_condition = FieldCondition(
@@ -326,11 +307,11 @@ class VectorRepository:
                 must=must_conditions,
                 should=should_conditions if should_conditions else None,
             )
-            # 2026.10.19(sooyeon.choi) 추가 - 활성 버전만 검색(최신본 변경 중·정리 전 버전 제외)
+            # 활성 버전만 검색(최신본 변경 중·정리 전 버전 제외)
             query_filter = self._visible(query_filter)
 
             # BM25 재랭킹을 위해 후보를 top_k * 10 수준으로 넓게 가져온다
-            # top_k * 3은 진짜 BM25 상위 문서가 후보에서 제외될 수 있어 상향
+            # top_k * 3이면 진짜 BM25 상위 문서가 후보에서 빠질 수 있다
             candidates, _ = self.client.scroll(
                 collection_name=collection,
                 scroll_filter=query_filter,
@@ -343,12 +324,7 @@ class VectorRepository:
                 logger.debug("BM25 후보 없음 (컬렉션: %s)", collection)
                 return []
 
-            # ── 2단계: BM25 점수 계산 ──
-            # 참조: reference_code/.../vector_db.py retrieve_vector_db_ensemble()
-            #   - corpus: kiwi_instance.morphs(doc) — 전체 형태소 토크나이즈
-            #   - query:  kiwi_instance.morphs_query(query) — 검색용 품사(명사·형용사·부사)만 추출
-            # 2026.06.29(sooyeon.choi) 수정 - corpus/query는 Task 3 토큰 정책을 공유하고 k1/b는 설정값 사용
-            #   k1: 단어 빈도 포화 계수, b: 문서 길이 정규화 계수
+            # 2단계: BM25 점수 계산(k1: 단어 빈도 포화 계수, b: 문서 길이 정규화 계수)
             texts = [
                 (point.payload.get("text", "") if point.payload else "")
                 for point in candidates
@@ -363,10 +339,8 @@ class VectorRepository:
             )
             scores = bm25.get_scores(tokenized_query)
 
-            # ── 3단계: BM25=0 필터링 후 점수 순 정렬, top_k 반환 ──
-            # 참조: reference_code/.../vector_db.py retrieve_vector_db_ensemble_rrf()
-            #   if bm25_scores[idx] > 0: → BM25 점수가 0인 문서(쿼리 토큰 미포함) 제외
-            #   쿼리 키워드와 무관한 문서가 RRF 점수로 섞여드는 것을 방지한다.
+            # 3단계: BM25 점수가 0인 문서(쿼리 토큰 미포함)를 빼고 점수 순 정렬, top_k 반환
+            # 쿼리 키워드와 무관한 문서가 RRF 점수로 섞여드는 것을 방지한다.
             ranked = sorted(
                 (
                     (point, float(score))
@@ -391,7 +365,7 @@ class VectorRepository:
             logger.error("BM25 검색 실패 (컬렉션: %s): %s", collection, e)
             return []
     
-    # 2026.04.20(sooyeon.choi) 옵션 추가 - Qdrant sparse vector 검색 (bm42/splade 사용 시)
+    # Qdrant sparse vector 검색(bm42/splade 사용 시)
     def search_sparse(
         self,
         sparse_indices: List[int],
@@ -421,11 +395,10 @@ class VectorRepository:
                     conditions = self._build_conditions(filters)
                     if conditions:
                         query_filter = Filter(must=conditions)
-            # 2026.10.19(sooyeon.choi) 추가 - 활성 버전만 검색
+            # 활성 버전만 검색
             query_filter = self._visible(query_filter)
 
-            # 2026.05.06(sooyeon.choi) 수정 - NamedSparseVector → using 파라미터 방식으로 변경
-            #   query_points()는 NamedSparseVector 타입을 query 인자로 지원하지 않음
+            # query_points()는 NamedSparseVector를 query 인자로 받지 않으므로 using 파라미터로 지정한다
             search_response = self.client.query_points(
                 collection_name=collection,
                 query=SparseVector(indices=sparse_indices, values=sparse_values),
@@ -446,12 +419,12 @@ class VectorRepository:
             return []
 
     def delete_collection(self, collection_name: str) -> bool:
-        """Delete a collection from Qdrant."""
+        """Qdrant 컬렉션을 지운다."""
         try:
             self.client.delete_collection(collection_name=collection_name)
             logger.info(f"Deleted collection: {collection_name}")
             return True
-        # 2026.06.18(sooyeon.choi) 수정 - 이미 삭제된 Qdrant 컬렉션은 삭제 완료로 처리
+        # 이미 삭제된 Qdrant 컬렉션은 삭제 완료로 처리
         except UnexpectedResponse as e:
             if e.status_code == 404:
                 logger.info(f"Collection already absent from Qdrant: {collection_name}")
@@ -462,8 +435,7 @@ class VectorRepository:
             logger.error(f"Failed to delete collection {collection_name}: {e}")
             return False
 
-    # 2026.06.25(sooyeon.choi) 수정 - Qdrant 직접 삭제 여부 확인을 위한 단일 컬렉션 존재 확인 메서드 추가
-    # 2026.12.01(sooyeon.choi) 추가 - 컬렉션 전체 포인트 수(대화 주제 생성 시 남은 데이터 확인). Qdrant 오류는 예외
+    # 컬렉션 전체 포인트 수(대화 주제 생성 시 남은 데이터 확인). Qdrant 오류는 예외
     def count_points(self, collection_name: str) -> int:
         return self.client.count(collection_name=collection_name, exact=True).count
 
@@ -482,7 +454,7 @@ class VectorRepository:
             raise
     
     def list_collections(self) -> List[str]:
-        """List all collections in Qdrant."""
+        """Qdrant 컬렉션 목록을 돌려준다."""
         try:
             collections = self.client.get_collections()
             collection_names = [col.name for col in collections.collections]
@@ -493,10 +465,10 @@ class VectorRepository:
             return []
     
     def _build_conditions(self, filter_dict: Dict[str, Any]) -> List[FieldCondition]:
-        """Build FieldCondition list from a flat filter dictionary.
-        
-        - 리스트 값 → MatchAny
-        - 문자열 및 기타 값 → MatchValue
+        """평면 필터 dict로 FieldCondition 목록을 만든다.
+
+                - 리스트 값 → MatchAny
+                - 문자열 및 기타 값 → MatchValue
         """
         conditions = []
         for key, value in filter_dict.items():
@@ -516,7 +488,7 @@ class VectorRepository:
                 )
         return conditions
 
-    # 2026.10.19(sooyeon.choi) 추가 - 최신본 변경: 문서마다 활성 버전 포인트만 검색에 남긴다.
+    # 최신본 변경: 문서마다 활성 버전 포인트만 검색에 남긴다.
     #   제외 조건은 RDB 기준(app/services/version_visibility.py). 개정 이력이 없으면 필터를 바꾸지 않는다.
     def _visible(self, query_filter: Optional[Filter]) -> Optional[Filter]:
         from app.services.version_visibility import with_version_exclusion
@@ -560,7 +532,7 @@ class VectorRepository:
 
     def _build_filter(self, filters: Optional[Dict[str, Any]]) -> Optional[Filter]:
         """검색 채널에 공통 적용할 Qdrant 필터를 생성한다."""
-        # 2026.07.07(sooyeon.choi) 수정 - Dense/Sparse prefetch의 권한 필터 정책 통일
+        # Dense/Sparse prefetch의 권한 필터 정책 통일
         if not filters:
             return None
         if "must" in filters or "should" in filters:
@@ -591,23 +563,22 @@ class VectorRepository:
     ) -> List[Tuple[str, float, Dict[str, Any]]]:
         """Qdrant Query API에서 multi-query Dense+Kiwi BM25를 weighted RRF로 병합한다.
 
-        2026.11.11(sooyeon.choi) 추가 - dense_weights: Dense 질의별 가중치(dense_vectors와 같은 길이).
-        없거나 길이가 다르면 기존처럼 dense_weight를 질의 수로 균등 배분한다.
+                dense_weights: Dense 질의별 가중치(dense_vectors와 같은 길이).
+                없거나 길이가 다르면 dense_weight를 질의 수로 균등 배분한다.
         """
-        # 2026.07.07(sooyeon.choi) 수정 - scroll 후보 재계산 → 전체 sparse index 검색으로 대체
         collection = collection_name or self.collection_name
-        # 2026.10.19(sooyeon.choi) 수정 - 활성 버전만 검색. 버전 조회 실패는 검색 실패로 올린다.
+        # 활성 버전만 검색. 버전 조회 실패는 검색 실패로 올린다.
         query_filter = self._visible(self._build_filter(filters))
         if not dense_vectors:
             raise ValueError("Dense query vector가 없습니다.")
-        # 2026.07.08(sooyeon.choi) 수정 - rewrite 수와 무관하게 Dense 채널 총가중치 유지
+        # rewrite 수와 무관하게 Dense 채널 총가중치 유지
         per_dense_weight = dense_weight / len(dense_vectors)
         if dense_weights is not None and len(dense_weights) == len(dense_vectors):
             vector_weights = [float(w) for w in dense_weights]
         else:
             vector_weights = [per_dense_weight for _ in dense_vectors]
         try:
-            # 2026.11.24(sooyeon.choi) 추가 - AI+ 시험 소스 코드 확인 위치
+            # AI+ 시험 소스 코드 확인 위치
             # [AI+ 시험] Recall@10 - 4) 검색 결과를 통합하여 질의별 상위 10개 문서 청크를 추출하는 코드 (② Qdrant에서 의미·BM25 검색 후보를 가중 RRF로 통합해 limit=top_k개 반환)
             response = self.client.query_points(
                 collection_name=collection,
@@ -651,8 +622,8 @@ class VectorRepository:
                 f"Qdrant hybrid 검색 실패 (컬렉션: {collection}): {e}"
             ) from e
 
-    # 2026.07.28(sooyeon.choi) 수정 - 평가용 Kiwi BM25 named sparse vector 직접 검색 추가
-    #   운영 RAG는 기존 search_hybrid()를 그대로 사용하며 이 메서드는 평가 어댑터 전용이다.
+    # 평가용 Kiwi BM25 named sparse vector 직접 검색
+    # 운영 RAG는 search_hybrid()를 사용하며 이 메서드는 평가 어댑터 전용이다.
     def search_kiwi_bm25(
         self,
         query: Any,
@@ -662,7 +633,7 @@ class VectorRepository:
     ) -> List[Tuple[str, float, Dict[str, Any]]]:
         """Qdrant kiwi_bm25 named sparse vector를 RRF 없이 직접 검색한다."""
         collection = collection_name or self.collection_name
-        # 2026.10.19(sooyeon.choi) 수정 - 활성 버전만 검색. 버전 조회 실패는 검색 실패로 올린다.
+        # 활성 버전만 검색. 버전 조회 실패는 검색 실패로 올린다.
         query_filter = self._visible(self._build_filter(filters))
         try:
             response = self.client.query_points(
@@ -691,22 +662,21 @@ class VectorRepository:
         filters: Optional[Dict[str, Any]] = None,
         score_threshold: Optional[float] = None
     ) -> List[Tuple[str, float, Dict[str, Any]]]:
-        """Search for similar vectors with optional filtering.
-        
-        Supports two filter formats:
-        1. Structured: {"must": {...}, "should": {...}} — must/should treated as separate condition groups
-        2. Flat dict (backward compatible): all conditions treated as must
+        """필터를 적용해 유사 벡터를 검색한다.
+
+                필터 형식 두 가지를 지원한다.
+                1. 구조형: {"must": {...}, "should": {...}} — must/should를 별도 조건 묶음으로 처리
+                2. 평면 dict(하위 호환): 모든 조건을 must로 처리
         """
         collection = collection_name or self.collection_name
         
         try:
-            # Build filter if provided
             query_filter = None
             if filters:
                 has_must_should = "must" in filters or "should" in filters
                 
                 if has_must_should:
-                    # Structured format: separate must/should groups
+                    # 구조형: must/should 묶음 분리
                     must_conditions = self._build_conditions(filters.get("must", {}))
                     should_conditions = self._build_conditions(filters.get("should", {}))
                     
@@ -716,20 +686,14 @@ class VectorRepository:
                             should=should_conditions if should_conditions else None,
                         )
                 else:
-                    # Flat dict format (backward compatible): all conditions as must
+                    # 평면 dict(하위 호환): 모든 조건을 must로
                     conditions = self._build_conditions(filters)
                     if conditions:
                         query_filter = Filter(must=conditions)
-            # 2026.10.19(sooyeon.choi) 추가 - 활성 버전만 검색
+            # 활성 버전만 검색
             query_filter = self._visible(query_filter)
             
-            # 2026.04.08(sooyeon.choi) 추가 - client.search() → client.query_points() 변경 (qdrant-client 신버전 대응)
-            # 2026.04.09(sooyeon.choi) 수정 - 보안 Fallback 제거
-            # 2026.04.20(sooyeon.choi) 옵션 추가 - sparse 활성화 시 named vector("dense") 사용
-            # 2026.05.06(sooyeon.choi) 수정 - NamedVector → using 파라미터 방식으로 변경
-            #   query_points()는 NamedVector 타입을 query 인자로 지원하지 않음
-            #   named vector 지정은 using 파라미터로 전달해야 함
-            # 2026.07.07(sooyeon.choi) 수정 - 신규 컬렉션은 항상 named dense vector 사용
+            # named vector는 query 인자가 아니라 using 파라미터로 지정한다
             using = "dense"
             search_response = self.client.query_points(
                 collection_name=collection,
@@ -740,13 +704,12 @@ class VectorRepository:
                 score_threshold=score_threshold,
             )
 
-            # Format results
             results = []
             for hit in search_response.points:
                 results.append((
-                    hit.id,    # chunk_id
-                    hit.score, # similarity score
-                    hit.payload if hit.payload else {},  # metadata
+                    hit.id,
+                    hit.score,
+                    hit.payload if hit.payload else {},
                 ))
             
             logger.debug(f"Found {len(results)} similar vectors in {collection}")
@@ -761,11 +724,10 @@ class VectorRepository:
         document_id: str,
         collection_name: Optional[str] = None
     ) -> bool:
-        """Delete all vectors associated with a document ID."""
+        """문서 ID에 연결된 벡터를 모두 지운다."""
         collection = collection_name or self.collection_name
         
         try:
-            # Delete points with matching document_id
             self.client.delete(
                 collection_name=collection,
                 points_selector=Filter(
@@ -790,7 +752,7 @@ class VectorRepository:
         document_id: str,
         collection_name: Optional[str] = None,
     ) -> int:
-        """Return the exact number of points associated with a document ID."""
+        """문서 ID에 연결된 포인트 수를 정확히 센다."""
         collection = collection_name or self.collection_name
         try:
             result = self.client.count(

@@ -63,7 +63,7 @@
 
         <!-- 2026.08.27(sooyeon.choi) 추가 - spreadsheet 시트명/셀 범위 표시 -->
         <div v-if="c.document_type === 'spreadsheet' && (c.sheet_name || c.source_range)" class="sc-location">
-          {{ [c.sheet_name, c.source_range].filter(Boolean).join(' / ') }}
+          {{ [c.sheet_name, formatSourceRange(c.source_range)].filter(Boolean).join(' / ') }}
         </div>
 
         <!-- Document preview with highlight -->
@@ -114,7 +114,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { marked } from 'marked';
 import { authConfig, http } from '../api/http';
 import { chatApi } from '../api/chatApi';
-import { escapeHtml, sanitizeMarkdown } from '../utils/textFormat';
+import { escapeHtml, formatSourceRange, sanitizeMarkdown } from '../utils/textFormat';
 import AuthenticatedImage from './AuthenticatedImage.vue';
 import SpreadsheetViewer from './SpreadsheetViewer.vue';
 

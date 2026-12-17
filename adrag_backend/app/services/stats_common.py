@@ -1,4 +1,4 @@
-"""Statistics period and comparison helpers."""
+"""통계 기간·비교 보조 함수."""
 
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
@@ -30,7 +30,7 @@ class StatsPeriodRange:
         }
 
 
-# 2026.06.19(sooyeon.choi) 추가 - KST 기준 현재·이전 통계 기간 계산
+# KST 기준 현재·이전 통계 기간 계산
 def resolve_stats_period(
     period: StatsPeriodValue,
     now: Optional[datetime] = None,
@@ -68,14 +68,14 @@ def resolve_stats_period(
     )
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 이전 값 0을 구분하는 증감률 계산
+# 이전 값 0을 구분하는 증감률 계산
 def percentage_change(current: float, previous: float) -> Optional[float]:
     if previous == 0:
         return None
     return round((current - previous) / previous * 100, 1)
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 만족도·성공률용 퍼센트포인트 계산
+# 만족도·성공률용 퍼센트포인트 계산
 def percentage_point_change(
     current: Optional[float],
     previous: Optional[float],
@@ -85,7 +85,7 @@ def percentage_point_change(
     return round(current - previous, 1)
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 선택 기간의 누락 날짜를 0으로 보정
+# 선택 기간의 누락 날짜를 0으로 보정
 def fill_daily_usage(
     period_range: StatsPeriodRange,
     rows: Iterable[Mapping[str, object]],

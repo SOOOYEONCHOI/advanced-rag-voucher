@@ -1,4 +1,4 @@
-"""기존 Qdrant 포인트의 Kiwi BM25 벡터를 현재 토큰 정책으로 다시 계산 (2026.11.10(sooyeon.choi) 추가 - 신규).
+"""기존 Qdrant 포인트의 Kiwi BM25 벡터를 현재 토큰 정책으로 다시 계산한다.
 
 KIWI_BM25_ENCODER_VERSION을 바꾼 뒤(예: kiwi-bm25-v1 → kiwi-bm25-v2) 실행한다. 문서와 질의가 같은 토큰 정책을
 써야 BM25가 맞으므로, 설정만 바꾸고 이 도구를 실행하지 않으면 기존 문서의 BM25 점수가 어긋난다.
@@ -7,7 +7,7 @@ KIWI_BM25_ENCODER_VERSION을 바꾼 뒤(예: kiwi-bm25-v1 → kiwi-bm25-v2) 실�
 - 포인트마다 payload `text`로 `KIWI_BM25_VECTOR_NAME` 벡터를 다시 만들고 `kiwi_text`·`bm25_encoder_version`을 갱신한다.
 - 끝까지 실패 없이 갱신되면 tb_document_versions.embedding_profile_id를 현재 프로필로 바꾼다.
   단, 옛 프로필과 현재 프로필이 KIWI_BM25_ENCODER_VERSION 말고는 같을 때만 바꾼다(다른 설정이 바뀐 버전은 그대로 → 복원 차단 유지).
-  이렇게 해야 이전 버전 복원(UI-12)이 계속 동작한다.
+  이렇게 해야 이전 버전 복원이 계속 동작한다.
 - 기본은 읽기 전용(dry-run): 컬렉션별 포인트 수·다시 계산할 포인트 수·프로필을 바꿀 버전 수만 보여 준다.
 - 이미 현재 버전으로 계산된 포인트는 건너뛰어 여러 번 실행해도 된다(--force면 전부 다시 계산).
 
@@ -49,7 +49,7 @@ def _iter_points(client, collection: str, batch: int):
 
 def rebuild_collection(client, encoder, vector_name: str, collection: str, *, apply: bool, force: bool,
                        batch: int = 64) -> dict[str, int]:
-    """{points, stale, updated, no_text, failed}. apply=False면 updated=0."""
+    """{points, stale, updated, no_text, failed}를 돌려준다. apply=False면 updated=0."""
     from qdrant_client.models import PointVectors
 
     stats = {"points": 0, "stale": 0, "updated": 0, "no_text": 0, "failed": 0}

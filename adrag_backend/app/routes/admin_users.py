@@ -1,7 +1,4 @@
-# 2026.06.29(sooyeon.choi) 추가 - 사용자 권한 관리: 사용자 관리 API
-# 2026.11.20(woojin.jung) 수정 - 부서 운영관리자 역할(부서당 1명, 운영관리자 먼저 등록)
-"""
-관리자 사용자 관리 API.
+"""관리자 사용자 관리 API.
 
 GET  /admin/users                            — 사용자 목록 (부서·역할·상태 필터)
 POST /admin/users                            — 사용자 추가 (POST /auth/register 대체)
@@ -10,7 +7,7 @@ PUT  /admin/users/{user_id}                  — 사용자 정보 수정
 GET  /admin/users/{user_id}/permissions      — 개인 권한 조회
 PUT  /admin/users/{user_id}/permissions      — 개인 권한 저장 (blocked_topics(개인 차단 주제) 관리)
 
-등록 규칙(2026.11.20):
+등록 규칙:
 - 운영관리자는 부서당 1명. 일반 사용자는 운영관리자가 있는 부서에만 추가·이동할 수 있다.
 - 운영관리자 계정은 이 API로 부서 이동·비활성화할 수 없다 → POST /admin/departments/{id}/manager(운영관리자 변경).
 """
@@ -37,16 +34,14 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/users", tags=["Admin Users"])
 
 
-# ── Pydantic 모델 ─────────────────────────────────────────────────────────────
-
 class UserCreateRequest(BaseModel):
     login_id: str = Field(..., min_length=3, max_length=50)
     name: str = Field(..., min_length=1, max_length=100)
     department_id: str
-    # 2026.11.13(woojin.jung) 수정 - 길이 규칙은 password_policy_error에서 검사
+    # 길이 규칙은 password_policy_error에서 검사
     password: str = Field(..., min_length=1)
     ui_type: Optional[UiType] = None
-    # 2026.11.20(woojin.jung) 추가 - 부서 운영관리자 / 일반 사용자
+    # 부서 운영관리자 / 일반 사용자
     role: Literal["manager", "user"] = "user"
 
 
@@ -59,8 +54,6 @@ class UserUpdateRequest(BaseModel):
 class PermissionsUpdateRequest(BaseModel):
     blocked_topics: List[str] = Field(default_factory=list)
 
-
-# ── 헬퍼 ─────────────────────────────────────────────────────────────────────
 
 def _error(status_code: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"error": code, "message": message})
@@ -87,8 +80,6 @@ def _require_department_manager(department_id: str) -> None:
     if members.get_department_manager(department_id) is None:
         raise _error(400, "MANAGER_REQUIRED", "먼저 이 부서의 운영관리자를 등록해주세요.")
 
-
-# ── 엔드포인트 ────────────────────────────────────────────────────────────────
 
 @router.get("")
 async def list_users(
@@ -121,7 +112,6 @@ async def create_user(
     if db.execute_query("SELECT 1 FROM tb_users WHERE user_id = %s", (body.login_id,)):
         raise _error(409, "DUPLICATE_LOGIN_ID", "이미 사용 중인 아이디입니다.")
 
-    # 2026.11.13(woojin.jung) 추가 - 비밀번호 규칙 공통 적용
     policy_error = password_policy_error(body.password, user_id=body.login_id)
     if policy_error:
         raise _error(400, "INVALID_PASSWORD", policy_error)
@@ -149,7 +139,6 @@ async def create_user(
         # 동시에 같은 부서 운영관리자를 등록한 경우(uq_users_department_manager)
         raise _error(409, "MANAGER_EXISTS", "이 부서에는 이미 운영관리자가 있습니다.") from exc
 
-    # 기본 보안 정책 생성
     PermissionsRepository().create_default_policy(body.login_id)
 
     logger.info("사용자 생성: %s → 부서 %s (role=%s)", body.login_id, body.department_id, body.role)
@@ -207,7 +196,7 @@ async def update_user(
     if dept_changed:
         new_dept = _require_active_department(body.department_id)
         _require_department_manager(body.department_id)
-        # 규칙 2: 새 부서 주제에 없는 blocked_topics 자동 삭제
+        # 새 부서 주제에 없는 blocked_topics 자동 삭제
         new_topics = set(new_dept["allowed_topics"])
         blocked = [t for t in blocked if t in new_topics]
         new_dept_id = body.department_id
@@ -252,7 +241,7 @@ async def update_user_permissions(
 ):
     """개인 권한 저장 (blocked_topics 관리). 검증: blocked_topics ⊆ department.allowed_topics"""
     member = _require_member(user_id)
-    # 2026.11.23(woojin.jung) 추가 - 운영관리자는 부서 주제를 관리하므로 개인 차단 대상이 아니다
+    # 운영관리자는 부서 주제를 관리하므로 개인 차단 대상이 아니다
     if member["role"] == "manager":
         raise _error(400, "MANAGER_NOT_RESTRICTABLE", "부서 운영관리자는 개인 주제 권한을 설정할 수 없습니다.")
     try:

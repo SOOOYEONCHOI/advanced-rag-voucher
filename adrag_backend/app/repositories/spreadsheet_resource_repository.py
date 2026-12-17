@@ -1,8 +1,5 @@
-"""Spreadsheet resource metadata repository."""
+"""스프레드시트 resource 메타데이터 저장소."""
 
-# 2026.08.27(sooyeon.choi) 추가 - resource metadata 저장소
-# 2026.12.16(sooyeon.choi) 삭제 - staging(tb_spreadsheet_staging_resources)·분석 결과(tb_spreadsheet_resource_analyses)
-#   조회·기록 함수: 파서 staging은 docling 스프레드시트 경로 전용이었고 분석 등록 API는 호출하는 곳이 없었다(테이블은 유지)
 from __future__ import annotations
 
 import json
@@ -30,7 +27,7 @@ class SpreadsheetResourceRepository:
             query += " AND status!='deleted'"
         return [self._decode(dict(row)) for row in self.db.execute_query(query, (document_id,))]
 
-    # 2026.08.27(sooyeon.choi) 추가 - 삭제된 document에 남아 있는 재시도 대상 조회
+    # 삭제된 document에 남아 있는 재시도 대상 조회
     def list_documents_pending_deletion(self) -> list[str]:
         rows = self.db.execute_query(
             """SELECT DISTINCT r.document_id

@@ -13,7 +13,7 @@ from app.utils.kiwi_tokenizer import normalize_query
 SearchResult = Tuple[str, float, Dict[str, Any]]
 
 
-# ── Task 6: 질의 유형 분류 ────────────────────────────────────────────────────
+# ── 질의 유형 분류 ────────────────────────────────────────────────────
 
 class QueryType(Enum):
     LEGAL_REFERENCE = "legal_reference"          # 조문/법령/약어/별표 질의
@@ -30,7 +30,7 @@ RRF_WEIGHTS: Dict[QueryType, Dict[str, float]] = {
     QueryType.INCIDENT_NARRATIVE:   {"dense": 1.5, "kiwi_bm25": 0.8, "bm42": 1.0},
 }
 
-# 2026.11.11(sooyeon.choi) 추가 - SOP 가중치 프로필. 법령 조문 질의는 기존 값 유지,
+# SOP 가중치 프로필. 법령 조문 질의는 legacy 값 유지,
 RRF_WEIGHTS_SOP: Dict[QueryType, Dict[str, float]] = {
     QueryType.LEGAL_REFERENCE:      dict(RRF_WEIGHTS[QueryType.LEGAL_REFERENCE]),
     QueryType.CONCEPT_EXPLANATION:  {"dense": 1.0, "kiwi_bm25": 1.5, "bm42": 1.0},
@@ -45,7 +45,6 @@ RRF_WEIGHT_PROFILES: Dict[str, Dict[QueryType, Dict[str, float]]] = {
 
 def get_rrf_weights(query_type: QueryType, settings: Any = None) -> Dict[str, float]:
     """설정 QUERY_TYPE_PROFILE(legacy|sop)에 따른 질의 유형별 채널 가중치. 모르는 값은 legacy."""
-    # 2026.11.11(sooyeon.choi) 추가 - 가중치 표를 설정으로 고른다(기본 legacy = 기존 동작)
     profile = getattr(settings, "query_type_profile", "legacy") if settings is not None else "legacy"
     table = RRF_WEIGHT_PROFILES.get(profile, RRF_WEIGHTS)
     return dict(table.get(query_type, {}))
@@ -59,9 +58,9 @@ def dense_query_weights(
 ) -> List[float]:
     """Dense 채널 총가중치를 질의별로 나눈다.
 
-    2026.11.11(sooyeon.choi) 추가 - 재작성 질의가 원문 질의를 희석하지 않도록
-    original_share(0~1)를 원문 질의에 주고 나머지를 재작성 질의에 균등 배분한다.
-    original_share가 없거나, 질의가 1개이거나, 원문이 목록에 없으면 기존처럼 균등 배분한다.
+        재작성 질의가 원문 질의를 희석하지 않도록 original_share(0~1)를 원문 질의에 주고
+        나머지를 재작성 질의에 균등 배분한다.
+        original_share가 없거나, 질의가 1개이거나, 원문이 목록에 없으면 균등 배분한다.
     """
     count = len(dense_queries)
     if count == 0:
@@ -99,7 +98,6 @@ def classify_query_type(preprocess_result: Dict[str, Any], settings=None) -> Que
     return QueryType.CONCEPT_EXPLANATION
 
 
-# 2026.06.29(sooyeon.choi) 수정 - boolean flag 대신 실행할 검색 채널 조합을 프로필로 정의
 RETRIEVAL_PROFILES: Dict[str, Dict[str, Any]] = {
     "dense_kiwi": {
         "channels": ["dense", "kiwi_bm25"],
@@ -127,7 +125,7 @@ def get_retrieval_profile(name: str) -> Dict[str, Any]:
         ) from exc
 
 
-# ── Task 7: 3단계 top_k 설정 ─────────────────────────────────────────────────
+# ── 3단계 top_k 설정 ─────────────────────────────────────────────────
 
 @dataclass(frozen=True)
 class RetrievalConfig:
@@ -150,12 +148,9 @@ class RetrievalConfig:
 def get_retrieval_config(state: PipelineState, settings: Any) -> RetrievalConfig:
     """state의 override/legacy top_k 또는 settings 3단계 값에서 RetrievalConfig를 생성한다.
 
-    우선순위 (2026.07.16(sooyeon.choi) 수정):
-      1. retrieval_override — fallback 재시도가 현재 유효 설정 기준으로 계산한 명시 배분
-      2. legacy top_k      — 요청에서 명시한 단일 top_k (from_legacy_top_k 자동 매핑)
-      3. settings          — 단계별 기본 설정
-    기존에는 fallback이 legacy top_k에 값을 써서 재시도부터 candidate=×4, context=×0.5로
-    배분 체계가 변질되던 것을 명시 override로 분리했다.
+        우선순위 1. retrieval_override — fallback 재시도가 현재 유효 설정 기준으로 계산한 명시 배분
+          2. legacy top_k      — 요청에서 명시한 단일 top_k (from_legacy_top_k 자동 매핑)
+          3. settings          — 단계별 기본 설정
     """
     override = state.get("retrieval_override")
     if override:
@@ -174,7 +169,7 @@ def get_retrieval_config(state: PipelineState, settings: Any) -> RetrievalConfig
     )
 
 
-# 2026.07.16(sooyeon.choi) 추가 - fallback 재시도용 검색 범위 확장 계산
+# fallback 재시도용 검색 범위 확장 계산
 #   fallback_handler(그래프)와 query_stream(스트리밍)이 동일 확장 규칙을 공유한다.
 #   candidate/rerank만 2배 확장하고 context는 유지해 배분 의미를 보존한다.
 def expand_retrieval_config_for_fallback(
@@ -217,7 +212,7 @@ def _unique_strings(values: List[str]) -> List[str]:
 
 def build_query_bundle(state: PipelineState) -> QueryBundle:
     """PipelineState를 Dense, Kiwi BM25, BM42 전용 query로 분리한다."""
-    # 2026.06.29(sooyeon.choi) 수정 - 같은 원본 질의를 채널 특성에 맞는 서로 다른 문자열로 구성
+    # 같은 원본 질의를 채널 특성에 맞는 서로 다른 문자열로 구성
     original_query = state["original_query"]
     preprocess_result = state.get("preprocess_result") or {}
     matched_patterns = preprocess_result.get("matched_patterns") or {}
@@ -342,7 +337,6 @@ class KiwiBm25Channel(RetrievalChannel):
         filters: Dict[str, Any] | None,
         context: Dict[str, Any] | None = None,
     ) -> List[SearchResult]:
-        # 2026.06.29(sooyeon.choi) 수정 - Dense 문장 대신 전처리 힌트를 합친 BM25 전용 query 전달
         return await asyncio.to_thread(
             self._vector_repo.search_bm25,
             query_text=query_bundle.kiwi_bm25_query,
@@ -415,10 +409,9 @@ class RetrievalOrchestrator:
         filters: Dict[str, Any] | None,
         context: Dict[str, Any] | None = None,
     ) -> Dict[str, List[SearchResult]]:
-        # 2026.06.29(sooyeon.choi) 수정 - 기본 프로필에서는 BM42 객체도 생성하지 않는 지연 채널 선택
         channel_names = list(profile["channels"])
         channels = [self._get_channel(name) for name in channel_names]
-        # 2026.11.06(sooyeon.choi) 수정 - 이전 버전 복원(설계 v1.1 7.2): 모든 채널이 같은 활성 버전 목록을 쓰도록 요청 단위 snapshot.
+        # 이전 버전 복원: 모든 채널이 같은 활성 버전 목록을 쓰도록 요청 단위 snapshot.
         #   gather가 만드는 작업·to_thread는 현재 context를 복사하므로 채널마다 따로 DB를 읽지 않는다
         from app.services.version_visibility import version_snapshot
 
@@ -468,7 +461,6 @@ def _merge_rrf(
     k: int = 60,
 ) -> List[SearchResult]:
     """채널 수와 무관하게 Reciprocal Rank Fusion으로 결과를 병합한다."""
-    # 2026.06.29(sooyeon.choi) 수정 - Dense/BM42 2개 인자 대신 채널명→결과 딕셔너리 입력 사용
     effective_weights = weights or {
         channel_name: 1.0 for channel_name in channel_results
     }
@@ -488,9 +480,9 @@ def _merge_rrf(
     return [(cid, score, payloads[cid]) for cid, score in merged]
 
 
-# ── Task 8: 메타데이터 soft boost ─────────────────────────────────────────────
+# ── 메타데이터 soft boost ─────────────────────────────────────────────
 
-# 2026.12.08(sooyeon.choi) 추가 - 질의의 단계 번호("3단계", "3번째", "3번 작업", "step 3")
+# 질의의 단계 번호("3단계", "3번째", "3번 작업", "step 3")
 #   "3번"만 있으면 볼트 번호 등과 구별되지 않아 뒤에 작업·단계·공정순서가 올 때만 단계 번호로 본다.
 _STEP_NO_PATTERNS = (
     re.compile(r"(?<![0-9])([0-9]{1,3})\s*(?:단계|스텝|번째)"),
@@ -530,12 +522,12 @@ def apply_soft_boost(
     """
     query_keywords = set(query_metadata.get("keywords") or [])
     query_type = query_metadata.get("inferred_type")
-    # 2026.12.08(sooyeon.choi) 추가 - 단계 번호 일치 가산(SOFT_BOOST_STEP_NO, 기본 0 = 끔)
+    # 단계 번호 일치 가산(SOFT_BOOST_STEP_NO, 0이면 끔)
     step_numbers = {str(n) for n in query_metadata.get("step_numbers") or []}
     step_boost = getattr(settings, "soft_boost_step_no", 0.0) if settings else 0.0
     boosted: List[SearchResult] = []
     for chunk_id, score, payload in results:
-        # 2026.07.07(sooyeon.choi) 수정 - 작은 RRF 점수를 고정 가산값이 덮지 않도록 비율 boost 적용
+        # 작은 RRF 점수를 고정 가산값이 덮지 않도록 비율 boost 적용
         multiplier = 1.0
         if step_numbers and step_boost and _step_no_text(payload.get("step_no")) in step_numbers:
             multiplier += step_boost

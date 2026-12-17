@@ -68,7 +68,7 @@
 | 시트 분류 `flowchart` | `excel_ingest/sheet.py: classify` | 대상 판정(시트 이름 대신 유형) |
 | 흐름 그래프 IR | `excel_ingest/parser.py: _flow_graph` | 보강 입력·병합 기준 |
 | 도형 좌표 | `excel_ingest/ooxml.py: _xfrm`, `_group_positions` | L1 좌표 보강(뒤집기·회전은 읽지 않으므로 새 모듈에서 추가로 읽음) |
-| 시트 범위 → PDF | `sheet_preview_service._render_sheet_preview` + `scripts/sheet_preview_worker.py`(LibreOffice UNO, 별도 프로세스) | L3 렌더링 |
+| 시트 범위 → PDF | `sheet_preview_service._render_sheet_preview` + `app/services/sheet_preview_worker.py`(LibreOffice UNO, 별도 프로세스) | L3 렌더링 |
 | PDF → PNG | `pypdfium2`(pdfplumber 의존 패키지, 설치됨) + Pillow | L3 렌더링(새 패키지 없음, Windows 로컬에서도 동작) |
 | 흐름 그래프 저장 | `tb_flow_graphs`(nodes/edges/unresolved_json, `vlm_status`, `review_status`) | L7 저장(스키마 변경 없이) |
 

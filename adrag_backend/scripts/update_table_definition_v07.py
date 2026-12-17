@@ -323,7 +323,7 @@ def render_tabular(sheet, rows: list[list[Any]], width: int) -> None:
     body = row_style(sheet, 5, width)
     sheet.delete_rows(4, sheet.max_row - 3)
     apply_row_style(sheet, 4, header)
-    # Header values are restored by callers.
+    # 머리글 값은 호출하는 쪽에서 되돌린다.
     for index, values in enumerate(rows, 1):
         row = index + 4
         apply_row_style(sheet, row, body)

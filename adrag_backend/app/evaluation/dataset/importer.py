@@ -1,4 +1,3 @@
-# 2026.12.04(sooyeon.choi) 추가 - 질의셋 → 평가 데이터셋 적재 (설계 4장, TST-02, F-6-05)
 """질의셋 행 목록을 평가 데이터셋(tb_eval_datasets + tb_eval_qa_items)으로 만든다.
 
 하는 일
@@ -23,7 +22,7 @@ from app.utils.log.log import LoggingLogger
 
 logger = LoggingLogger().getLogger(__name__)
 
-# 설계 4.3 — 원본 유형(정규화 후 부분 일치) → (question_type, expected_behavior, tag)
+# 원본 유형(정규화 후 부분 일치) → (question_type, expected_behavior, tag)
 # 위에 적은 규칙이 먼저 걸린다('근거 없음'이 가장 특수하므로 맨 위)
 _TYPE_RULES: Sequence[Tuple[Tuple[str, ...], str, str, str]] = (
     (("근거없음", "범위밖", "해당없음", "noevidence", "outofscope"), "factual", "not_enough_info", "src:no_evidence"),
@@ -168,7 +167,7 @@ def match_queryset_rows(
     batch_repo = EvalBatchRepository()
     documents = batch_repo.collection_documents(qdrant_name)
     chunks = batch_repo.active_chunks(documents)
-    # 동기 처리 한계(설계 5.1). 넘으면 백그라운드 방식으로 확장한다(2단계)
+    # 동기 처리 한계. 넘으면 백그라운드 방식으로 확장한다
     if max_pairs is not None and len(rows) * len(chunks) > max_pairs:
         raise ImportTooLargeError(len(rows) * len(chunks), max_pairs)
     chunk_index = {chunk["chunk_id"]: chunk for chunk in chunks}

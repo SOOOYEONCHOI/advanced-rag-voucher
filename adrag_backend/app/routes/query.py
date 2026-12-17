@@ -1,15 +1,9 @@
-"""
-RAG Query API.
-
-2026.04.09(sooyeon.choi) 추가
-- 채팅용 컬렉션 API, 세션 ID 자동 생성, 토큰 주체 추출, 접근 가능한 컬렉션 필터링 기능 추가
-"""
+"""RAG 질의 API."""
 
 import logging
 from dataclasses import asdict
 from typing import List, Literal, Optional
 
-# 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - StreamingResponse import 추가
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -19,7 +13,6 @@ from app.repositories.collection_repository import CollectionRepository
 from app.repositories.metadata_repository import MetadataRepository
 from app.repositories.user_llm_settings_repository import UserLlmSettingsRepository
 from app.services.rag_service import RAGService
-# 2026.11.12(woojin.jung) 추가 - 채팅 시작 화면 질문(추천 질문·많이 찾는 질문) 조회
 from app.services.start_question_service import StartQuestionService
 from app.utils.encryption import decrypt_api_key
 from app.utils.security import get_current_principal
@@ -34,17 +27,16 @@ class QueryRequestBody(BaseModel):
     """RAG 질의 요청 모델."""
 
     query: str
-    # 2026.07.08(sooyeon.choi) 수정 - 미지정 시 단계별 candidate/reranker/context 설정을 사용
+    # 미지정 시 단계별 candidate/reranker/context 설정을 사용
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
     enable_reranking: bool = True
     collection_filters: Optional[List[str]] = None
     collection_name: Optional[str] = None
-    # 2026.04.10(sooyeon.choi) 추가 - LLM 모델 선택 파라미터
     llm_provider: Optional[str] = None   # "local" | "openai"
     llm_model: Optional[str] = None      # 예: "gpt-4.1", "gpt-4o-mini"
     openai_api_key: Optional[str] = None
     enable_metadata_filtering: Optional[bool] = None  # None이면 config 설정 따름
-    # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로(직접 입력·음성·시작 화면 추천/많이 찾는 질문), tb_query_logs.input_mode에 기록
+    # 질문 입력 경로(직접 입력·음성·시작 화면 추천/많이 찾는 질문), tb_query_logs.input_mode에 기록
     input_mode: Literal["text", "voice", "recommended", "popular"] = "text"
 
 
@@ -67,7 +59,6 @@ async def get_query_collections(principal: dict = Depends(get_current_principal)
     }
 
 
-# 2026.11.09(sooyeon.choi) 추가 - rag_query·rag_query_stream 공통 처리(권한 확인·API 키 조회·서비스 인자)
 def _require_query_collection(principal: dict, collection_name: str) -> None:
     if not principal["is_admin"] and (
         not principal["department_active"] or collection_name not in _get_accessible_collections(principal["user_id"])
@@ -87,7 +78,6 @@ def _authorized_query_filters(principal: dict, body: QueryRequestBody) -> Option
 
 def _resolve_openai_api_key(user_id: str, body: QueryRequestBody) -> Optional[str]:
     """openai_api_key가 요청에 없으면 DB에서 사용자 저장 키를 조회한다(없거나 복호화 실패면 None)."""
-    # 2026.06.16(sooyeon.choi) 수정 - UserLlmSettingsRepository.get(user_id, collection_id:int)
     resolved_api_key = body.openai_api_key
     if not resolved_api_key and body.llm_provider == "openai" and body.collection_name:
         col = CollectionRepository().get_by_qdrant_name(body.collection_name)
@@ -115,12 +105,11 @@ def _service_kwargs(principal: dict, body: QueryRequestBody) -> dict:
         llm_model=body.llm_model,
         openai_api_key=_resolve_openai_api_key(user_id, body),
         enable_metadata_filtering=body.enable_metadata_filtering,
-        # 2026.11.12(woojin.jung) 추가 - 질문 입력 경로 기록
         input_mode=body.input_mode,
     )
 
 
-# 2026.11.12(woojin.jung) 추가 - 채팅 시작 화면: 대화 주제의 추천 질문 + 많이 찾는 질문
+# 채팅 시작 화면: 대화 주제의 추천 질문 + 많이 찾는 질문
 @router.get("/start-questions")
 async def get_start_questions(collection_name: str, principal: dict = Depends(get_current_principal)):
     """채팅 시작 화면에 보여 줄 추천 질문과 많이 찾는 질문을 반환한다."""
@@ -135,10 +124,9 @@ async def get_start_questions(collection_name: str, principal: dict = Depends(ge
 async def rag_query(body: QueryRequestBody, principal: dict = Depends(get_current_principal)):
     """RAG 질의를 실행한다."""
     user_id = principal["user_id"]
-    # 2026.05.07(sooyeon.choi) 추가 - session_id 제거, 서버가 (user_id, collection_name)으로 세션 직접 관리
+    # 서버가 (user_id, collection_name)으로 세션을 직접 관리한다
     logger.info("쿼리 요청 user_id=%s, collection=%s", user_id, body.collection_name)
 
-    # 2026.11.09(sooyeon.choi) 수정 - 공통 처리 함수 사용
     kwargs = _service_kwargs(principal, body)
 
     try:
@@ -152,14 +140,13 @@ async def rag_query(body: QueryRequestBody, principal: dict = Depends(get_curren
         )
 
 
-# 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - SSE 스트리밍 엔드포인트
+# SSE 스트리밍 엔드포인트
 @router.post("/stream")
 async def rag_query_stream(body: QueryRequestBody, principal: dict = Depends(get_current_principal)):
     """RAG 질의 SSE 스트리밍 응답."""
     user_id = principal["user_id"]
     logger.info("스트리밍 쿼리 요청 user_id=%s, collection=%s", user_id, body.collection_name)
 
-    # 2026.11.09(sooyeon.choi) 수정 - 공통 처리 함수 사용
     return StreamingResponse(
         _rag_service.query_stream(**_service_kwargs(principal, body)),
         media_type="text/event-stream",
@@ -170,7 +157,7 @@ async def rag_query_stream(body: QueryRequestBody, principal: dict = Depends(get
     )
 
 
-# 2026.05.07(sooyeon.choi) 추가 - 컬렉션별 대화 이력 조회 (대화방 재입장 시 이전 대화 복원)
+# 컬렉션별 대화 이력 조회 (대화방 재입장 시 이전 대화 복원)
 @router.get("/history")
 async def get_chat_history(collection_name: str, principal: dict = Depends(get_current_principal)):
     """(user_id, collection_name) 기준으로 저장된 대화 이력을 반환한다."""
@@ -182,7 +169,6 @@ async def get_chat_history(collection_name: str, principal: dict = Depends(get_c
     if not context:
         return {"history": [], "collection_name": collection_name}
 
-    # 2026.06.24(woojin.jung) 수정 - 히스토리 응답에 피드백 대상 로그 ID와 저장 상태 포함
     history = [dict(message) for message in (context.conversation_history or [])]
     query_logs = list(reversed(meta_repo.get_query_history(
         user_id=user_id,
@@ -232,7 +218,7 @@ async def get_chat_history(collection_name: str, principal: dict = Depends(get_c
     }
 
 
-# 2026.05.07(sooyeon.choi) 추가 - "새 채팅 시작": 컬렉션별 대화 이력 초기화
+# "새 채팅 시작": 컬렉션별 대화 이력 초기화
 class ResetRequest(BaseModel):
     collection_name: str
 
@@ -248,15 +234,15 @@ async def reset_chat_history(body: ResetRequest, principal: dict = Depends(get_c
     return {"success": success, "collection_name": body.collection_name}
 
 
-# 2026.06.16(sooyeon.choi) 추가 - SCR-006 피드백 API
+# 피드백 API
 class FeedbackRequest(BaseModel):
     feedback: Optional[Literal["like", "dislike"]] = None  # None = 취소(토글 해제)
-    # 2026.11.05(woojin.jung) 추가 - 피드백 의견 패널의 사유 코드·자유 의견 (평가만 바꿀 때는 생략)
+    # 피드백 의견 패널의 사유 코드·자유 의견 (평가만 바꿀 때는 생략)
     reasons: List[str] = Field(default_factory=list, max_length=10)
     comment: Optional[str] = Field(default=None, max_length=1000)
 
 
-# 2026.11.05(woojin.jung) 추가 - 평가별 허용 사유 코드 (화면 라벨: adrag_frontend/src/constants/feedbackReasons.js)
+# 평가별 허용 사유 코드 (화면 라벨: adrag_frontend/src/constants/feedbackReasons.js)
 FEEDBACK_REASONS = {
     "like": {"accurate", "source_clear", "image_helpful", "actionable", "other"},
     "dislike": {"incorrect", "wrong_source", "wrong_image", "irrelevant", "insufficient", "other"},

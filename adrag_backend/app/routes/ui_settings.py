@@ -1,4 +1,3 @@
-# 2026.09.17(woojin.jung) 수정 - UI 설정 처리를 routes, services, repositories 계층으로 분리
 """로그인 사용자의 UI 연동 방식 설정 API."""
 
 from typing import Optional

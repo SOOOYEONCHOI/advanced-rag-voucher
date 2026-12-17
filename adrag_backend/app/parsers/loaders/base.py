@@ -14,19 +14,18 @@ class BaseDocumentLoader(ABC):
 
     @abstractmethod
     def load(self, file_path: str) -> MdMeta:
-        """
-        파일을 로드하여 페이지별 마크다운 메타데이터 반환.
+        """파일을 로드하여 페이지별 마크다운 메타데이터를 반환한다.
 
-        Returns:
-            List[{
-                "text": str,          # 페이지 마크다운 텍스트
-                "metadata": {
-                    "page": int,      # 페이지 번호 (1-based)
-                    "page_count": int,
-                    "file_path": str,
-                    "file_type": str, # 확장자 (예: "pdf", "docx")
-                }
-            }]
+                반환:
+                    List[{
+                        "text": str,          # 페이지 마크다운 텍스트
+                        "metadata": {
+                            "page": int,      # 페이지 번호 (1-based)
+                            "page_count": int,
+                            "file_path": str,
+                            "file_type": str, # 확장자 (예: "pdf", "docx")
+                        }
+                    }]
         """
         ...
 

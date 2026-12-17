@@ -7,7 +7,6 @@ LLM 서비스 레이어.
 
 import json
 import re
-# 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - AsyncGenerator import 추가
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 from app.clients.llm_client import LLMClient
@@ -23,8 +22,6 @@ from app.prompts.templates import DEFAULT_SYSTEM_PROMPT
 
 from app.utils.log.log import LoggingLogger
 
-# 로거 초기화
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 # 로컬 vLLM 전용 모듈 수준 싱글턴 — 설정이 동일하므로 요청마다 재생성할 필요 없음
@@ -42,13 +39,11 @@ def get_local_llm_service() -> "LLMService":
 class LLMService:
     """LLM 호출 비즈니스 로직."""
 
-    # 2026.07.16(sooyeon.choi) 수정 - 미사용 _THINK_BLOCK_RE 제거
-    #   strip_thinking()은 문자열 split 방식만 사용하며 이 정규식은 참조된 적 없음
     # "Thinking Process:" 또는 "Reasoning:" 로 시작하는 접두 블록 제거
     _THINKING_PREFIX_RE = re.compile(
         r"^(Thinking Process:|Reasoning:).*?(?=\n\S|\Z)", re.DOTALL | re.IGNORECASE
     )
-    # 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - <think> 부분 태그 감지용 접두 튜플
+    # <think> 부분 태그 감지용 접두 튜플
     _THINK_OPEN_PREFIXES = tuple("<think>"[:i] for i in range(1, len("<think>")))
 
     def __init__(
@@ -72,22 +67,20 @@ class LLMService:
             self.client = LLMClient(self.settings)
             self._is_openai = False
 
-    # 2026.12.07(sooyeon.choi) 수정 - 로컬 vLLM(토크나이저를 아는 모델)인지 여부. 한자 차단 logit_bias 적용 판단용
+    # 로컬 vLLM(토크나이저를 아는 모델)인지 여부. 한자 차단 logit_bias 적용 판단용
     @property
     def supports_token_bias(self) -> bool:
         return not getattr(self, "_is_openai", False)
 
     @classmethod
     def strip_thinking(cls, text: str) -> Tuple[str, Optional[str]]:
-        """
-        thinking 블록을 제거하고 최종 답변만 반환합니다.
+        """thinking 블록을 제거하고 최종 답변만 반환합니다.
 
-        처리 대상:
-          - <think>...</think> 블록 (여는 태그 없는 경우 포함)
-          - "Thinking Process:" / "Reasoning:" 접두 블록
+                처리 대상:
+                  - <think>...</think> 블록 (여는 태그 없는 경우 포함)
+                  - "Thinking Process:" / "Reasoning:" 접두 블록
 
-        Returns:
-            (답변 텍스트, thinking 텍스트 or None)
+                반환: (답변 텍스트, thinking 텍스트 or None)
         """
         thinking: Optional[str] = None
 
@@ -117,7 +110,6 @@ class LLMService:
 
         시스템 프롬프트가 없으면 기본값을 자동 삽입합니다.
         """
-        # 시스템 프롬프트가 없으면 기본값 삽입
         if not messages or messages[0].get("role") != "system":
             messages = [
                 {"role": "system", "content": DEFAULT_SYSTEM_PROMPT},
@@ -130,7 +122,6 @@ class LLMService:
             max_tokens=max_tokens,
         )
 
-        # OpenAI 호환 응답을 내부 모델로 변환
         choices = []
         for c in raw.get("choices", []):
             msg = c.get("message", {})
@@ -176,7 +167,7 @@ class LLMService:
             return response.choices[0].message.content
         return ""
 
-    # 2026.05.27(sooyeon.choi) 스트리밍 기능 추가 - SSE 토큰 스트리밍 메서드
+    # SSE 토큰 스트리밍
     async def chat_stream(
         self,
         messages: List[Dict[str, str]],
@@ -184,7 +175,7 @@ class LLMService:
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
         usage_sink: Optional[Dict[str, int]] = None,
-        # 2026.12.07(sooyeon.choi) 수정 - 로컬 vLLM 요청에만 덧붙일 생성 파라미터(예: 한자 차단 logit_bias)
+        # 로컬 vLLM 요청에만 덧붙일 생성 파라미터(예: 한자 차단 logit_bias)
         extra_body: Optional[Dict[str, Any]] = None,
     ) -> AsyncGenerator[str, None]:
         """
@@ -211,7 +202,7 @@ class LLMService:
                     break
                 try:
                     chunk = json.loads(data)
-                    # 2026.06.19(sooyeon.choi) 추가 - 선택지 없는 최종 usage 청크 수집
+                    # 선택지 없는 최종 usage 청크 수집
                     usage = chunk.get("usage")
                     if usage_sink is not None and usage:
                         usage_sink.update({

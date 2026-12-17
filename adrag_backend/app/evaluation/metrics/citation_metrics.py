@@ -1,7 +1,4 @@
-"""Citation 정확도 지표 — 청크 단위 Correctness·Completeness (순수 함수).
-
-2026.11.17(sooyeon.choi) 수정 - 공식 지표를 correctness·completeness 2종으로 정리
-"""
+"""Citation 정확도 지표: 청크 단위 Correctness·Completeness(순수 함수)."""
 
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Set
@@ -101,9 +98,6 @@ def analyze_citations(
     )
 
 
-# 2026.11.17(sooyeon.choi) 삭제 - 사용처 없는 citation_precision_recall(), map_cited_chunk_ids()
-#   (citation에 chunk_id가 항상 있어 텍스트 역추적이 필요 없음, analyze_citations로 대체)
-
 
 def compute_evaluation_citation_metrics(
     *,
@@ -157,8 +151,6 @@ def compute_evaluation_citation_metrics(
         if gold_chunk_ids
         else None
     )
-    # 2026.11.17(sooyeon.choi) 삭제 - citation_f1·citation_validity·document_*·doc_* 별칭·citation_relevance
-    #   (citation_relevance는 잘못된 번호를 빼고 계산해 correctness와 값만 다른 중복 지표였음)
     return {
         "skipped": False,
         "citation_count": len(analysis.cited_numbers),

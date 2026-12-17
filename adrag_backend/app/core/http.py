@@ -1,12 +1,9 @@
-"""
-공유 httpx.AsyncClient 모듈.
+"""공유 httpx.AsyncClient 모듈(HTTP 커넥션 풀링).
 
-2026.07.16(sooyeon.choi) 추가 - HTTP 커넥션 풀링
-  기존: 각 클라이언트가 요청마다 httpx.AsyncClient를 생성 → keep-alive 없이
-        매 호출 TCP/TLS 핸드셰이크 발생 (질의 1건당 임베딩+리랭커+LLM 3~5회)
-  변경: 프로세스 전역 공유 AsyncClient를 재사용하고,
-        타임아웃은 호출부에서 요청 단위로 지정한다.
-  종료: main.py lifespan 종료 시 close_shared_async_client() 호출.
+질의 1건에 임베딩·리랭커·LLM 호출이 3~5회 일어나므로, 요청마다 클라이언트를 만들지 않고
+프로세스 전역 AsyncClient를 재사용해 TCP/TLS 핸드셰이크를 줄인다.
+타임아웃은 호출부에서 요청 단위로 지정한다.
+종료: main.py lifespan 종료 시 close_shared_async_client() 호출.
 """
 
 import httpx

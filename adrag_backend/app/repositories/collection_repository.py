@@ -1,11 +1,4 @@
-"""
-2026.06.16(sooyeon.choi) 수정
-#   - collection_name → display_name, collection_desc → description
-#   - is_active 필드 추가
-#   - get_by_display_name() 추가 (기존 get_by_name() 대체)
-#   - get_by_qdrant_name() 유지 (Qdrant 접근 시 사용)
-Collection repository for managing tb_collections in PostgreSQL.
-"""
+"""tb_collections 저장소(PostgreSQL)."""
 
 import logging
 from typing import List, Optional
@@ -18,7 +11,6 @@ logger = logging.getLogger(__name__)
 
 _SELECT = (
     "SELECT collection_id, display_name, qdrant_name, description, "
-    # 2026.06.30(sooyeon.choi) 추가 - topic_name, 부서 ID·부서명 컬럼 포함
     "topic_name, department_id, department_name, "
     "created_by, is_active, created_at, updated_at "
     "FROM tb_collections"
@@ -36,7 +28,6 @@ def _row_to_config(row) -> CollectionConfig:
         is_active=bool(row["is_active"]),
         created_at=row["created_at"] or "",
         updated_at=row["updated_at"] or "",
-        # 2026.06.29(sooyeon.choi) 추가
         topic_name=row["topic_name"] if "topic_name" in keys else None,
         department_id=row["department_id"] if "department_id" in keys else None,
         department_name=row["department_name"] if "department_name" in keys else "",
@@ -44,13 +35,11 @@ def _row_to_config(row) -> CollectionConfig:
 
 
 class CollectionRepository:
-    """tb_collections CRUD Repository."""
+    """tb_collections CRUD 저장소."""
 
     def __init__(self):
         self.db = get_database_manager()
         logger.debug("CollectionRepository initialized")
-
-    # ── 생성 ─────────────────────────────────────────────────────────────────
 
     def create(
         self,
@@ -58,10 +47,10 @@ class CollectionRepository:
         description: str = "",
         created_by: str = None,
         qdrant_name: str = "",
-        # 2026.06.29(sooyeon.choi) 추가 - 대화 주제 + 생성자 부서 스냅샷
+        # 대화 주제 + 생성자 부서 스냅샷
         topic_name: str = None,
         department_id: str = None,
-        # 2026.06.30(sooyeon.choi) 추가 - 생성자 부서명 동기화 값
+        # 생성자 부서명 동기화 값
         department_name: str = "",
     ) -> CollectionConfig:
         """컬렉션 INSERT 후 CollectionConfig 반환."""
@@ -84,7 +73,7 @@ class CollectionRepository:
                  topic_name, department_id, department_name,
                  now, now),
             )
-            new_id = cursor.fetchone()[0]  # 2026.10.16 Phase 1.5 - lastrowid → RETURNING
+            new_id = cursor.fetchone()[0]
 
         return CollectionConfig(
             collection_id=new_id,
@@ -99,8 +88,6 @@ class CollectionRepository:
             department_id=department_id,
             department_name=department_name,
         )
-
-    # ── 조회 ─────────────────────────────────────────────────────────────────
 
     def get_all(self, include_inactive: bool = False) -> List[CollectionConfig]:
         """전체 컬렉션 목록 (기본: 활성만)."""
@@ -141,7 +128,7 @@ class CollectionRepository:
         )
         return [_row_to_config(r) for r in rows]
 
-    # 2026.11.20(woojin.jung) 추가 - 부서 운영관리자 관리 대상(수정 권한은 부서 기준)
+    # 부서 운영관리자 관리 대상(수정 권한은 부서 기준)
     def get_by_department(self, department_id: str) -> List[CollectionConfig]:
         rows = self.db.execute_query(
             f"{_SELECT} WHERE department_id = %s AND is_active = TRUE ORDER BY created_at",
@@ -149,7 +136,7 @@ class CollectionRepository:
         )
         return [_row_to_config(r) for r in rows]
 
-    # 2026.06.30(sooyeon.choi) 추가 - 부서 허용 주제와 개인 차단 기준의 실질 접근 컬렉션 조회
+    # 부서 허용 주제와 개인 차단 기준의 실질 접근 컬렉션 조회
     def get_accessible_by_user(self, user_id: str) -> List[CollectionConfig]:
         rows = self.db.execute_query(
             """
@@ -193,8 +180,6 @@ class CollectionRepository:
         )
         return rows[0][0]
 
-    # ── 수정 ─────────────────────────────────────────────────────────────────
-
     def update(
         self,
         collection_id: int,
@@ -224,8 +209,6 @@ class CollectionRepository:
             department_id=existing.department_id,
             department_name=existing.department_name,
         )
-
-    # ── 삭제 ─────────────────────────────────────────────────────────────────
 
     def delete(self, collection_id: int, conn=None) -> bool:
         """Hard Delete. 문서(tb_documents)가 있으면 RESTRICT FK로 실패한다."""

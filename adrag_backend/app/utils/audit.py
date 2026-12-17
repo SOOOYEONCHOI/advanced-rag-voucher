@@ -1,7 +1,5 @@
 """인증 이벤트(로그인/로그아웃) 감사 로그 헬퍼."""
 
-# 2026.09.03(sooyeon.choi) 추가 - 로그인/로그아웃 감사 로그를 ID·IP·호출 API 포함해 공통 처리
-
 import logging
 from typing import Optional
 
@@ -40,18 +38,16 @@ def log_auth_event(
     result: str = "success",
     reason: Optional[str] = None,
 ) -> None:
-    """
-    `[AUTH][<event>]` 형식의 감사 로그를 남긴다.
+    """`[AUTH][<event>]` 형식의 감사 로그를 남긴다.
 
-    Args:
-        event: login / logout 등 이벤트 이름
-        request: 호출 API·IP·User-Agent 추출용 요청 객체
-        user_id: 로그인 시도/성공한 계정 ID
-        role: user / admin
-        result: success 이면 INFO, 그 외에는 WARNING으로 기록
-        reason: 실패 사유
+            event: login / logout 등 이벤트 이름
+            request: 호출 API·IP·User-Agent 추출용 요청 객체
+            user_id: 로그인 시도/성공한 계정 ID
+            role: user / admin
+            result: success 이면 INFO, 그 외에는 WARNING으로 기록
+            reason: 실패 사유
 
-    비밀번호 등 자격 증명은 절대 기록하지 않는다.
+        비밀번호 등 자격 증명은 절대 기록하지 않는다.
     """
     api = f"{request.method} {request.url.path}" if request is not None else None
     user_agent = request.headers.get("user-agent") if request is not None else None

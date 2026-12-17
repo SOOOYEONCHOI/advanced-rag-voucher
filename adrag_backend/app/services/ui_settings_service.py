@@ -1,4 +1,3 @@
-# 2026.09.17(woojin.jung) 추가 - 사용자 UI 연동 설정 비즈니스 로직 Service 추가
 """사용자 UI 연동 설정 비즈니스 로직."""
 
 import logging

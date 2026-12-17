@@ -1,8 +1,4 @@
-# 2026.06.16(sooyeon.choi) 추가 - tb_documents / tb_document_events Repository (신규)
-#   tb_ingest_documents + tb_document_history 대체
-"""
-Document repository for tb_documents and tb_document_events (v4 schema).
-"""
+"""tb_documents·tb_document_events 저장소."""
 
 import json
 import logging
@@ -19,7 +15,6 @@ _DOC_SELECT = (
     "source_path, file_size, doc_type, requested_doc_type, doc_type_source, title, file_format, security_level, parser_type, "
     "total_pages, chunk_count, version_no, status, error_message, "
     "content_updated_at, created_at, updated_at, deleted_at, "
-    # 2026.10.19 추가 - 모델명
     "product_model "
     "FROM tb_documents"
 )
@@ -54,13 +49,11 @@ def _row_to_metadata(row) -> DocumentMetadata:
 
 
 class DocumentRepository:
-    """tb_documents + tb_document_events CRUD Repository."""
+    """tb_documents + tb_document_events CRUD 저장소."""
 
     def __init__(self):
         self.db = get_database_manager()
         logger.debug("DocumentRepository initialized")
-
-    # ── tb_documents 생성 ────────────────────────────────────────────────────
 
     def store(self, metadata: DocumentMetadata) -> bool:
         """문서 메타데이터를 tb_documents에 INSERT한다."""
@@ -107,8 +100,6 @@ class DocumentRepository:
         except Exception as e:
             logger.error("Document store failed: %s", e)
             return False
-
-    # ── 조회 ─────────────────────────────────────────────────────────────────
 
     def get_by_id(self, document_id: str, include_deleted: bool = False) -> Optional[DocumentMetadata]:
         where = "WHERE document_id = %s" + ("" if include_deleted else " AND deleted_at IS NULL")
@@ -161,14 +152,11 @@ class DocumentRepository:
                 "uploaded_by": r["uploaded_by"],
                 "created_at": r["created_at"],
                 "updated_at": r["updated_at"],
-                # 2026.10.19 추가 - 모델명·현재 버전
                 "product_model": r["product_model"],
                 "version_no": r["version_no"],
             }
             for r in rows
         ]
-
-    # ── 모델명 수정 ───────────────────────────────────────
 
     def update_product_model(
         self, document_id: str, product_model: str, actor_id: Optional[str] = None
@@ -208,8 +196,6 @@ class DocumentRepository:
             )
         return dict(result[0])
 
-    # ── 삭제 ─────────────────────────────────────────────────────────────────
-
     def soft_delete(self, document_id: str) -> bool:
         """논리 삭제: deleted_at 설정 + status='deleted'."""
         now = now_kst_iso()
@@ -218,8 +204,6 @@ class DocumentRepository:
             (now, now, document_id),
         )
         return affected > 0
-
-    # ── tb_document_events ────────────────────────────────────────────────────
 
     def record_event(self, event: DocumentEvent) -> bool:
         """문서 처리 이벤트 이력을 tb_document_events에 INSERT한다."""

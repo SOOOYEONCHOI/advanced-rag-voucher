@@ -1,4 +1,3 @@
-# 2026.12.07(sooyeon.choi) 추가 - 자체 검증 증빙용 Gold Set DS-01 질의 반복 실행 스크립트
 """Gold Set DS-01의 질의문을 운영 질의 API(POST /api/query/)로 N회 반복 실행한다.
 
 목적
@@ -43,7 +42,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--out", required=True, help="결과 저장 폴더")
     parser.add_argument("--collection", required=True, help="대화 주제 qdrant_name")
     parser.add_argument("--user", required=True, help="질의를 남길 계정(user_id)")
-    # 2026.12.07(sooyeon.choi) 수정 - localhost 가 이름 해석에 실패하는 컨테이너가 있어 127.0.0.1 로 고정
+    # localhost 가 이름 해석에 실패하는 컨테이너가 있어 127.0.0.1 로 고정
     parser.add_argument("--base-url", default="http://127.0.0.1:8081")
     parser.add_argument("--rounds", type=int, default=3, help="질의셋 반복 횟수")
     parser.add_argument("--timeout", type=float, default=300.0, help="질의 1건 타임아웃(초)")

@@ -1,9 +1,7 @@
-"""문서 버전·청크·사진 배치·흐름도 기록 (2026.10.16 Phase 2, Alembic 0003).
+"""문서 버전·청크·사진 배치·흐름도 기록.
 
-설계: docs/design/reports/phase-2-plan.md
-- 적재 1회 = 버전 1행(현재는 v1·active) + 청크 N행(Qdrant 포인트와 1:1) + 청크↔사진 연결 + 흐름도.
+- 적재 1회 = 버전 1행 + 청크 N행(Qdrant 포인트와 1:1) + 청크↔사진 연결 + 흐름도.
 - 모든 쓰기는 호출자가 연 트랜잭션(``DatabaseManager.get_connection``) 안에서 문서 행 저장과 함께 실행된다.
-  (이전 계보의 같은 이름 파일은 doc_key 자동 개정 판단을 포함해 D-01과 맞지 않아 새로 썼다.)
 """
 from __future__ import annotations
 
@@ -29,7 +27,7 @@ _RESOURCE_COLUMNS = (
 )
 
 
-# 2026.11.06(sooyeon.choi) 수정 - 복원 전환 조건 불일치(코드는 API·작업 오류 코드와 같음)
+# 복원 전환 조건 불일치(코드는 API·작업 오류 코드와 같음)
 class RestoreStateError(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -40,18 +38,14 @@ class IngestRecordRepository:
     def __init__(self, db: Optional[DatabaseManager] = None) -> None:
         self.db = db or get_database_manager()
 
-    # ── 문서 보조 정보 ───────────────────────────────────────────────────────
-
     def update_document_info(self, document_id: str, *, doc_key: Optional[str], product_model: Optional[str]) -> None:
         self.db.execute_update(
             "UPDATE tb_documents SET doc_key = %s, product_model = %s, active_activated_at = now() WHERE document_id = %s",
             (doc_key, product_model or None, document_id),
         )
 
-    # ── 버전 ─────────────────────────────────────────────────────────
-
     def create_active_version(self, document_id: str, version_no: int, **fields: Any) -> None:
-        """버전 행을 active로 만든다. 개정본 전환(이전 active → retired)은 Phase 3."""
+        """버전 행을 active로 만든다."""
         self.db.execute_update(
             """INSERT INTO tb_document_versions (
                    document_id, version_no, status, activated_at, processing_engine, file_sha256,
@@ -74,11 +68,11 @@ class IngestRecordRepository:
 
     def retire_document_versions(self, document_id: str) -> int:
         """문서 삭제(soft delete) 시 버전을 retired로 둔다(감사용 행은 남김)."""
-        # 2026.10.19 수정 - 문서 삭제는 모든 포인트를 지우므로 정리 완료 시각도 함께 기록
+        # 문서 삭제는 모든 포인트를 지우므로 정리 완료 시각도 함께 기록
         return self.db.execute_update(
             "UPDATE tb_document_versions SET status = 'retired', retired_at = coalesce(retired_at, now()), "
             "vectors_purged_at = coalesce(vectors_purged_at, now()), "
-            "vector_storage_state = 'missing' "  # 2026.11.06(sooyeon.choi) 수정 - 보관 상태도 함께 기록
+            "vector_storage_state = 'missing' "  # 보관 상태도 함께 기록
             "WHERE document_id = %s AND (status <> 'retired' OR vectors_purged_at IS NULL)",
             (document_id,),
         )
@@ -88,7 +82,7 @@ class IngestRecordRepository:
     #   실패하면 failed. 처리 중 버전은 문서마다 1개(uq_doc_versions_in_progress).
 
     def lock_document(self, document_id: str) -> None:
-        """같은 문서의 버전 접수·전환을 직렬화한다(트랜잭션 끝까지 유지, D-01 pg_advisory_xact_lock)."""
+        """같은 문서의 버전 접수·전환을 직렬화한다(트랜잭션 끝까지 유지, pg_advisory_xact_lock)."""
         self.db.execute_query("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"doc-version:{document_id}",))
 
     def in_progress_version(self, document_id: str) -> Optional[dict[str, Any]]:
@@ -134,7 +128,7 @@ class IngestRecordRepository:
         """처리 중 버전의 상태를 바꾼다(active·retired 행은 건드리지 않음)."""
         purged_sql = ""
         if vectors_purged is True:
-            # 2026.11.06(sooyeon.choi) 수정 - 포인트를 지웠으면 보관 상태도 missing
+            # 포인트를 지웠으면 보관 상태도 missing
             purged_sql = ", vectors_purged_at = coalesce(vectors_purged_at, now()), vector_storage_state = 'missing'"
         elif vectors_purged is False:
             purged_sql = ", vectors_purged_at = NULL"
@@ -165,7 +159,7 @@ class IngestRecordRepository:
         )
         if not doc:
             raise RuntimeError("새 버전을 등록할 문서가 없거나 삭제되었습니다.")
-        previous_version_no = doc[0][0]  # 2026.11.06(sooyeon.choi) 수정 - 적용 이력(from_version_no)용
+        previous_version_no = doc[0][0]  # 적용 이력(from_version_no)용
         state = self.db.execute_query(
             "SELECT status FROM tb_document_versions WHERE document_id = %s AND version_no = %s FOR UPDATE",
             (document_id, version_no),
@@ -207,7 +201,7 @@ class IngestRecordRepository:
                 fields.get("parser_type"), fields.get("total_pages"), fields.get("chunk_count"), document_id,
             ),
         )
-        # 2026.11.06(sooyeon.choi) 수정 - 이 버전 작업의 점유 표식 해제(자기 소유만)
+        # 이 버전 작업의 점유 표식 해제(자기 소유만)
         self.db.execute_update(
             "UPDATE tb_documents SET pending_job_id = NULL WHERE document_id = %s AND pending_job_id = "
             "(SELECT job_id FROM tb_document_versions WHERE document_id = %s AND version_no = %s)",
@@ -225,7 +219,7 @@ class IngestRecordRepository:
             (document_id,),
         )
 
-    # 2026.11.06(sooyeon.choi) 수정 - 특정 비활성 버전 하나의 포인트를 지운 뒤 호출(보존 OFF의 즉시 정리)
+    # 특정 비활성 버전 하나의 포인트를 지운 뒤 호출(보존 OFF의 즉시 정리)
     def mark_version_purged(self, document_id: str, version_no: int) -> int:
         return self.db.execute_update(
             """UPDATE tb_document_versions v SET vectors_purged_at = coalesce(v.vectors_purged_at, now()),
@@ -246,12 +240,11 @@ class IngestRecordRepository:
                WHERE v.version_no <> d.version_no AND v.status IN ('retired', 'failed')
                  AND v.vectors_purged_at IS NULL
                  AND (v.status = 'failed' OR v.vector_storage_state <> 'available')"""
-            # 2026.11.06(sooyeon.choi) 수정 - 봉인된(available) 정상 버전은 주기 정리에서 제외(보존 데이터 보호)
+            # 봉인된(available) 정상 버전은 주기 정리에서 제외(보존 데이터 보호)
         )
         return [(r[0], int(r[1]), r[2]) for r in rows]
 
     def list_versions(self, document_id: str) -> list[dict[str, Any]]:
-        # 2026.11.06(sooyeon.choi) 수정 - 복원 가능 여부 판정용 컬럼·등록자 이름 추가
         rows = self.db.execute_query(
             """SELECT v.version_no, v.status, v.original_filename, v.file_size, v.file_format, v.parser_type,
                       v.processing_engine, v.total_pages, v.chunk_count, v.uploaded_by, v.job_id,
@@ -268,7 +261,7 @@ class IngestRecordRepository:
         )
         return [dict(r) for r in rows]
 
-    # ── 이전 버전 복원·적용 이력·점유 표식 (2026.11.06(sooyeon.choi) 수정 - UI-12 R1-5, 설계 v1.1 5·6절) ──
+    # ── 이전 버전 복원·적용 이력·점유 표식 ──
 
     def pending_job_id(self, document_id: str) -> Optional[str]:
         rows = self.db.execute_query("SELECT pending_job_id FROM tb_documents WHERE document_id = %s", (document_id,))
@@ -450,8 +443,6 @@ class IngestRecordRepository:
         )
         return [dict(r) for r in rows]
 
-    # ── 청크 ─────────────────────────────────────────────────────────
-
     def insert_chunks(self, rows: Iterable[dict[str, Any]]) -> int:
         params = [
             tuple(_dump(row.get(c) or {}) if c == "meta_json" else row.get(c) for c in _CHUNK_COLUMNS)
@@ -470,8 +461,6 @@ class IngestRecordRepository:
         self.db.execute_update("DELETE FROM tb_flow_graphs WHERE document_id = %s", (document_id,))
         return deleted
 
-    # ── 청크↔사진 ───────────────────────────────────────────────────
-
     def insert_chunk_resources(self, links: Iterable[tuple[str, str, int]]) -> int:
         """(chunk_id, resource_id, sort_order). 확정 리소스가 없는 연결은 건너뛴다(FK)."""
         params = list(links)
@@ -483,8 +472,6 @@ class IngestRecordRepository:
                ON CONFLICT DO NOTHING""",
             [(chunk_id, resource_id, order, resource_id) for chunk_id, resource_id, order in params],
         )
-
-    # ── 사진 배치 (excel_ingest 경로) ───────────────────────────────────
 
     def insert_resources(self, rows: Iterable[dict[str, Any]]) -> int:
         params = [
@@ -498,8 +485,6 @@ class IngestRecordRepository:
             f"VALUES ({', '.join('%s' for _ in _RESOURCE_COLUMNS)})",
             params,
         )
-
-    # ── 흐름도 ─────────────────────────────────────────────────────
 
     def insert_flow_graphs(self, document_id: str, version_no: int, graphs: Iterable[dict[str, Any]]) -> int:
         params = [
@@ -518,8 +503,6 @@ class IngestRecordRepository:
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             params,
         )
-
-    # ── 조회 (검증·테스트·문서 상세) ─────────────────────────────────────────
 
     def count_by_document(self, document_id: str) -> dict[str, int]:
         row = self.db.execute_query(

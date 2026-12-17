@@ -1,8 +1,7 @@
-# 2026.11.18(sooyeon.choi) 추가 - 시험 대응 일괄 질의 API (설계 6.1~6.6, R8-7, N-4)
 """질의 파일 업로드 → 순차 실행 → 진행 조회 → 결과 CSV/xlsx 다운로드 → 정답 근거 대조·Recall@10.
 
-- 모두 관리자 인증(get_current_admin). 설정 eval_batch_query_enabled=false면 404(F-17).
-- 질의는 작업 등록 관리자 계정으로 RAGService.query()를 실행한다(F-02, F-15).
+- 모두 관리자 인증(get_current_admin). 설정 eval_batch_query_enabled=false면 404.
+- 질의는 작업 등록 관리자 계정으로 RAGService.query()를 실행한다.
 """
 
 import time
@@ -77,16 +76,16 @@ def _get_job_or_404(repo: EvalBatchRepository, job_id: int) -> Dict[str, Any]:
 
 
 def _doc_version_changed(repo: EvalBatchRepository, job: Dict[str, Any]) -> bool:
-    """등록 시점 문서 버전과 지금이 다른지(F-18)."""
+    """등록 시점 문서 버전과 지금이 다른지 확인한다."""
     return repo.collection_doc_versions(job["collection_name"]) != (job.get("doc_versions_json") or {})
 
 
-# 2026.11.18(sooyeon.choi) 추가 - 정답 확정 후 Recall@k(기본: 재랭킹 전 상위 10, F-08) 계산
+# 정답 확정 후 Recall@k(기본: 재랭킹 전 상위 10) 계산
 def _recall(repo: EvalBatchRepository, job: Dict[str, Any], basis: str = "retrieved", k: int = 10) -> Optional[Dict[str, Any]]:
     if job.get("gold_status") != "confirmed":
         return None
     gold_rows = repo.list_gold(job["job_id"])
-    # 2026.11.19(sooyeon.choi) 수정 - 정답 청크(포인트 ID)의 문서 버전은 DB에서 조회
+    # 정답 청크(포인트 ID)의 문서 버전은 DB에서 조회
     gold_ids = sorted({cid for row in gold_rows for cid in (row.get("confirmed_ids") or [])})
     return compute_recall(
         repo.list_items(job["job_id"]), gold_rows,
@@ -135,7 +134,7 @@ def _job_view(repo: EvalBatchRepository, job: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-# ── 6.1 작업 등록 ───────────────────────────────────────────────────────────
+# ── 작업 등록 ───────────────────────────────────────────────────────────
 
 @router.post("", status_code=202)
 async def create_batch_job(
@@ -190,7 +189,7 @@ async def create_batch_job(
     }
 
 
-# ── 6.2 진행 조회 · 6.3 목록 ────────────────────────────────────────────────
+# ── 진행 조회 · 목록 ────────────────────────────────────────────────
 
 @router.get("")
 async def list_batch_jobs(
@@ -206,7 +205,7 @@ async def get_batch_job(job_id: int, _: dict = Depends(get_current_admin)):
     return _job_view(repo, _get_job_or_404(repo, job_id))
 
 
-# ── 6.4 취소 · 6.5 삭제 ─────────────────────────────────────────────────────
+# ── 취소 · 삭제 ─────────────────────────────────────────────────────
 
 @router.post("/{job_id}/cancel")
 async def cancel_batch_job(job_id: int, _: dict = Depends(get_current_admin)):
@@ -232,7 +231,7 @@ async def delete_batch_job(job_id: int, _: dict = Depends(get_current_admin)):
     return {"deleted": True}
 
 
-# ── 6.6 결과 다운로드 ───────────────────────────────────────────────────────
+# ── 결과 다운로드 ───────────────────────────────────────────────────────
 
 def _download(job: Dict[str, Any], content: bytes, ext: str, media_type: str) -> Response:
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
@@ -284,8 +283,8 @@ async def download_batch_results_xlsx(job_id: int, admin: dict = Depends(get_cur
     )
 
 
-# ── 6.7 정답 근거 대조 ──────────────────────────────────────────────────────
-# 2026.11.18(sooyeon.choi) 추가 - 정답 파일 → 자동 매칭 → 검토 Excel → 확정 → Recall@10
+# ── 정답 근거 대조 ──────────────────────────────────────────────────────
+# 정답 파일 → 자동 매칭 → 검토 Excel → 확정 → Recall@10
 
 async def _read_upload(file: UploadFile) -> bytes:
     limit = get_settings().eval_batch_upload_max_mb * 1024 * 1024
@@ -303,8 +302,8 @@ async def upload_batch_gold(
 ):
     """정답 파일(질의ID·근거순번·근거 문서명·근거 위치·근거 내용) 업로드 → 자동 매칭. 다시 올리면 덮어씀.
 
-    2026.11.19(sooyeon.choi) 추가 - '청크ID' 열이 있는 근거는 매칭 없이 확정한다.
-    모든 근거에 청크ID가 있으면 검토 단계 없이 바로 gold_status='confirmed'(시험 데이터셋 정답 근거 시트).
+        '청크ID' 열이 있는 근거는 매칭 없이 확정한다.
+        모든 근거에 청크ID가 있으면 검토 단계 없이 바로 gold_status='confirmed'(시험 데이터셋 정답 근거 시트).
     """
     repo = _repo()
     job = _get_job_or_404(repo, job_id)
@@ -332,7 +331,7 @@ async def upload_batch_gold(
         evidences, documents, repo.active_chunks(documents),
         float(get_settings().eval_batch_gold_match_threshold),
     )
-    # 2026.11.19(sooyeon.choi) 수정 - 청크ID 직접 지정 근거는 확정값 유지, 모두 직접 지정이면 바로 확정
+    # 청크ID 직접 지정 근거는 확정값 유지, 모두 직접 지정이면 바로 확정
     all_direct = all(row["match_status"] == "confirmed" for row in matched)
     gold_status = "confirmed" if all_direct else "matched"
     repo.replace_gold(

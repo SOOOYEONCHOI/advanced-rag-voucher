@@ -1,14 +1,8 @@
-"""
-RAG Query 파이프라인 그래프 빌더.
+"""RAG Query 파이프라인 그래프 빌더.
 
-2026.05.04(sooyeon.choi) 수정 - route_strategy 노드 제거, 검색 전략을 항상 hybrid+BM42로 고정.
-  - 기존 11개 노드 → 10개 노드
-  - analyze_and_rewrite → build_metadata_filter 직결 (route_strategy 우회)
-2026.05.20(sooyeon.choi) 수정 - guardrail 노드 추가.
-  - 10개 노드 → 11개 노드
   - validate_input → guardrail → analyze_and_rewrite (rag_query 시)
   - validate_input → guardrail → build_response (차단 시)
-2026.10.19 수정 - 사진 답변: collect_answer_images 노드 추가(12개).
+  - analyze_and_rewrite → build_metadata_filter → retrieve → rerank
   - assemble_context → collect_answer_images → generate_answer
 """
 
@@ -36,7 +30,6 @@ from app.graphs.edges import (
     check_filter_error,
     check_validation,
     check_guardrail,
-    # 2026.07.16(sooyeon.choi) 추가 - 검색 시스템 오류 즉시 종료 분기
     check_retrieval,
     check_relevance,
     check_generation,
@@ -49,7 +42,6 @@ def build_rag_graph(deps: GraphDependencies | None = None):
     graph = StateGraph(PipelineState)
     deps = deps or default_graph_dependencies()
 
-    # ── 11개 노드 등록 ──
     graph.add_node("validate_input", partial(validate_input, deps=deps))
     graph.add_node("guardrail", partial(guardrail, deps=deps))
     graph.add_node("analyze_and_rewrite", partial(analyze_and_rewrite, deps=deps))
@@ -57,7 +49,6 @@ def build_rag_graph(deps: GraphDependencies | None = None):
     graph.add_node("retrieve", partial(retrieve, deps=deps))
     graph.add_node("rerank", partial(rerank, deps=deps))
     graph.add_node("assemble_context", partial(assemble_context, deps=deps))
-    # 2026.10.19 추가 - 사진 답변
     graph.add_node("collect_answer_images", partial(collect_answer_images, deps=deps))
     graph.add_node("generate_answer", partial(generate_answer, deps=deps))
     graph.add_node("format_citations", partial(format_citations, deps=deps))
@@ -85,8 +76,7 @@ def build_rag_graph(deps: GraphDependencies | None = None):
         "retrieve": "retrieve",
         "build_response": "build_response",
     })
-    # 2026.07.16(sooyeon.choi) 수정 - retrieve 시스템 오류(타임아웃/컬렉션 오류/Qdrant 장애)는
-    #   재시도 없이 즉시 종료. 기존 무조건 edge에서 조건 분기로 전환.
+    # retrieve 시스템 오류(타임아웃/컬렉션 오류/Qdrant 장애)는 재시도 없이 즉시 종료.
     graph.add_conditional_edges("retrieve", check_retrieval, {
         "rerank": "rerank",
         "build_response": "build_response",

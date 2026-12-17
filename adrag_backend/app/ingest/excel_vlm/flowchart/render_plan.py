@@ -1,7 +1,7 @@
-"""흐름도 렌더링 범위·나누기 계획 (2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강, R3-4).
+"""흐름도 렌더링 범위·나누기 계획.
 
 - 범위: A열 ~ 노드 오른쪽 끝 열, 표 머리글 행 ~ 마지막 공정단계(또는 노드) 행. 공정단계 번호·이름 열(흐름도 왼쪽)이
-  보여야 VLM이 노드↔단계를 맞출 수 있다. 흐름도 오른쪽 작업 내용 열은 넣지 않는다(설계 v0.2 §7).
+  보여야 VLM이 노드↔단계를 맞출 수 있다. 흐름도 오른쪽 작업 내용 열은 넣지 않는다.
 - 나누기는 전체 이미지를 잘라 한다(``app.ingest.excel_vlm.render.split_image``).
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ def render_range(section: dict[str, Any], graph: dict[str, Any]) -> str | None:
     return f"A{top}:{col_letter(right)}{bottom}"
 
 
-# 2026.11.26(sooyeon.choi) 추가 - 흐름도 그림(FLOWCHART_IMAGE_ENABLED): 답변 사진용 구역 나누기
+# 흐름도 그림(FLOWCHART_IMAGE_ENABLED): 답변 사진용 구역 나누기
 _XDR = "{http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing}"
 
 

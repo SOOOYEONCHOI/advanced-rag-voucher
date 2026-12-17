@@ -27,7 +27,7 @@ class LlmModel:
 
 
 class ModelRepository:
-    """Repository for tb_llm_models CRUD operations."""
+    """tb_llm_models CRUD 저장소."""
 
     def __init__(self):
         self.db = get_database_manager()
@@ -43,8 +43,6 @@ class ModelRepository:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
-
-    # ── 조회 ──────────────────────────────────────────────────────────────────
 
     def get_all(self) -> List[LlmModel]:
         """전체 모델 목록 (관리자용, 비활성 포함)."""
@@ -66,8 +64,6 @@ class ModelRepository:
         )
         return self._row_to_model(rows[0]) if rows else None
 
-    # ── 생성 ──────────────────────────────────────────────────────────────────
-
     def create(
         self,
         model_id: str,
@@ -87,8 +83,6 @@ class ModelRepository:
             (model_id, model_name, provider, bool(requires_api_key), bool(is_enabled), sort_order, now, now),
         )
         return self.get_by_id(model_id)
-
-    # ── 수정 ──────────────────────────────────────────────────────────────────
 
     def update(
         self,
@@ -126,8 +120,6 @@ class ModelRepository:
             ),
         )
         return self.get_by_id(model_id)
-
-    # ── 삭제 ──────────────────────────────────────────────────────────────────
 
     def delete(self, model_id: str) -> bool:
         affected = self.db.execute_update(

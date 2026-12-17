@@ -17,7 +17,7 @@ class DatasetCreateRequest(BaseModel):
     # gen_config 예: {"target_count": 50, "max_per_doc": 5, "min_chunk_chars": 200,
     #                "sampling_seed": 42,
     #                "type_ratio": {"factual": 5, "procedural": 3, "comparative": 1, "multihop": 1}}
-    # 2026.11.19(sooyeon.choi) 추가 - 단일 출처 생성(유형 구분 없음)
+    # 단일 출처 생성(유형 구분 없음)
     #   {"generation_mode": "law_article" | "single_section" (기본 "typed"),
     #    "target_count": 60, "include_annex": false, "article_ref_ratio": 0.3,
     #    "max_questions_per_chunk": 2, "query_id_prefix": "산안", "llm_model": "gemma-4-31B-it-FP8"}
@@ -26,7 +26,7 @@ class DatasetCreateRequest(BaseModel):
 class QaItemUpdateRequest(BaseModel):
     question: Optional[str] = None
     gold_answer: Optional[str] = None
-    # 2026.12.04(sooyeon.choi) 수정 - 근거 청크 개수 상한. 본문(gold_chunk_texts)은 요청에서 받지 않고
+    # 근거 청크 개수 상한. 본문(gold_chunk_texts)은 요청에서 받지 않고
     #   서버가 청크ID로 다시 읽어 채운다
     gold_chunk_ids: Optional[List[str]] = Field(default=None, max_length=50)
     gold_document_ids: Optional[List[str]] = Field(default=None, max_length=50)
@@ -42,7 +42,7 @@ class BulkReviewRequest(BaseModel):
     action: Literal["approve", "reject"]
 
 
-# 2026.11.26 추가 - 검수 상태 되돌리기(반려 실행 취소 등). 문항 내용은 바꾸지 않는다.
+# 검수 상태 되돌리기(반려 실행 취소 등). 문항 내용은 바꾸지 않는다.
 class ReviewStatusRequest(BaseModel):
     review_status: Literal["pending", "approved", "edited", "rejected"]
 
@@ -51,13 +51,13 @@ class FinalizeRequest(BaseModel):
     note: str = ""
 
 
-# 2026.11.20(sooyeon.choi) 수정 - 합본 데이터셋 생성(확정 데이터셋 2개 이상, 고른 순서대로 이어 붙임)
+# 합본 데이터셋 생성(확정 데이터셋 2개 이상, 고른 순서대로 이어 붙임)
 class DatasetMergeRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     dataset_ids: List[int] = Field(min_length=2, max_length=10)
 
 
-# 2026.11.23(sooyeon.choi) 추가 - 질의ID 접두어 변경(확정 데이터셋 포함, 빈 값이면 기본 'Q')
+# 질의ID 접두어 변경(확정 데이터셋 포함, 빈 값이면 기본 'Q')
 class DatasetQueryIdPrefixRequest(BaseModel):
     query_id_prefix: str = Field(default="", max_length=100)
 
@@ -116,6 +116,6 @@ class RunCreateRequest(BaseModel):
 # ── 평가 전용 설정 ───────────────────────────────────────────────────────────
 
 class EvalOpenAIKeyRequest(BaseModel):
-    # 2026.07.24(sychoi) 추가 - 평가 전용 OpenAI 키 1회 저장(관리자 계정 단위)
+    # 평가 전용 OpenAI 키 1회 저장(관리자 계정 단위)
     openai_api_key: str = Field(..., min_length=1)
 

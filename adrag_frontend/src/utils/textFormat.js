@@ -140,6 +140,16 @@ export const renderInlineCitations = (text, citations = [], renderPending = fals
   return output.innerHTML;
 };
 
+// 엑셀 출처 범위를 화면용으로 바꾼다. 행 범위("13:13", "5:12")는 "13행"·"5~12행", 셀 범위("B5:F9")는 그대로 둔다.
+// 저장값("시작:끝")은 시트 미리보기·사진 보충 조회가 그대로 쓰므로 표시할 때만 바꾼다.
+export const formatSourceRange = (range) => {
+  const text = String(range ?? '').trim();
+  const match = text.match(/^(\d+)\s*:\s*(\d+)$/);
+  if (!match) return text;
+  const [start, end] = [Number(match[1]), Number(match[2])].sort((a, b) => a - b);
+  return start === end ? `${start}행` : `${start}~${end}행`;
+};
+
 export const formatFileSize = (bytes) => {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';

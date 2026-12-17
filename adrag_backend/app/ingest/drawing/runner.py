@@ -1,4 +1,4 @@
-"""도면 처리 단계 실행 — 변환·추출·이미지 (2026.11.12(sooyeon.choi) 도면 파싱 기능 추가).
+"""도면 처리 단계 실행: 변환·추출·이미지.
 
 적재 파이프라인의 단계(drawing_convert → drawing_extract → drawing_render)가 하나씩 호출한다.
 단계 결과 파일(변환 DXF·IR)은 버전 폴더의 derived/에 남겨 재시도 때 앞 단계를 다시 하지 않는다.

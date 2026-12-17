@@ -1,9 +1,8 @@
-"""LLM 어댑터 — 로컬 vLLM + OpenAI 이중 백엔드 (LLMPort 구현).
+"""LLM 어댑터: 로컬 vLLM + OpenAI 이중 백엔드(LLMPort 구현).
 
-- backend="vllm"  : 기존 LLMClient (기본은 챗봇 LLM, 무료) — 테스트셋 생성·1차 대량 평가
-                    2026.11.18(sooyeon.choi) 수정 - vllm_api_url·vllm_model로 다른 vLLM 모델 지정 가능
-- backend="openai": OpenAILLMClient — 정밀 judge (API 키는 호출 시 주입)
-(reference app/evaluation/adapters/llm_adapter.py 이식 — import 경로만 변경)
+- backend="vllm"  : LLMClient(기본은 챗봇 LLM) — 테스트셋 생성·1차 대량 평가.
+                    vllm_api_url·vllm_model로 다른 vLLM 모델을 지정할 수 있다
+- backend="openai": OpenAILLMClient — 정밀 judge(API 키는 호출 시 주입)
 """
 
 from typing import Dict, List, Optional, Tuple
@@ -13,7 +12,7 @@ from app.clients.openai_client import OpenAILLMClient
 from app.core.config import get_settings
 
 _vllm_client: LLMClient | None = None
-# 2026.11.18(sooyeon.choi) 추가 - 데이터셋 생성 모델 선택용 (주소, 모델명)별 클라이언트
+# 데이터셋 생성 모델 선택용 (주소, 모델명)별 클라이언트
 _vllm_clients_by_target: Dict[Tuple[str, str], LLMClient] = {}
 
 
@@ -44,7 +43,7 @@ class EvalLLM:
     ) -> None:
         self._openai_api_key = openai_api_key
         self._openai_model = openai_model
-        # 2026.11.18(sooyeon.choi) 추가 - 비우면 챗봇 기본 LLM(VLLM_API_URL·VLLM_MODEL_NAME)
+        # 비우면 챗봇 기본 LLM(VLLM_API_URL·VLLM_MODEL_NAME)
         self._vllm_api_url = vllm_api_url
         self._vllm_model = vllm_model
 

@@ -1,4 +1,4 @@
-"""Dependencies injected into compiled RAG graph nodes."""
+"""컴파일된 RAG 그래프 노드에 주입하는 의존성."""
 
 from dataclasses import dataclass
 

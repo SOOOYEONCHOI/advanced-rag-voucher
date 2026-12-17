@@ -1,4 +1,3 @@
-# 2026.11.18(sooyeon.choi) 추가 - 정답 근거 자동 매칭 (설계 7장, F-10·F-11, REQ-B-09)
 """시험기관 정답(근거 문서명·위치·내용) → 우리 청크 ID 후보.
 
 절차
@@ -21,7 +20,7 @@ GOLD_SEQ_ALIASES = ("근거순번", "순번", "evidence_seq", "seq")
 GOLD_DOC_ALIASES = ("근거문서명", "근거문서", "문서명", "source_doc", "document", "doc")
 GOLD_LOC_ALIASES = ("근거위치", "위치", "출처", "source_loc", "location")
 GOLD_TEXT_ALIASES = ("근거내용", "근거", "내용", "evidence", "evidence_text", "text")
-# 2026.11.19(sooyeon.choi) 추가 - 시험 데이터셋(정답 근거 시트) 호환: 청크ID가 있으면 자동 매칭 없이 바로 확정
+# 시험 데이터셋(정답 근거 시트) 호환: 청크ID가 있으면 자동 매칭 없이 바로 확정
 GOLD_IDS_ALIASES = ("청크id", "정답청크id", "근거청크id", "확정청크id", "chunk_id", "chunk_ids", "chunkid")
 GOLD_ARTICLE_ALIASES = ("근거조항", "조항", "article")
 GOLD_PAGE_ALIASES = ("페이지", "page", "쪽")
@@ -168,8 +167,6 @@ def match_evidence(
     }
 
 
-# ── 정답 파일 읽기 ───────────────────────────────────────────────────────────
-
 def _find(headers: Sequence[str], aliases: Sequence[str]) -> Optional[int]:
     normalized = ["".join(str(h or "").split()).lower() for h in headers]
     for alias in aliases:
@@ -187,10 +184,10 @@ def _cell(value: Any) -> str:
 
 
 def read_gold_file(filename: str, content: bytes, known_keys: Sequence[str]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """정답 파일(설계 7.1) → (근거 행, 오류 행). 질의ID는 작업에 있는 것만 허용."""
+    """정답 파일 → (근거 행, 오류 행). 질의ID는 작업에 있는 것만 허용."""
     from app.evaluation.batch.recall import parse_chunk_ids
 
-    rows = read_table(filename, content, sheet_name="정답 근거")  # 2026.11.19(sooyeon.choi) 수정 - 시험 데이터셋 시트 우선
+    rows = read_table(filename, content, sheet_name="정답 근거")  # 시험 데이터셋 시트 우선
     if not rows:
         raise QueryFileError("빈 파일입니다")
     headers = [_cell(h) for h in rows[0]]
@@ -200,7 +197,6 @@ def read_gold_file(filename: str, content: bytes, known_keys: Sequence[str]) -> 
         "doc": _find(headers, GOLD_DOC_ALIASES),
         "loc": _find(headers, GOLD_LOC_ALIASES),
         "text": _find(headers, GOLD_TEXT_ALIASES),
-        # 2026.11.19(sooyeon.choi) 추가
         "ids": _find(headers, GOLD_IDS_ALIASES),
         "article": _find(headers, GOLD_ARTICLE_ALIASES),
         "page": _find(headers, GOLD_PAGE_ALIASES),
@@ -247,7 +243,7 @@ def read_gold_file(filename: str, content: bytes, known_keys: Sequence[str]) -> 
             errors.append({"row": row_no, "column": "근거순번", "reason": f"중복({seen[(key, seq)]}행과 같음)"})
             continue
         seen[(key, seq)] = row_no
-        # 2026.11.19(sooyeon.choi) 추가 - 위치 열이 없으면 '근거 조항 · p.페이지'로 만든다
+        # 위치 열이 없으면 '근거 조항 · p.페이지'로 만든다
         location = get("loc") or " · ".join(
             part for part in (get("article"), f"p.{get('page')}" if get("page") else "") if part
         )
@@ -275,7 +271,7 @@ def match_all(
         chunks_by_doc.setdefault(chunk["document_id"], []).append(chunk)
     output = []
     for ev in evidences:
-        # 2026.11.19(sooyeon.choi) 추가 - 청크ID가 주어진 근거는 매칭 없이 확정(시험 정답 데이터)
+        # 청크ID가 주어진 근거는 매칭 없이 확정(시험 정답 데이터)
         if ev.get("chunk_ids"):
             output.append({
                 **ev,
@@ -291,8 +287,7 @@ def match_all(
     return output
 
 
-# ── 검토 Excel 읽기 (설계 6.7 gold-review 업로드) ────────────────────────────
-# 2026.11.18(sooyeon.choi) 추가
+# ── 검토 Excel 읽기(gold-review 업로드) ────────────────────────────
 
 _EXCLUDE_MARKS = {"y", "yes", "o", "1", "true", "예", "제외", "v"}
 

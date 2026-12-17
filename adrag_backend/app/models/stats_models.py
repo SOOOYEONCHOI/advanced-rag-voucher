@@ -1,6 +1,4 @@
-"""Statistics API common models."""
-
-# 2026.06.19(sooyeon.choi) 추가 - 통계 API 공통 기간·지표·페이지 응답 모델
+"""통계 API 공통 모델."""
 
 from typing import List, Literal, Optional
 
@@ -72,7 +70,7 @@ class Pagination(BaseModel):
     total_pages: int = Field(ge=0)
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 사용자 통계 대시보드 응답 모델
+# 사용자 통계 대시보드 응답 모델
 class ActiveDaysMetric(BaseModel):
     value: int
     period_days: int
@@ -139,7 +137,7 @@ class FlaggedQueryListResponse(BaseModel):
     items: List[FlaggedQueryItem]
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 관리자 기본 통계 대시보드 응답 모델
+# 관리자 기본 통계 대시보드 응답 모델
 class AdminSummaryResponse(BaseModel):
     period: StatsPeriod
     query_count: CountMetric
@@ -152,7 +150,7 @@ class AdminFlaggedQueryItem(FlaggedQueryItem):
     user_id: str
     user_name: Optional[str] = None
     department: str
-    # 2026.11.05(woojin.jung) 추가 - 부정 피드백 사유 코드·의견
+    # 부정 피드백 사유 코드·의견
     feedback_reasons: List[str] = []
     feedback_comment: Optional[str] = None
 
@@ -162,7 +160,7 @@ class AdminFlaggedQueryListResponse(BaseModel):
     pagination: Pagination
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 관리자 조직 통계 응답 모델
+# 관리자 조직 통계 응답 모델
 class DepartmentUsageItem(BaseModel):
     department: str
     query_count: int
@@ -207,7 +205,7 @@ class TopUserListResponse(BaseModel):
     items: List[TopUserItem]
 
 
-# 2026.06.19(sooyeon.choi) 추가 - 관리자 문서 상태 응답·수정 모델
+# 관리자 문서 상태 응답·수정 모델
 DocumentHealthStatus = Literal["uncited", "review_overdue", "review_overdue_and_uncited"]
 
 

@@ -45,7 +45,6 @@ def test_manual_selection_bypasses_detectors(monkeypatch):
         extension="pdf",
         sample_text="text",
         first_page_text="text",
-        is_spreadsheet=False,
         sample_document_count=1,
     )
     assert decision.effective_doc_type == "manual"

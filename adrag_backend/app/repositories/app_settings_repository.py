@@ -1,4 +1,4 @@
-"""Repository for administrator-controlled runtime tuning settings."""
+"""관리자가 조정하는 런타임 튜닝 설정 저장소."""
 
 import json
 from typing import Any, Dict
@@ -21,7 +21,7 @@ SETTING_TYPES = {
     "soft_boost_intent": "float",
     "menu_hint_terms": "json",
     "narrative_hint_terms": "json",
-    # 2026.12.16(sooyeon.choi) 삭제 - embedding/vector_store/reranker_provider(구현이 하나뿐인 내부 기본값)
+    # embedding/vector_store/reranker_provider(구현이 하나뿐인 내부 기본값)
 }
 
 
@@ -33,7 +33,7 @@ class AppSettingsRepository:
         rows = self.db.execute_query(
             "SELECT setting_key, setting_value, value_type FROM tb_app_settings"
         )
-        # 2026.12.16(sooyeon.choi) 수정 - 허용 키(SETTING_TYPES)만 반영. 이전에 저장된 삭제 키 행은 무시한다
+        # 허용 키(SETTING_TYPES)만 반영. 이전에 저장된 삭제 키 행은 무시한다
         return {
             row["setting_key"]: _decode(row["setting_value"], row["value_type"])
             for row in rows

@@ -1,7 +1,6 @@
-# 2026.11.18(sooyeon.choi) 추가 - 시험 대응 일괄 질의 저장소 (tb_eval_batch_jobs·tb_eval_batch_items)
 """일괄 질의 작업·질의별 결과 저장소.
 
-설계: docs/design/reports/eval-batch-query-design-v1.0.md 3장 (R8-7, N-4)
+설계: docs/design/reports/eval-batch-query-design-v1.0.md
 - JSON 열은 문자열로 넣고(``?::jsonb``) 읽을 때는 JSON 문자열로 돌아온다(DatabaseManager 규칙).
 - 작업 상태 전이: pending → running → completed / failed / cancelled.
 """
@@ -34,8 +33,6 @@ def _loads(row: Dict[str, Any], fields: Sequence[str]) -> Dict[str, Any]:
 class EvalBatchRepository:
     def __init__(self):
         self._db = get_database_manager()
-
-    # ── 작업 ──────────────────────────────────────────────────────────────
 
     def create_job(
         self,
@@ -92,7 +89,7 @@ class EvalBatchRepository:
         return int(rows[0]["cnt"]) if rows else 0
 
     def claim_next_pending(self) -> Optional[int]:
-        """대기 작업 1개를 running으로 바꾸고 job_id를 반환한다(동시에 도는 작업은 1개, F-03)."""
+        """대기 작업 1개를 running으로 바꾸고 job_id를 반환한다(동시에 도는 작업은 1개)."""
         with self._db.get_connection() as conn:
             # 워커 프로세스가 여럿이어도 꺼내기를 직렬화해 running 작업이 2개가 되지 않게 한다(트랜잭션 종료 시 해제)
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (_CLAIM_LOCK_KEY,))
@@ -145,8 +142,6 @@ class EvalBatchRepository:
 
     def delete_job(self, job_id: int) -> int:
         return self._db.execute_update("DELETE FROM tb_eval_batch_jobs WHERE job_id = %s", (job_id,))
-
-    # ── 질의별 결과 ───────────────────────────────────────────────────────
 
     def list_pending_items(self, job_id: int) -> List[Dict[str, Any]]:
         rows = self._db.execute_query(
@@ -209,7 +204,7 @@ class EvalBatchRepository:
         value = rows[0]["avg_ms"] if rows else None
         return float(value) if value is not None else None
 
-    # ── 문서 버전 스냅샷(F-18) ─────────────────────────────────────────────
+    # ── 문서 버전 스냅샷 ─────────────────────────────────────────────
 
     def collection_doc_versions(self, collection_name: str) -> Dict[str, int]:
         """컬렉션의 활성 문서별 현재 버전 번호 {document_id: version_no}."""
@@ -223,8 +218,7 @@ class EvalBatchRepository:
         )
         return {str(row["document_id"]): int(row["version_no"] or 0) for row in rows}
 
-    # ── 정답 근거 대조 (설계 6.7·7장) ───────────────────────────────────────
-    # 2026.11.18(sooyeon.choi) 추가
+    # ── 정답 근거 대조 ───────────────────────────────────────
 
     def list_query_keys(self, job_id: int) -> List[str]:
         rows = self._db.execute_query(
@@ -244,8 +238,8 @@ class EvalBatchRepository:
         )
         return [dict(row) for row in rows]
 
-    # 2026.11.19(sooyeon.choi) 수정 - 정답 청크ID = Qdrant 포인트 ID(tb_chunks.point_id).
-    #   검색 결과(retrieved/reranked_top_json)의 chunk_id가 포인트 ID라서 tb_chunks.chunk_id로는 대조되지 않았다.
+    # 정답 청크ID = Qdrant 포인트 ID(tb_chunks.point_id).
+    # 검색 결과(retrieved/reranked_top_json)의 chunk_id가 포인트 ID라서 tb_chunks.chunk_id로는 대조되지 않는다.
     def active_chunks(self, documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """문서별 활성 버전 청크(검색 대상과 같은 chunk_id = 포인트 ID)."""
         if not documents:
@@ -290,13 +284,13 @@ class EvalBatchRepository:
         return {row["chunk_id"]: dict(row) for row in rows}
 
     def chunk_versions(self, chunk_ids: Sequence[str]) -> Dict[str, tuple]:
-        """2026.11.19(sooyeon.choi) 추가 - 포인트 ID → (document_id, version_no). 정답 버전 불일치 확인용."""
+        """포인트 ID → (document_id, version_no). 정답 버전 불일치 확인용."""
         return {cid: (row["document_id"], int(row["version_no"])) for cid, row in self.chunks_by_ids(chunk_ids).items()}
 
     def replace_gold(self, job_id: int, rows: List[Dict[str, Any]], gold_status: str = "matched") -> None:
         """정답 근거를 통째로 바꾸고 gold_status='matched'(다시 올리면 덮어씀).
 
-        2026.11.19(sooyeon.choi) 수정 - 정답 파일에 청크ID가 모두 있으면 바로 'confirmed'.
+                정답 파일에 청크ID가 모두 있으면 바로 'confirmed'.
         """
         with self._db.get_connection() as conn:
             conn.execute("DELETE FROM tb_eval_batch_gold WHERE job_id = %s", (job_id,))

@@ -16,7 +16,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# 2026.10.28(woojin.jung) 추가 - 강조·인쇄영역 방식 변경 시 이전 PDF 캐시를 자동 무효화하는 버전
+# 강조·인쇄영역 방식 변경 시 이전 PDF 캐시를 자동 무효화하는 버전
 SHEET_PREVIEW_RENDERER_VERSION = "2026-10-28-v1"
 _cache_locks: dict[str, threading.Lock] = {}
 _cache_locks_guard = threading.Lock()
@@ -59,7 +59,7 @@ def _terminate_process(process: subprocess.Popen) -> None:
     process.wait(timeout=5)
 
 
-# 2026.10.28(woojin.jung) 추가 - 원본 변경·시트·범위·렌더러 버전을 반영한 충돌 없는 PDF 캐시 키 생성
+# 원본 변경·시트·범위·렌더러 버전을 반영한 충돌 없는 PDF 캐시 키 생성
 def _build_cache_key(source_path: Path, sheet_name: str, source_range: str) -> str:
     source_stat = source_path.stat()
     fingerprint = "\0".join(
@@ -98,7 +98,7 @@ def _read_cached_pdf(cache_path: Path, ttl_seconds: int) -> bytes | None:
         return None
 
 
-# 2026.10.28(woojin.jung) 추가 - TTL 만료 및 최대 용량 초과 캐시를 오래된 순서로 자동 정리
+# TTL 만료 및 최대 용량 초과 캐시를 오래된 순서로 자동 정리
 def _cleanup_preview_cache(cache_root: Path, ttl_seconds: int, max_bytes: int) -> None:
     now = time.time()
     entries: list[tuple[Path, os.stat_result]] = []
@@ -115,7 +115,7 @@ def _cleanup_preview_cache(cache_root: Path, ttl_seconds: int, max_bytes: int) -
             continue
 
     total_bytes = sum(candidate_stat.st_size for _, candidate_stat in entries)
-    # 2026.10.28(woojin.jung) 추가 - 설정 용량보다 작은 로컬 마운트에서도 최소 16MB 여유 공간 보존
+    # 설정 용량보다 작은 로컬 마운트에서도 최소 16MB 여유 공간 보존
     disk_usage = shutil.disk_usage(cache_root)
     disk_safe_max_bytes = total_bytes + max(0, disk_usage.free - 16 * 1024 * 1024)
     effective_max_bytes = min(max_bytes, disk_safe_max_bytes)
@@ -168,7 +168,7 @@ def _render_sheet_preview(
     if not Path(soffice_executable).is_file() and not shutil.which(soffice_executable):
         raise SheetPreviewError("LibreOffice 실행 파일을 찾을 수 없습니다.")
 
-    # 2026.10.28(woojin.jung) 수정 - 용량이 작은 호스트 공유 마운트에서는 작업 상태만 관리하고
+    # 용량이 작은 호스트 공유 마운트에서는 작업 상태만 관리하고
     # LibreOffice 원본 복사·프로필·PDF 출력은 충분한 공간의 컨테이너 로컬 임시 디스크에서 처리
     with tempfile.TemporaryDirectory(prefix="job-", dir=work_root), tempfile.TemporaryDirectory(
         prefix="sheet-preview-runtime-"
@@ -189,7 +189,7 @@ def _render_sheet_preview(
             "--profile", str(profile_dir),
             "--soffice", soffice_executable,
         ]
-        # 2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강: VLM 입력용 렌더링은 강조 도형을 넣지 않는다
+        # VLM 입력용 렌더링은 강조 도형을 넣지 않는다
         if not highlight:
             command.append("--no-highlight")
         process = subprocess.Popen(
@@ -217,7 +217,7 @@ def _render_sheet_preview(
         return output_path.read_bytes()
 
 
-# 2026.10.28(woojin.jung) 추가 - 작업별 임시 디렉터리와 별도 프로세스로 UNO 변환 장애를 FastAPI에서 격리
+# 작업별 임시 디렉터리와 별도 프로세스로 UNO 변환 장애를 FastAPI에서 격리
 def create_sheet_preview(
     source_path: Path,
     sheet_name: str,
@@ -232,13 +232,13 @@ def create_sheet_preview(
     cache_max_bytes: int,
 ) -> bytes:
     backend_root = Path(__file__).resolve().parents[2]
-    # 2026.10.28(woojin.jung) 추가 - 환경변수가 상대경로이면 백엔드 루트를 기준으로 일관되게 해석
+    # 환경변수가 상대경로이면 백엔드 루트를 기준으로 일관되게 해석
     if not work_root.is_absolute():
         work_root = (backend_root / work_root).resolve()
-    worker_path = backend_root / "scripts" / "sheet_preview_worker.py"
+    worker_path = Path(__file__).resolve().parent / "sheet_preview_worker.py"
 
     work_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # 2026.10.28(woojin.jung) 추가 - 비정상 종료로 남은 24시간 이전 작업 디렉터리를 다음 요청에서 정리
+    # 비정상 종료로 남은 24시간 이전 작업 디렉터리를 다음 요청에서 정리
     _cleanup_stale_jobs(work_root)
 
     render_arguments = {
@@ -257,7 +257,7 @@ def create_sheet_preview(
     cache_key = _build_cache_key(source_path, sheet_name, source_range)
     cache_path = cache_root / f"{cache_key}.pdf"
 
-    # 2026.10.28(woojin.jung) 추가 - 같은 문서·시트·범위의 동시 요청은 한 번만 변환
+    # 같은 문서·시트·범위의 동시 요청은 한 번만 변환
     with _get_cache_lock(cache_key):
         cached_pdf = _read_cached_pdf(cache_path, ttl_seconds)
         if cached_pdf is not None:

@@ -1,4 +1,3 @@
-# 2026.11.18(sooyeon.choi) 추가 - 일괄 질의 파일(CSV/xlsx) 읽기·검증 (설계 6.1, REQ-B-01)
 """질의 파일을 읽어 [{query_key, query_text}] 목록과 행 단위 오류를 반환한다.
 
 - CSV 인코딩: utf-8-sig(BOM) → utf-8 → cp949 순으로 판별
@@ -62,7 +61,7 @@ def read_table(filename: str, content: bytes, sheet_name: Optional[str] = None) 
         except Exception as exc:
             raise QueryFileError("xlsx 파일을 열 수 없습니다") from exc
         try:
-            # 2026.11.19(sooyeon.choi) 수정 - sheet_name 시트가 있으면 그 시트, 없으면 첫 시트
+            # sheet_name 시트가 있으면 그 시트, 없으면 첫 시트
             sheet = workbook[sheet_name] if sheet_name and sheet_name in workbook.sheetnames else workbook.worksheets[0]
             return [list(row) for row in sheet.iter_rows(values_only=True)]
         finally:
@@ -94,7 +93,7 @@ def parse_query_rows(rows: List[List[Any]], *, max_rows: int, max_chars: int) ->
         key = _cell_text(cells[key_col])
         text = _cell_text(cells[text_col])
         if not key and not text:
-            continue  # 빈 행은 건너뜀
+            continue
         if not key:
             result.errors.append({"row": row_no, "column": "질의ID", "reason": "빈 값"})
             continue

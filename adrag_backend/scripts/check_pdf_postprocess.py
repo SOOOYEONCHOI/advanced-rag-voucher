@@ -1,7 +1,5 @@
 """docling-parser 원본 응답(JSON)으로 PDF 후처리 단계별 헤더·본문 손실을 측정한다(dev 도구).
 
-2026.12.14(sooyeon.choi) 추가 - docs/design/PDF_후처리_헤더보존_수정계획_v1.0.md Task 7.
-
 사용법 (adrag_backend 디렉터리에서):
 
     python scripts/check_pdf_postprocess.py <파서 원본 JSON> [--out <폴더>]

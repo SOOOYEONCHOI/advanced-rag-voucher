@@ -1,9 +1,9 @@
-"""VLM 호출 (2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강, R3-4·R7-1).
+"""VLM 호출.
 
 OpenAI 호환 vLLM ``/v1/chat/completions``에 base64 PNG를 넣어 보낸다. 서버·모델은 ``VLM_API_URL``·``VLM_API_KEY``·
 ``VLM_MODEL_NAME``(챗봇 답변 모델 ``VLLM_*``과 별개). 답변용 ``LLMClient.chat()``은 stop·thinking 값을 고정으로 넣어 쓰지 않는다.
 - ``temperature=0``, ``response_format``(json_schema)로 형식을 강제한다. 서버가 400으로 거부하면 빼고 한 번 다시 부른다.
-- 시간 초과·5xx는 한 번 다시 부른다. 로그·예외 문구에 키·주소·이미지·응답 원문을 넣지 않는다(절대 규칙 3).
+- 시간 초과·5xx는 한 번 다시 부른다. 로그·예외 문구에 키·주소·이미지·응답 원문을 넣지 않는다.
 """
 from __future__ import annotations
 

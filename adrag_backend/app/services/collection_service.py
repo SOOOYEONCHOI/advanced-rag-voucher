@@ -1,8 +1,3 @@
-# 2026.04.01(sooyeon.choi) 수정 - 멀티컬렉션 관리 기능 추가
-# 2026.06.16(sooyeon.choi) 수정
-#   collection_name → display_name, collection_desc → description
-#   get_by_name() → get_by_display_name()
-#   delete_collection(): tb_ingest_documents → tb_documents (RESTRICT FK 처리)
 """
 컬렉션 관리 비즈니스 로직 서비스.
 
@@ -21,13 +16,11 @@ from app.repositories.database import get_database_manager
 from app.repositories.department_repository import DepartmentRepository
 from app.repositories.vector_repository import VectorRepository
 
-# 로거 초기화
-# 2026.07.16(sooyeon.choi) 수정 - 모듈별 named logger 적용
 logger = LoggingLogger().getLogger(__name__)
 
 
 class CollectionDeletionConflict(Exception):
-    """Raised when a collection has references or jobs that block deletion."""
+    """참조나 작업이 남아 있어 컬렉션을 삭제할 수 없을 때 발생한다."""
 
     def __init__(self, error_code: str, message: str, **details):
         super().__init__(message)
@@ -55,10 +48,10 @@ class CollectionService:
         name: str,
         description: str = "",
         created_by: str = "",
-        # 2026.06.29(sooyeon.choi) 추가 - 대화 주제 + 생성자 부서 스냅샷
+        # 대화 주제 + 생성자 부서 스냅샷
         topic_name: str = None,
         department_id: str = None,
-        # 2026.06.30(sooyeon.choi) 추가 - 생성자 부서명 동기화 값
+        # 생성자 부서명 동기화 값
         department_name: str = "",
     ) -> CollectionConfig:
         """
@@ -72,22 +65,19 @@ class CollectionService:
 
         display_name = name.strip()
         qdrant_name = f"{created_by}_{display_name}" if created_by else display_name
-        # 2026.06.25(sooyeon.choi) 수정 - Qdrant Dashboard에서 직접 삭제된 컬렉션의 DB 잔여 메타데이터 정리
         self._cleanup_missing_qdrant_collection(qdrant_name, display_name, created_by)
 
-        # 2026.11.23(woojin.jung) 수정 - 최대 개수·이름 중복은 생성자가 아니라 부서 기준
+        # 최대 개수·이름 중복은 생성자가 아니라 부서 기준
         #   (운영관리자가 바뀌어도 부서 대화 주제 수가 그대로 이어지고, 화면의 "n / 10 등록됨"과 같은 기준)
         if department_id:
             department_collections = self.collection_repo.get_by_department(department_id)
             owner_count = len(department_collections)
             existing = [c for c in department_collections if c.display_name == display_name]
         else:
-            # 사용자별 최대 개수 검증
             owner_count = (
                 self.collection_repo.count_by_owner(created_by)
                 if created_by else self.collection_repo.count()
             )
-            # 2026.06.16(sooyeon.choi) 수정 - collection_name → display_name, get_by_name → get_by_display_name
             existing = (
                 [
                     c for c in self.collection_repo.get_by_owner(created_by)
@@ -105,26 +95,23 @@ class CollectionService:
         if existing:
             raise ValueError("이미 등록된 컬렉션 이름입니다")
 
-        # 2026.12.01(sooyeon.choi) 추가 - DB에는 없는데 Qdrant에 같은 이름 컬렉션이 데이터와 함께 남아 있으면 거부
+        # DB에는 없는데 Qdrant에 같은 이름 컬렉션이 데이터와 함께 남아 있으면 거부
         #   (DB 재생성 등으로 남은 예전 문서가 새 대화 주제 검색에 섞이는 것 방지, QDRANT_REJECT_LEFTOVER_COLLECTION)
         if getattr(self.settings, "qdrant_reject_leftover_collection", True):
             self._ensure_no_leftover_qdrant_data(qdrant_name)
 
-        # 2026.06.25(sooyeon.choi) - Qdrant 생성 성공 시에만 tb_collections 저장
-        # Qdrant 생성 실패 후 DB에만 남는 불일치 상태를 방지한다.
+        # Qdrant 생성 성공 시에만 tb_collections 저장
         if not self.vector_repo.create_collection(
             collection_name=qdrant_name,
             vector_size=self.settings.embedding_dim,
         ):
             raise RuntimeError(f"Qdrant 컬렉션 생성 실패: '{qdrant_name}'")
 
-        # 2026.06.25(sooyeon.choi) 수정 - DB 저장 실패 시 Qdrant 롤백
         try:
             config = self.collection_repo.create(
                 display_name, description,
                 created_by=created_by,
                 qdrant_name=qdrant_name,
-                # 2026.06.29(sooyeon.choi) 추가
                 topic_name=topic_name,
                 department_id=department_id,
                 department_name=department_name,
@@ -135,7 +122,7 @@ class CollectionService:
         logger.info(f"컬렉션 생성 완료: display='{display_name}', qdrant='{qdrant_name}'")
         return config
 
-    # 2026.12.01(sooyeon.choi) 추가 - 대화 주제 생성 전 Qdrant 남은 데이터 확인
+    # 대화 주제 생성 전 Qdrant 남은 데이터 확인
     def _ensure_no_leftover_qdrant_data(self, qdrant_name: str) -> None:
         if not self.vector_repo.collection_exists(qdrant_name):
             return
@@ -147,14 +134,13 @@ class CollectionService:
                 "관리자에게 정리를 요청하세요(scripts/cleanup_qdrant_unregistered.py)."
             )
 
-    # 2026.06.25(sooyeon.choi) 수정 - Qdrant에는 없고 DB에만 남은 컬렉션 메타데이터 정리
     def _cleanup_missing_qdrant_collection(
         self,
         qdrant_name: str,
         display_name: str,
         created_by: str = "",
     ) -> None:
-        """Remove stale DB metadata when its Qdrant collection was deleted directly."""
+        """Qdrant 컬렉션이 직접 삭제됐을 때 DB에 남은 메타데이터를 지운다."""
         existing = self.collection_repo.get_by_qdrant_name(qdrant_name)
         if existing is None:
             return
@@ -195,7 +181,6 @@ class CollectionService:
         if existing is None:
             raise ValueError("컬렉션을 찾을 수 없습니다")
 
-        # 2026.06.16(sooyeon.choi) 수정 - get_by_name → get_by_display_name
         if name is not None:
             if not name.strip():
                 raise ValueError("유효한 컬렉션 이름을 입력해주세요")
@@ -211,9 +196,8 @@ class CollectionService:
         logger.info(f"컬렉션 수정 완료: id={collection_id}")
         return updated
 
-    # 2026.05.04(sooyeon.choi) 수정 - Qdrant 벡터 데이터 + DB 레코드 함께 삭제
-    # 2026.06.16(sooyeon.choi) 수정 - tb_ingest_documents → tb_documents (v4 스키마)
-    #   tb_documents.collection_id FK ON DELETE RESTRICT 이므로
+    # Qdrant 벡터 데이터 + DB 레코드 함께 삭제
+    # tb_documents.collection_id FK가 ON DELETE RESTRICT이므로
     #   tb_collections 삭제 전에 tb_documents 레코드를 먼저 삭제해야 한다.
     def delete_collection(self, collection_id: int) -> dict:
         """컬렉션을 완전 삭제한다. Qdrant 벡터 데이터 + DB 레코드 모두 제거."""
@@ -224,7 +208,7 @@ class CollectionService:
         qdrant_name = existing.qdrant_name
         self._ensure_collection_deletable(collection_id, qdrant_name)
 
-        # 1. Qdrant 컬렉션이 존재하는 경우 삭제 후 실제 부재를 검증한다.
+        # Qdrant 컬렉션이 존재하면 삭제 후 실제 부재를 검증한다.
         try:
             qdrant_existed = self.vector_repo.collection_exists(qdrant_name)
         except Exception as e:
@@ -259,7 +243,7 @@ class CollectionService:
                 qdrant_name,
             )
 
-        # 2. DB 관련 삭제와 권한 정리를 하나의 트랜잭션으로 수행한다.
+        # DB 관련 삭제와 권한 정리를 하나의 트랜잭션으로 수행한다.
         db = get_database_manager()
         department_repo = DepartmentRepository()
         with db.get_connection() as conn:
@@ -317,7 +301,7 @@ class CollectionService:
         collection_id: int,
         qdrant_name: str,
     ) -> None:
-        """Validate deletion blockers before changing Qdrant or the DB."""
+        """Qdrant나 DB를 바꾸기 전에 삭제를 막는 조건을 검증한다."""
         db = get_database_manager()
 
         active_ingest_jobs = 0
@@ -389,7 +373,6 @@ class CollectionService:
 
     def validate_collection_name(self, name: str) -> bool:
         """컬렉션 이름(qdrant_name 또는 display_name)이 등록되어 있는지 확인."""
-        # 2026.06.16(sooyeon.choi) 수정 - get_by_name → get_by_display_name
         return (
             self.collection_repo.get_by_qdrant_name(name) is not None
             or self.collection_repo.get_by_display_name(name) is not None

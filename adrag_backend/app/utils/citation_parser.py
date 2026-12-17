@@ -3,7 +3,7 @@
 import re
 
 
-# 2026.07.10(sooyeon.choi) 수정 - 인용 앞 공백은 허용하고 줄 시작 번호 목록만 제외
+# 인용 앞 공백은 허용하고 줄 시작 번호 목록만 제외
 _CITATION_TOKEN_RE = re.compile(r"\[(\d+)\]")
 _LIST_PREFIX_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]*)?$")
 _LIST_ITEM_SUFFIX_RE = re.compile(r"[ \t]+\S")
@@ -34,11 +34,11 @@ def extract_citation_ids(text: str) -> list[int]:
     return citation_ids
 
 
-# 2026.12.09(sooyeon.choi) 추가 - 답변 [n] 인용 번호 정리(CITATION_COMPACT_ENABLED)
+# 답변 [n] 인용 번호 정리
 _CITATION_CLUSTER_RE = re.compile(r"\[\d+\](?:[ \t]*\[\d+\])*")
 _FENCE_RE = re.compile(r"^[ \t]*(```|~~~)")
-# 2026.12.10(sooyeon.choi) 수정 - 정리 단위를 줄 → 묶음(빈 줄·제목·코드 블록으로 나뉜 문단·목록·표)으로 변경
-#   dev 답변 40건 실측: 줄 단위는 목록 항목마다 같은 [1][2]가 남아 인용 401개 그대로 → 묶음 단위 188개
+# 정리 단위는 묶음(빈 줄·제목·코드 블록으로 나뉜 문단·목록·표)이다.
+# 줄 단위로 정리하면 목록 항목마다 같은 [1][2]가 남는다
 _HEADING_RE = re.compile(r"^[ \t]*#{1,6}[ \t]")
 
 

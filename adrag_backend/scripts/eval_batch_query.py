@@ -1,4 +1,3 @@
-# 2026.11.18(sooyeon.choi) 추가 - 시험 대응 일괄 질의 호출 스크립트 (설계 10장, REQ-B-11)
 """질의 파일을 We.RAG 서버에 올려 순차 실행하고 결과 CSV·xlsx를 저장한다.
 
 사용법
@@ -13,13 +12,13 @@
     # 이미 등록한 작업의 결과만 다시 받기
     python scripts/eval_batch_query.py --base-url <서버 주소> --job-id 12 --out ./result
 
-    # 정답 근거 대조 (2026.11.18(sooyeon.choi) 추가)
+    # 정답 근거 대조 
     #  1) 정답 파일 업로드 → 자동 매칭 → 검토 Excel(gold_review.xlsx) 저장
     python scripts/eval_batch_query.py --base-url <서버 주소> --job-id 12 --gold 정답근거.xlsx --out ./result
     #  2) 검토 Excel을 사람이 확인·수정한 뒤 업로드 → 확정 → Recall@10 → 결과 파일 다시 저장
     python scripts/eval_batch_query.py --base-url <서버 주소> --job-id 12 --gold-review ./result/batch_12_gold_review.xlsx --out ./result
 
-    # 시험 실행 (2026.11.19(sooyeon.choi) 추가) - 시험 데이터셋 xlsx 하나로 질의 등록 → 실행 → 정답 확정 → 지표 출력
+    # 시험 실행 시험 데이터셋 xlsx 하나로 질의 등록 → 실행 → 정답 확정 → 지표 출력
     #   '질의' 시트(질의ID·질의문)로 작업을 등록하고, '정답 근거' 시트(청크ID 포함)로 바로 확정한다
     python scripts/eval_batch_query.py --base-url <서버 주소> --collection <컬렉션> \
         --file 시험데이터셋.xlsx --gold 시험데이터셋.xlsx --out ./result
@@ -105,7 +104,7 @@ def _download(client: httpx.Client, job_id: int, out_dir: Path) -> None:
 
 
 def _print_test_metrics(recall: dict, summary: dict) -> None:
-    """2026.11.19(sooyeon.choi) 추가 - 합의서 시험 1·2·4 지표 출력(분모 = 전체 시험 질의 수)."""
+    """합의서 시험 1·2·4 지표 출력(분모 = 전체 시험 질의 수)."""
     stats = summary.get("response_ms") or {}
     total = recall.get("total")
     value = recall.get("value")
@@ -134,7 +133,7 @@ def _upload_gold(client: httpx.Client, job_id: int, path: Path, out_dir: Path, s
         f"정답 매칭: 근거 {body['evidences']}건(질의 {body['queries']}건) · 청크ID 확정 {body.get('confirmed', 0)} · "
         f"자동 매칭 {body['auto']} · 매칭 없음 {body['unmatched']} · 문서 못 찾음 {body['document_not_found']}"
     )
-    # 2026.11.19(sooyeon.choi) 추가 - 모든 근거에 청크ID가 있으면 검토 없이 바로 확정 → 지표 출력
+    # 모든 근거에 청크ID가 있으면 검토 없이 바로 확정 → 지표 출력
     if body.get("gold_status") == "confirmed":
         _print_test_metrics(body.get("recall_at_10") or {}, summary)
         return
@@ -152,7 +151,7 @@ def _upload_gold_review(client: httpx.Client, job_id: int, path: Path, summary: 
     _exit_on_file_error(resp, "검토 파일 오류")
     body = resp.json()
     print(f"정답 확정: 확정 {body['confirmed']} · 제외 {body['excluded']} · 미확정 {body['unmatched']}")
-    _print_test_metrics(body.get("recall_at_10") or {}, summary)  # 2026.11.19(sooyeon.choi) 수정
+    _print_test_metrics(body.get("recall_at_10") or {}, summary)
 
 
 def _exit_on_file_error(resp: httpx.Response, title: str) -> None:

@@ -1,10 +1,9 @@
-"""오류 관리(오류 정제 로그) 서비스 — 기록·정제·관리자 처리·보관 기간 정리.
+"""오류 관리(오류 정제 로그) 서비스: 기록·정제·관리자 처리·보관 기간 정리.
 
-# 2026.12.03(sooyeon.choi) 추가 - 오류 관리 코드 7종 자동 기록
-#   - ERROR_LOG_ENABLED=false(기본)면 아무것도 기록하지 않는다(기존 동작 그대로)
-#   - 기록은 실패해도 예외를 밖으로 내보내지 않는다(적재·답변·음성 처리를 막지 않음)
-#   - message·detail은 정제해서 남긴다: 내부 IP·URL·비밀값을 가리고 500자로 자른다. 질문·문서 원문은 넣지 않는다
-#   - 상태 변경·승인은 관리자(role='admin')만. E02·E05는 검수 대기(review)를 거쳐야 종결
+  - ERROR_LOG_ENABLED=false면 아무것도 기록하지 않는다
+  - 기록은 실패해도 예외를 밖으로 내보내지 않는다(적재·답변·음성 처리를 막지 않음)
+  - message·detail은 정제해서 남긴다: 내부 IP·URL·비밀값을 가리고 500자로 자른다. 질문·문서 원문은 넣지 않는다
+  - 상태 변경·승인은 관리자(role='admin')만. E02·E05는 검수 대기(review)를 거쳐야 종결
 """
 
 from __future__ import annotations
@@ -95,8 +94,6 @@ class ErrorLogService:
     @property
     def enabled(self) -> bool:
         return bool(getattr(self.settings, "error_log_enabled", False))
-
-    # ── 기록 ──────────────────────────────────────────────────────
 
     def record(
         self,
@@ -242,8 +239,6 @@ class ErrorLogService:
             aggregate=True,
         )
 
-    # ── 관리자 처리 ──────────────────────────────────────────────
-
     def _require_admin(self, actor: str) -> None:
         if self.repository.user_role(actor) != "admin":
             raise ErrorLogError(f"관리자 계정만 처리할 수 있습니다: {actor}")
@@ -295,8 +290,6 @@ class ErrorLogService:
             previous={"code": row["code"], "sub_code": row["sub_code"]},
         )
         return self.repository.get(error_id)
-
-    # ── 보관 기간 정리 ───────────────────────────────────────────────
 
     def purge_expired(self) -> tuple[int, int]:
         settings = self.settings

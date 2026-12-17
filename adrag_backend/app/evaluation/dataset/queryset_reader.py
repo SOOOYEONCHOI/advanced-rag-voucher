@@ -1,4 +1,3 @@
-# 2026.12.04(sooyeon.choi) 추가 - 질의셋 파일(xlsx/CSV) 읽기·검증 (설계 3장, TST-02, F-6-05)
 """사람이 만든 질의셋 파일을 읽어 행 목록·행 단위 오류·열 인식 결과를 돌려준다.
 
 - 파일 읽기(CSV 인코딩 판별·xlsx 첫 시트)는 일괄 질의의 ``batch/file_reader.read_table``을 그대로 쓴다.
@@ -19,7 +18,7 @@ from app.evaluation.batch.file_reader import (  # noqa: F401
 )
 from app.evaluation.batch.recall import parse_chunk_ids
 
-# 설계 3장 표 — 역할별 열 이름 별칭(먼저 적힌 별칭이 우선)
+# 역할별 열 이름 별칭(먼저 적힌 별칭이 우선)
 COLUMN_ALIASES: Dict[str, Sequence[str]] = {
     "query_key": ("질의id", "질의번호", "query_id", "queryid", "id", "qid"),
     "question": ("질의문", "질의", "질문", "query", "question", "query_text"),
@@ -113,7 +112,7 @@ def parse_queryset_rows(
         data = {role: value(role) for role in _TEXT_ROLES}
         chunk_ids = parse_chunk_ids(value("chunk_ids")) if columns["chunk_ids"] is not None else []
         if not any(data.values()) and not chunk_ids:
-            continue  # 빈 행은 건너뜀
+            continue
         if not data["query_key"]:
             result.errors.append({"row": row_no, "column": "질의ID", "reason": "빈 값"})
             continue

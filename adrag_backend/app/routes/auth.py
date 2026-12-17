@@ -12,7 +12,6 @@ from app.repositories.database import get_database_manager
 from app.models.data_models import UserPermission
 from app.repositories.login_history_repository import LoginHistoryRepository
 from app.repositories.metadata_repository import MetadataRepository
-# 2026.09.03(sooyeon.choi) 추가 - 로그인/로그아웃 감사 로그 공통 헬퍼
 from app.utils.audit import client_ip, log_auth_event
 from app.utils.security import (
     create_access_token,
@@ -48,10 +47,10 @@ class UserProfile(BaseModel):
     admin_id: Optional[str] = None
     admin_name: Optional[str] = None
     ui_type: Optional[str] = None
-    # 2026.11.20(woojin.jung) 추가 - 부서 운영관리자 화면 분기용
+    # 부서 운영관리자 화면 분기용
     department_id: Optional[str] = None
     department_name: Optional[str] = None
-    # 2026.11.23(woojin.jung) 추가 - 비활성 부서 안내(운영관리자 읽기 전용, 일반 사용자 대화 주제 없음)
+    # 비활성 부서 안내(운영관리자 읽기 전용, 일반 사용자 대화 주제 없음)
     department_active: bool = True
 
 
@@ -80,15 +79,12 @@ def _get_user(user_id: str) -> Optional[dict]:
         "user_name": row["user_name"],
         "is_active": bool(row["is_active"]),
         "ui_type": row["ui_type"],
-        # 2026.11.20(woojin.jung) 추가 - 부서 운영관리자 역할·부서
         "role": row["role"],
         "department_id": row["department_id"],
         "department_name": row["department_name"] or "",
     }
 
 
-# 2026.06.16(sooyeon.choi) 수정 - is_superadmin 컬럼 제거
-# 2026.06.30(sooyeon.choi) 수정 - 동기화된 tb_users.department_name 사용
 def _get_account(user_id: str) -> Optional[dict]:
     settings = get_settings()
     db = get_database_manager()
@@ -124,7 +120,7 @@ def _record_login_history(
     failure_reason: Optional[str],
     request: Request,
 ) -> None:
-    # 2026.09.03(sooyeon.choi) 추가 - 모든 로그인 시도에 감사 로그(ID·IP·호출 API) 기록.
+    # 모든 로그인 시도에 감사 로그(ID·IP·호출 API) 기록.
     #   DB 이력 저장이 실패해도 로그는 남도록 저장보다 먼저 호출한다.
     log_auth_event(
         logger,
@@ -141,7 +137,7 @@ def _record_login_history(
         attempted_user_id=attempted_user_id,
         user_id=account["user_id"] if account else None,
         user_role=account["role"] if account else None,
-        # 2026.06.30(sooyeon.choi) 추가 - 로그인 당시 부서명을 이력 스냅샷으로 저장
+        # 로그인 당시 부서명을 이력 스냅샷으로 저장
         department_snapshot=account.get("department") if account else None,
         success=success,
         failure_reason=failure_reason,
@@ -201,10 +197,10 @@ def _authenticate_login(body: UserLoginRequest, request: Request) -> UserAuthRes
         )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="비활성화된 사용자입니다. 관리자에게 문의하세요.",  # 2026.11.23(woojin.jung) 수정 - 문의처 안내 추가
+            detail="비활성화된 사용자입니다. 관리자에게 문의하세요.",
         )
 
-    # 2026.06.16(sooyeon.choi) 수정 - is_superadmin 제거; admin 토큰은 시드 계정으로만 생성
+    # admin 토큰은 시드 계정으로만 생성
     if account["role"] == "admin":
         token = create_access_token(
             admin_id=account["user_id"],
@@ -228,7 +224,7 @@ def _authenticate_login(body: UserLoginRequest, request: Request) -> UserAuthRes
             admin_name=account["user_name"],
         )
 
-    # 2026.04.10(sooyeon.choi) 추가 - 권한 행이 없는 기존 사용자 보정 (회원가입 전 생성된 계정 대응)
+    # 권한 행이 없는 기존 사용자 보정 (회원가입 전 생성된 계정 대응)
     settings = get_settings()
     meta_repo = MetadataRepository()
     if not meta_repo.get_user_permissions(account["user_id"]):
@@ -283,7 +279,6 @@ async def logout_user(
     current_user: dict = Depends(get_current_principal),
 ):
     """일반 사용자 로그아웃 — 클라이언트 토큰 파기 안내."""
-    # 2026.09.03(sooyeon.choi) 수정 - 로그아웃 로그에 IP·호출 API·역할 추가
     log_auth_event(
         logger,
         "logout",
@@ -294,7 +289,7 @@ async def logout_user(
     return {"message": "로그아웃 되었습니다."}
 
 
-# 2026.11.13(woojin.jung) 추가 - 일반 사용자 본인 비밀번호 변경(관리자 계정은 scripts/create_admin.py 사용)
+# 일반 사용자 본인 비밀번호 변경(관리자 계정은 scripts/create_admin.py 사용)
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(..., min_length=1)
     new_password: str = Field(..., min_length=1)
@@ -395,6 +390,6 @@ async def get_me(response: Response, current_user: dict = Depends(get_current_pr
         "ui_type": user["ui_type"],
         "department_id": user["department_id"],
         "department_name": user["department_name"],
-        "department_active": current_user.get("department_active", False),  # 2026.11.23(woojin.jung) 추가
+        "department_active": current_user.get("department_active", False),
         "accessible_collections": permissions.accessible_collections if permissions else [],
     }

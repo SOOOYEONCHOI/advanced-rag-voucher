@@ -1,10 +1,8 @@
-"""파일 판별 — 업로드 파일을 어느 처리기로 보낼지 정한다 (2026.10.16 Phase 1, F-2-01 / R1-1).
+"""파일 판별: 업로드 파일을 어느 처리기로 보낼지 정한다.
 
-- 엑셀(xlsx·xlsm·xltx·xltm·xls)은 모두 엑셀 전용 처리기(excel_ingest)로 보낸다. 문서 유형·파서 선택은 무시한다(D-16).
+- 엑셀(xlsx·xlsm·xltx·xltm·xls)은 모두 엑셀 전용 처리기(excel_ingest)로 보낸다. 문서 유형·파서 선택은 무시한다.
   확장자만 믿지 않고 파일 서명을 확인해 위장 파일·암호 파일을 거부한다.
-- 그 밖의 형식은 docling으로 보낸다.
-2026.12.16(sooyeon.choi) 수정 - EXCEL_PARSE_MODE(docling|backend) 분기 삭제(설정이 backend로 고정돼 docling 분기는 실행되지 않음).
-  서식 파일(xltx·xltm)도 excel_ingest로 보내 docling 스프레드시트 경로를 없앴다. 엑셀 확장자 정의는 이 모듈 한 곳에만 둔다.
+- 그 밖의 형식은 docling으로 보낸다. 엑셀 확장자 정의는 이 모듈 한 곳에만 둔다.
 """
 from __future__ import annotations
 
@@ -16,7 +14,6 @@ from typing import Optional
 ROUTE_DOCLING = "docling"
 ROUTE_EXCEL_INGEST = "excel_ingest"
 
-# 2026.12.16(sooyeon.choi) 수정 - 서식 파일(xltx·xltm) 추가, 엑셀 확장자 정의를 이 모듈로 통일
 OOXML_EXCEL_EXTENSIONS = frozenset({"xlsx", "xlsm", "xltx", "xltm"})
 LEGACY_XLS_EXTENSION = "xls"
 EXCEL_EXTENSIONS = OOXML_EXCEL_EXTENSIONS | {LEGACY_XLS_EXTENSION}
@@ -47,8 +44,8 @@ def file_extension(name: str) -> str:
     return Path(name).suffix.lower().lstrip(".")
 
 
-# 2026.11.12(sooyeon.choi) 도면 파싱 기능 추가 - DRAWING_PARSE_MODE=backend이면 .dwg·.dxf를 도면 처리기로 보낸다
-#   (문서 유형·파서 선택은 무시). off이면 기존처럼 지원하지 않는 형식으로 거부된다.
+# DRAWING_PARSE_MODE=backend이면 .dwg·.dxf를 도면 처리기로 보낸다
+# (문서 유형·파서 선택은 무시). off이면 지원하지 않는 형식으로 거부된다.
 ROUTE_DRAWING_INGEST = "drawing_ingest"
 DRAWING_INGEST_EXTENSIONS = frozenset({"dwg", "dxf"})
 

@@ -239,7 +239,7 @@ def test_resource_list_api_fields_match_answer_images(tmp_path):
     unlinked = _resource(db, "doc-l", 5, review_status="unlinked")
     _resource(db, "doc-l", 6, status="deleted")                                      # 목록에서 빠짐(기존 동작)
 
-    service = SpreadsheetResourceService(tmp_path, SpreadsheetResourceRepository(db), 1024)
+    service = SpreadsheetResourceService(tmp_path, SpreadsheetResourceRepository(db))
     items = {item["resource_id"]: item for item in service.list_document_resources("doc-l")}
     assert set(items) == {step, part, deco, emf, unlinked}
     assert items[step]["title"] == "09 FAN Step 6 REACT FAN 조립 Step 사진"

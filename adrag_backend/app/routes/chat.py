@@ -18,7 +18,6 @@ from app.services.llm_service import LLMService
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
-# 서비스 인스턴스 (앱 시작 시 1회 생성)
 _llm_service = LLMService()
 
 

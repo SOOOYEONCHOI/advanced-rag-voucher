@@ -1,6 +1,6 @@
-"""흐름도 확인용 md(mermaid) (2026.11.26(sooyeon.choi) 추가 - 흐름도 VLM 보강, R3-4·D-08).
+"""흐름도 확인용 md(mermaid).
 
-excel_ingest의 md는 고치지 않고 같은 폴더에 ``flow_<시트>.md``를 따로 쓴다(설계 v0.2 §9.3).
+excel_ingest의 md는 고치지 않고 같은 폴더에 ``flow_<시트>.md``를 따로 쓴다.
 선 모양: XML 확정 = 실선(``-->``), 좌표 보강 = 굵은 선(``==>``), VLM = 점선(``-.->``). 공정단계별로 묶는다.
 """
 from __future__ import annotations

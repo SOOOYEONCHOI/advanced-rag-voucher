@@ -1,6 +1,4 @@
-# 2026.06.29(sooyeon.choi) 추가 - 사용자 권한 관리: 부서 관리 API
-"""
-관리자 부서 관리 API.
+"""관리자 부서 관리 API.
 
 GET  /admin/departments           — 부서 목록
 POST /admin/departments           — 부서 추가
@@ -8,7 +6,7 @@ GET  /admin/departments/{id}      — 부서 단건 조회
 PUT  /admin/departments/{id}      — 부서 수정 / 활성화 토글
 GET  /admin/topics                — 대화 주제 목록 (?department_id= 로 부서 한정)
 GET  /admin/summary               — 전체 요약 (사용자 수·활성 부서 수·운영관리자 등록 부서 수)
-POST /admin/departments/{id}/manager — 운영관리자 변경 (2026.11.20, 후임 지정 + 기존 처리 한 트랜잭션)
+POST /admin/departments/{id}/manager — 운영관리자 변경(후임 지정 + 기존 처리 한 트랜잭션)
 """
 
 import logging
@@ -26,8 +24,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["Admin Departments"])
 
-
-# ── Pydantic 모델 ─────────────────────────────────────────────────────────────
 
 class DepartmentCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
@@ -50,13 +46,12 @@ class DepartmentResponse(BaseModel):
     topic_names: List[str]
     user_count: int
     is_active: bool
-    # 2026.11.20(woojin.jung) 추가 - 부서 운영관리자(부서당 1명)·활성 인원·개인 차단 인원
+    # 부서 운영관리자(부서당 1명)·활성 인원·개인 차단 인원
     manager: Optional[DepartmentManager] = None
     active_user_count: int = 0
     blocked_user_count: int = 0
 
 
-# 2026.11.20(woojin.jung) 추가 - 운영관리자 변경
 class ManagerChangeRequest(BaseModel):
     new_manager_id: str = Field(..., min_length=1)
     # 기존 운영관리자 처리: 일반 사용자로 변경(demote) / 계정 비활성화(deactivate)
@@ -66,8 +61,6 @@ class ManagerChangeRequest(BaseModel):
 class DepartmentDetailResponse(DepartmentResponse):
     created_at: str
 
-
-# ── 헬퍼 ─────────────────────────────────────────────────────────────────────
 
 def _to_response(dept: dict) -> dict:
     return {
@@ -85,8 +78,6 @@ def _to_response(dept: dict) -> dict:
 def _get_repo() -> DepartmentRepository:
     return DepartmentRepository()
 
-
-# ── 엔드포인트 ────────────────────────────────────────────────────────────────
 
 @router.get("/summary")
 async def admin_summary(_: dict = Depends(get_current_admin)):
@@ -175,7 +166,6 @@ async def update_department(
             detail={"error": "DEPT_NOT_FOUND", "message": "존재하지 않는 부서입니다."},
         )
 
-    # 부서명 중복 검사 (자기 자신 제외)
     if body.name and body.name != existing["department_name"]:
         if repo.get_by_name(body.name):
             raise HTTPException(
@@ -183,7 +173,7 @@ async def update_department(
                 detail={"error": "DUPLICATE_DEPT_NAME", "message": "이미 사용 중인 부서명입니다."},
             )
 
-    # 주제 축소 감지 → 제거된 주제에 대해 규칙 1 적용
+    # 주제 축소 감지 → 제거된 주제를 소속 사용자 blocked_topics에서도 삭제
     if body.topic_names is not None:
         removed_topics = set(existing["allowed_topics"]) - set(body.topic_names)
         for topic in removed_topics:
@@ -200,7 +190,7 @@ async def update_department(
     return _to_response(dept)
 
 
-# 2026.11.20(woojin.jung) 추가 - 운영관리자 변경(부서당 1명이라 후임 지정과 기존 처리를 한 트랜잭션으로)
+# 운영관리자 변경(부서당 1명이라 후임 지정과 기존 처리를 한 트랜잭션으로)
 @router.post("/departments/{department_id}/manager", response_model=DepartmentResponse)
 async def change_department_manager(
     department_id: str,
@@ -241,7 +231,7 @@ async def change_department_manager(
             (body.previous_action != "deactivate", now, current["user_id"]),
         )
         conn.execute(
-            # 2026.11.23(woojin.jung) 수정 - 운영관리자는 개인 차단 대상이 아니므로 승격 시 차단 목록을 비운다
+            # 운영관리자는 개인 차단 대상이 아니므로 승격 시 차단 목록을 비운다
             "UPDATE tb_users SET role = 'manager', blocked_topics = '[]', updated_at = %s WHERE user_id = %s",
             (now, body.new_manager_id),
         )
@@ -257,7 +247,7 @@ async def list_topics(
     department_id: Optional[str] = Query(None),
     _: dict = Depends(get_current_admin),
 ):
-    """대화 주제 목록 (부서 수정 모달용). department_id 를 주면 그 부서 대화 주제만(2026.11.23 woojin.jung)."""
+    """대화 주제 목록(부서 수정 모달용). department_id를 주면 그 부서 대화 주제만."""
     repo = _get_repo()
     topics = repo.get_all_topics(department_id)
     return {"topics": topics}

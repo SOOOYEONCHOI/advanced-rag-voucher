@@ -1,9 +1,9 @@
-"""Opt-in real upload verification; preserves jobs and documents for inspection.
+"""선택 실행용 실제 업로드 검증. 확인할 수 있도록 작업과 문서를 지우지 않는다.
 
-Prepare fixtures: python scripts/verify_multi_upload.py
-Run: python scripts/verify_multi_upload.py --run --collection <qdrant_name>
-Resume polling without resubmitting: add --resume to the same run command.
-Credentials: API_ADMIN_ID / API_ADMIN_PASSWORD in environment or repository .env.
+준비: python scripts/verify_multi_upload.py
+실행: python scripts/verify_multi_upload.py --run --collection <qdrant_name>
+다시 제출하지 않고 폴링만 이어 하려면 같은 실행 명령에 --resume을 붙인다.
+계정: 환경 변수 또는 저장소 .env의 API_ADMIN_ID / API_ADMIN_PASSWORD.
 """
 
 import argparse
@@ -109,7 +109,7 @@ def verify(args):
             for entry in files:
                 job = {'filename': entry['filename'], 'status': 'submission_unknown'}
                 report['jobs'].append(job)
-                save()  # Preserve uncertain submission even if the response is lost.
+                save()  # 응답을 잃어도 제출 여부가 불확실한 상태를 저장해 둔다.
                 with (directory / entry['filename']).open('rb') as stream:
                     response = api.post('/ingest/upload', data={
                         'collection_name': args.collection, 'parser_type': 'docling', 'document_type': 'auto',

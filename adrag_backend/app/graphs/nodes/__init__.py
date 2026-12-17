@@ -7,7 +7,6 @@ from app.graphs.nodes.build_metadata_filter import build_metadata_filter
 from app.graphs.nodes.retrieve import retrieve
 from app.graphs.nodes.rerank import rerank
 from app.graphs.nodes.assemble_context import assemble_context
-# 2026.10.19(sooyeon.choi) 추가 - 사진 답변 후보
 from app.graphs.nodes.collect_answer_images import collect_answer_images
 from app.graphs.nodes.generate_answer import generate_answer
 from app.graphs.nodes.format_citations import format_citations
