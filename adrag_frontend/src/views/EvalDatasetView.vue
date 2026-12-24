@@ -385,18 +385,52 @@
       title="질의셋 업로드"
       title-id="import-title"
       icon="fa-file-arrow-up"
+      initial-focus=".import-file-picker"
       @close="closeImportModal"
       @submit="submitImport"
     >
-      <div class="import-guide-area">
-        <p class="import-guide" :class="{ 'guide-hidden': importErrors.length }" :aria-hidden="importErrors.length > 0">
-          질의ID·질의문이 있는 엑셀(xlsx)·CSV를 올리면 평가 데이터셋을 만듭니다.
-          <b>근거 문서명·근거 시트명</b>이 있으면 근거 청크를 자동으로 찾아 채웁니다.
-          <br />
-          쓰는 열: 질의ID<span class="req">*</span>, 질의문<span class="req">*</span>, 정답 답변, 질의 유형,
-          근거 문서명, 근거 시트명, 근거 내용, 정답 판정 핵심 요소, 기대 사진, 청크ID
-          <br />
-          <span class="label-hint">열 이름은 영문(query_id, question …)도 인식합니다. 한 행이라도 오류가 있으면 아무것도 만들지 않습니다.</span>
+      <p class="import-intro">질의셋 파일을 등록하여 평가 데이터셋을 생성합니다.</p>
+      <div class="form-row">
+        <label for="import-file-picker">질의셋 파일 <span class="import-required">*</span></label>
+        <input ref="importFileInput" type="file" accept=".xlsx,.csv" hidden :disabled="isImporting" @change="onImportFileChange" />
+        <div
+          class="import-dropzone"
+          :class="{ 'has-file': importForm.file, 'is-dragging': isImportDragging, 'has-error': importError, 'is-disabled': isImporting }"
+          @dragover.prevent="onImportDragOver"
+          @dragleave="onImportDragLeave"
+          @drop.prevent="onImportFileDrop"
+        >
+          <button
+            ref="importFilePicker"
+            id="import-file-picker"
+            type="button"
+            class="import-file-picker"
+            :disabled="isImporting"
+            :aria-label="importForm.file ? `선택한 파일 ${importForm.file.name}, 파일 변경` : '질의셋 파일 선택'"
+            aria-describedby="import-file-hint"
+            @click="importFileInput.click()"
+          >
+            <template v-if="importForm.file">
+              <span class="import-file-icon selected"><i class="fa-solid fa-file-excel" aria-hidden="true"></i></span>
+              <span class="import-file-meta">
+                <strong :title="importForm.file.name">{{ importForm.file.name }}</strong>
+                <span id="import-file-hint">{{ formatFileSize(importForm.file.size) }} · 파일 선택 완료</span>
+              </span>
+              <span class="import-replace">변경</span>
+            </template>
+            <template v-else>
+              <span class="import-file-icon"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i></span>
+              <strong class="import-drop-title">{{ isImportDragging ? '여기에 파일을 놓으세요' : '파일을 이곳에 끌어다 놓으세요' }}</strong>
+              <span id="import-file-hint" class="import-file-hint">XLSX, CSV · 최대 10MB · 파일 1개</span>
+              <span class="import-browse"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> 파일 선택</span>
+            </template>
+          </button>
+          <button v-if="importForm.file" type="button" class="import-file-remove" title="파일 삭제" aria-label="선택한 파일 삭제" :disabled="isImporting" @click="removeImportFile">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
+        <p v-if="importError" class="import-feedback" role="alert">
+          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> {{ importError }}
         </p>
         <div v-if="importErrors.length" class="import-error-list dialog-data-region" role="region" aria-label="질의셋 파일 오류" tabindex="0">
           <table class="data-table">
@@ -411,49 +445,55 @@
           </table>
         </div>
       </div>
-      <div class="form-row">
-        <label>질의셋 파일 <span class="label-hint">.xlsx 또는 .csv, 10MB 이하</span></label>
-        <input type="file" accept=".xlsx,.csv" @change="onImportFileChange" />
-      </div>
-      <div class="form-row">
-        <label>대상 대화 주제 <span class="label-hint">이 주제에 등록된 문서에서만 근거를 찾습니다</span></label>
-        <select v-model="importForm.collection_id">
-          <option :value="null" disabled>선택하세요</option>
-          <option v-for="c in collections" :key="c.collection_id" :value="c.collection_id">
-            {{ c.qdrant_name || c.collection_name || `컬렉션 #${c.collection_id}` }}
-          </option>
-        </select>
-      </div>
-      <div class="form-row">
-        <label>데이터셋 이름 <span class="label-hint">비우면 파일명을 씁니다</span></label>
-        <input v-model="importForm.name" maxlength="100" placeholder="예: DS-01 검증 질의셋 v1.0" />
+      <details class="import-guide">
+        <summary><i class="fa-regular fa-circle-question" aria-hidden="true"></i> 파일 양식 안내 <span>필수 열 · 질의ID, 질의문</span></summary>
+        <div class="import-guide-content">
+          <p><b>지원 열</b> 질의ID, 질의문, 정답 답변, 질의 유형, 근거 문서명, 근거 시트명, 근거 내용, 정답 판정 핵심 요소, 기대 사진, 청크ID</p>
+          <p>열 이름은 영문(query_id, question …)도 인식합니다. 한 행이라도 오류가 있으면 데이터셋을 생성하지 않습니다.</p>
+        </div>
+      </details>
+      <div class="import-fields">
+        <div class="form-row">
+          <label for="import-collection">대상 대화 주제 <span class="import-required">*</span></label>
+          <select id="import-collection" v-model="importForm.collection_id" :disabled="isImporting" aria-describedby="import-collection-hint">
+            <option :value="null" disabled>대화 주제 선택</option>
+            <option v-for="c in collections" :key="c.collection_id" :value="c.collection_id">
+              {{ c.qdrant_name || c.collection_name || `컬렉션 #${c.collection_id}` }}
+            </option>
+          </select>
+          <span id="import-collection-hint" class="import-field-hint">선택한 주제의 문서에서 근거를 찾습니다.</span>
+        </div>
+        <div class="form-row">
+          <label for="import-name">데이터셋 이름 <span class="label-hint">선택</span></label>
+          <input id="import-name" v-model="importForm.name" maxlength="100" placeholder="예: 검증 질의셋 v1.0" :disabled="isImporting" aria-describedby="import-name-hint" />
+          <span id="import-name-hint" class="import-field-hint">비우면 파일명을 사용합니다.</span>
+        </div>
       </div>
       <!-- 2026.12.04(sooyeon.choi) 추가 - 자동 채움: 질의문만 있는 질의셋도 바로 테스트셋이 된다 -->
-      <div v-if="importAutoFillEnabled" class="form-row import-autofill">
-        <label class="check-label">
-          <input type="checkbox" v-model="importForm.auto_fill" />
-          <b>근거·정답을 자동으로 채우기</b>
+      <div v-if="importAutoFillEnabled" class="import-autofill" :class="{ enabled: importForm.auto_fill }">
+        <label class="import-autofill-label">
+          <span class="import-autofill-icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span>
+          <strong>근거·정답 자동 채우기</strong>
+          <input v-model="importForm.auto_fill" class="import-switch" type="checkbox" role="switch" :disabled="isImporting" aria-describedby="import-autofill-hint" />
         </label>
-        <span class="label-hint">
-          체크하면 <b>질의문만</b> 있어도 됩니다. 질의문으로 문서를 검색해 상위 결과를 근거로 넣고,
-          정답 답변 칸이 빈 질의는 그 근거로 초안을 만듭니다(건당 몇 초, 진행률이 표시됩니다).
-          <br />
-          근거와 정답을 추정한 것이므로 <b>QA 검토에서 모두 확인해야</b> 골드셋을 확정할 수 있습니다.
-          '근거 없음(문서 범위 밖)' 유형은 검색하지 않습니다.
-          <br />
-          체크를 풀면 파일에 적은 <b>근거 문서명·시트명·내용</b>으로 근거 청크를 찾습니다.
-        </span>
+        <div id="import-autofill-hint" class="import-autofill-hint">
+          <template v-if="importForm.auto_fill">
+            <p>질의문으로 문서를 검색하고 비어 있는 정답의 초안을 생성합니다. '근거 없음' 유형은 검색에서 제외되며, 생성 진행률은 등록 후 확인할 수 있습니다.</p>
+            <p class="import-review-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> 골드셋 확정 전, QA 검토에서 자동 생성된 근거와 정답을 확인하세요.</p>
+          </template>
+          <p v-else>파일에 적은 근거 문서명·시트명·내용으로 근거 청크를 찾습니다.</p>
+        </div>
       </div>
       <div v-if="!(importAutoFillEnabled && importForm.auto_fill)" class="form-row">
-        <label>근거 일치 기준 <span class="label-hint">0~1, 비우면 서버 기본값. 낮추면 더 많이 자동 확정되지만 틀릴 수 있습니다</span></label>
-        <input v-model="importForm.match_threshold" type="number" min="0" max="1" step="0.05" placeholder="기본값 사용" />
+        <label for="import-threshold">근거 일치 기준 <span class="label-hint">선택 · 0~1</span></label>
+        <input id="import-threshold" v-model="importForm.match_threshold" type="number" min="0" max="1" step="0.05" placeholder="서버 기본값 사용" :disabled="isImporting" aria-describedby="import-threshold-hint" />
+        <span id="import-threshold-hint" class="import-field-hint">기준을 낮추면 자동 확정되는 근거가 늘어나지만 정확도가 떨어질 수 있습니다.</span>
       </div>
       <template #actions>
-        <div class="import-feedback dialog-action-feedback dialog-message" role="status">{{ importError }}</div>
         <button type="button" class="btn-cancel" :disabled="isImporting" @click="closeImportModal">취소</button>
         <button type="submit" class="btn-primary" :disabled="!canImport">
-          <i class="fa-solid" :class="isImporting ? 'fa-spinner fa-spin' : 'fa-file-arrow-up'"></i>
-          {{ isImporting ? '등록 중…' : '올리기' }}
+          <i class="fa-solid" :class="isImporting ? 'fa-spinner fa-spin' : 'fa-file-arrow-up'" aria-hidden="true"></i>
+          {{ isImporting ? '등록 중…' : '질의셋 등록' }}
         </button>
       </template>
     </EvalFormDialog>
@@ -736,6 +776,7 @@ import EvalFormDialog from '../components/EvalFormDialog.vue';
 import { vDialogFocus } from '../utils/dialogKeydown';
 import { useEvalDatasets } from '../composables/useEvalDatasets';
 import { useEvalSettings } from '../composables/useEvalSettings';
+import { formatFileSize } from '../utils/textFormat';
 
 const {
   isAdmin, displayName, sidebarOpen, isLoading, loadError, toast, closeToast,
@@ -769,10 +810,45 @@ const {
 } = useEvalDatasets();
 
 // 2026.12.04(sooyeon.choi) 추가 - 파일 선택(확장자·크기는 composable에서 검사)
+const importFileInput = ref(null);
+const importFilePicker = ref(null);
+const isImportDragging = ref(false);
+
 const onImportFileChange = (event) => {
-  setImportFile(event.target.files?.[0] || null);
-  if (!importForm.value.file) event.target.value = '';
+  const file = event.target.files?.[0];
+  if (file) setImportFile(file);
+  event.target.value = '';
 };
+
+const onImportDragOver = (event) => {
+  const acceptsFile = !isImporting.value && event.dataTransfer.types.includes('Files');
+  event.dataTransfer.dropEffect = acceptsFile ? 'copy' : 'none';
+  isImportDragging.value = acceptsFile;
+};
+
+const onImportDragLeave = (event) => {
+  if (!event.currentTarget.contains(event.relatedTarget)) isImportDragging.value = false;
+};
+
+const onImportFileDrop = (event) => {
+  isImportDragging.value = false;
+  if (isImporting.value) return;
+  const files = event.dataTransfer.files;
+  if (files.length > 1) {
+    setImportFile(null);
+    importError.value = '질의셋 파일은 한 번에 한 개만 선택할 수 있습니다.';
+  } else if (files.length === 1) {
+    setImportFile(files[0]);
+  }
+};
+
+const removeImportFile = async () => {
+  setImportFile(null);
+  await nextTick();
+  importFilePicker.value?.focus();
+};
+
+watch(showImportModal, () => { isImportDragging.value = false; });
 
 // 2026.07.24(sychoi) 추가 - 평가 전용 OpenAI 키 1회 저장/재사용
 const { hasOpenAIKey, keyInput, savingKey, keyError, loadKeyStatus, saveKey } = useEvalSettings();
@@ -1045,24 +1121,135 @@ onMounted(async () => {
 .header-actions .btn-outline i { color: #64748b; }
 
 /* 2026.12.04(sooyeon.choi) 추가 - 질의셋 업로드(모달·결과 요약) */
-.import-dataset-dialog :deep(.modal) { width: min(620px, calc(100vw - 32px)); }
-.import-guide-area { position: relative; margin-bottom: 0.65rem; }
-.import-guide { font-size: 0.82rem; color: #475569; line-height: 1.6; background: #f8fafc;
-  border: 1px solid #e2e8f0; border-radius: 10px; padding: 0.7rem 0.8rem; margin: 0; }
-.import-guide .req { color: #dc2626; font-weight: 700; }
-/* 2026.12.04(sooyeon.choi) 추가 - 자동 채움 체크박스(질의문만 있는 질의셋) */
-.import-autofill { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;
-  padding: 0.7rem 0.8rem; }
-.import-autofill .check-label { display: flex; align-items: center; gap: 8px; cursor: pointer;
-  font-size: 0.85rem; color: #1e3a8a; margin-bottom: 4px; }
-.import-autofill .check-label input { width: 15px; height: 15px; cursor: pointer; }
-.import-autofill .label-hint { display: block; line-height: 1.6; }
-.import-guide.guide-hidden { visibility: hidden; }
-.import-error-list { position: absolute; inset: 0; border: 1px solid #fecaca; border-radius: 10px; }
-.import-feedback { font-size: 0.78rem; color: #b91c1c; }
-@media (max-width: 480px) {
-  .import-dataset-dialog :deep(.modal-actions) { flex-wrap: wrap; }
-  .import-feedback { flex-basis: 100%; }
+.import-dataset-dialog :deep(.modal) {
+  width: min(600px, calc(100vw - 32px));
+  border-radius: 18px;
+}
+.import-dataset-dialog :deep(.modal-head h3) { font-size: 1.15rem; color: #0f172a; gap: 12px; }
+.import-dataset-dialog :deep(.modal-head h3 i) {
+  display: grid; place-items: center; width: 40px; height: 40px;
+  border-radius: 12px; background: #eff6ff; font-size: 1.05rem;
+}
+.import-dataset-dialog :deep(.modal-body) { padding-top: 0.5rem; padding-bottom: 1.25rem; }
+.import-dataset-dialog :deep(.modal-actions) {
+  border-top: 1px solid #e2e8f0; background: #f8fafc; padding-top: 0.85rem; padding-bottom: 0.85rem;
+}
+.import-dataset-dialog .btn-primary,
+.import-dataset-dialog .btn-cancel { min-height: 40px; font-weight: 600; justify-content: center; }
+.import-dataset-dialog .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+.import-dataset-dialog .btn-cancel:hover:not(:disabled) { background: #f1f5f9; }
+.import-dataset-dialog .btn-cancel:disabled { opacity: 0.55; cursor: not-allowed; }
+.import-intro { margin: 0 0 1.1rem; color: #64748b; font-size: 0.84rem; line-height: 1.5; }
+.import-required { color: #dc2626; }
+.import-dropzone {
+  display: flex; align-items: center; min-width: 0;
+  border: 1.5px dashed #b8c9e2; border-radius: 12px; background: #f8faff;
+  transition: background 0.15s, border-color 0.15s;
+}
+.import-dropzone:hover:not(.is-disabled),
+.import-dropzone.is-dragging { border-color: #2563eb; background: #eff6ff; }
+.import-dropzone.is-dragging { outline: 2px solid #bfdbfe; }
+.import-dropzone.has-file { border-style: solid; border-color: #bbdfd0; background: #f4fbf7; }
+.import-dropzone.has-error { border-color: #fca5a5; }
+.import-file-picker {
+  display: flex; flex: 1; align-items: center; flex-direction: column; gap: 7px;
+  min-width: 0; padding: 18px 12px; border: 0; border-radius: 11px;
+  background: transparent; color: #334155; cursor: pointer; font: inherit; text-align: center;
+}
+.import-file-picker:disabled, .import-file-remove:disabled { cursor: not-allowed; opacity: 0.6; }
+.import-file-picker:focus-visible, .import-file-remove:focus-visible,
+.import-guide summary:focus-visible, .import-autofill .import-switch:focus-visible {
+  outline: 2px solid #2563eb; outline-offset: 2px;
+}
+.import-file-icon {
+  display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0;
+  background: #e0edff; border-radius: 12px; color: #2563eb; font-size: 1.25rem;
+}
+.import-drop-title { font-size: 0.88rem; font-weight: 600; }
+.import-file-hint, .import-field-hint { font-size: 0.75rem; line-height: 1.5; color: #64748b; }
+.import-browse {
+  display: inline-flex; justify-content: center; align-items: center; gap: 7px;
+  padding: 8px 15px; margin-top: 3px; border: 1px solid #b7cdf3; border-radius: 8px;
+  background: #fff; color: #1d4ed8; font-size: 0.8rem; font-weight: 600;
+}
+.import-dropzone:hover:not(.is-disabled) .import-browse { background: #2563eb; border-color: #2563eb; color: white; }
+.has-file .import-file-picker { flex-direction: row; gap: 12px; text-align: left; padding: 13px 12px; }
+.import-file-icon.selected { background: #dcfce7; color: #15803d; }
+.import-file-meta { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.import-file-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; color: #0f172a; }
+.import-file-meta span { font-size: 0.75rem; color: #15803d; }
+.import-replace { flex-shrink: 0; font-size: 0.78rem; color: #1d4ed8; font-weight: 600; }
+.import-file-remove {
+  display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0;
+  margin-right: 8px; border: 0; border-radius: 8px; background: transparent; color: #64748b; cursor: pointer;
+}
+.import-file-remove:hover:not(:disabled) { background: #fee2e2; color: #b91c1c; }
+.import-guide {
+  margin: 0 0 1.1rem; padding: 0; border: 1px solid #e2e8f0; border-radius: 10px; color: #475569;
+  background: #fff; font-size: 0.78rem; line-height: 1.6;
+}
+.import-guide summary {
+  display: flex; align-items: center; gap: 8px; padding: 9px 12px;
+  cursor: pointer; font-weight: 600; list-style: none; border-radius: 9px;
+}
+.import-guide summary::-webkit-details-marker { display: none; }
+.import-guide summary i { color: #64748b; }
+.import-guide summary span { margin-left: auto; font-size: 0.72rem; color: #64748b; font-weight: 400; }
+.import-guide summary::after {
+  content: ''; width: 7px; height: 7px; flex-shrink: 0; margin: 0 3px 3px 2px;
+  border-right: 1.5px solid #64748b; border-bottom: 1.5px solid #64748b; transform: rotate(45deg);
+}
+.import-guide[open] summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+.import-guide-content { padding: 10px 12px; border-top: 1px solid #e2e8f0; }
+.import-guide-content p { margin: 0; }
+.import-guide-content p + p { margin-top: 6px; }
+.import-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.import-fields .form-row { min-width: 0; }
+.import-dataset-dialog :deep(.modal-body .form-row label) { color: #334155; font-weight: 600; }
+.import-dataset-dialog :deep(.modal-body input:not([type="file"]):not([type="checkbox"])),
+.import-dataset-dialog :deep(.modal-body select) { min-height: 42px; border-color: #cbd5e1; background: #fff; color: #0f172a; }
+.import-dataset-dialog :deep(.modal-body input:focus-visible),
+.import-dataset-dialog :deep(.modal-body select:focus-visible) { outline: 2px solid #bfdbfe; border-color: #2563eb; }
+.import-dataset-dialog :deep(.modal-body input:disabled),
+.import-dataset-dialog :deep(.modal-body select:disabled) { opacity: 0.65; cursor: not-allowed; }
+.import-autofill {
+  margin: 0.35rem 0 0; padding: 12px 14px; border: 1px solid #e2e8f0;
+  background: #f8fafc; border-radius: 12px;
+}
+.import-autofill.enabled { background: #f6f9ff; border-color: #c7d9f7; }
+.import-autofill-label { display: flex; align-items: center; gap: 9px; cursor: pointer; color: #334155; font-size: 0.86rem; }
+.import-autofill-icon {
+  display: grid; place-items: center; width: 29px; height: 29px; flex-shrink: 0;
+  border-radius: 8px; background: #e2e8f0; color: #64748b;
+}
+.import-autofill.enabled .import-autofill-icon { background: #dbeafe; color: #2563eb; }
+.import-autofill-label strong { flex: 1; }
+.import-autofill input.import-switch {
+  appearance: none; position: relative; width: 38px; height: 22px; margin: 0; padding: 0;
+  border: 0; border-radius: 999px; background: #94a3b8; cursor: pointer; flex-shrink: 0;
+  transition: background 0.15s;
+}
+.import-autofill input.import-switch::before {
+  content: ''; position: absolute; width: 16px; height: 16px; top: 3px; left: 3px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0002; transition: transform 0.15s;
+}
+.import-autofill input.import-switch:checked { background: #2563eb; }
+.import-autofill input.import-switch:checked::before { transform: translateX(16px); }
+.import-autofill-hint { margin-top: 8px; font-size: 0.78rem; line-height: 1.65; color: #475569; }
+.import-autofill-hint p { margin: 0; }
+.import-autofill-hint .import-review-note { margin-top: 7px; color: #1e40af; font-size: 0.75rem; }
+.import-autofill + .form-row { margin-top: 0.8rem; }
+.import-error-list { max-height: 150px; border: 1px solid #fecaca; border-radius: 9px; background: #fff; }
+.import-feedback {
+  display: flex; align-items: baseline; gap: 7px; padding: 8px 10px; margin: 4px 0 0;
+  border: 1px solid #fecaca; border-radius: 8px; background: #fef2f2; font-size: 0.78rem; color: #b91c1c;
+}
+@media (max-width: 520px) {
+  .import-fields { grid-template-columns: 1fr; gap: 0; }
+  .import-guide summary { gap: 5px; flex-wrap: wrap; }
+  .import-guide summary span { flex: 1; text-align: right; }
+  .has-file .import-file-picker { gap: 8px; }
+  .import-dataset-dialog .btn-primary, .import-dataset-dialog .btn-cancel { flex: 1; }
 }
 .import-error-list table { font-size: 0.78rem; }
 .import-summary-card .import-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -1101,7 +1288,7 @@ input[type="checkbox"] { width: auto; padding: 0; border: none; flex-shrink: 0; 
 :deep(.modal-body .form-row label) { font-size: 0.8rem; color: #475569; font-weight: 500; }
 :deep(.modal-body input), :deep(.modal-body select), :deep(.modal-body textarea) { width: 100%; padding: 0.6rem 0.7rem; border-radius: 10px; }
 :deep(.modal-body input[type="checkbox"]) { width: auto; }
-.import-dataset-dialog .form-row { margin-bottom: 0.55rem; }
+.import-dataset-dialog .form-row { margin-bottom: 0.8rem; gap: 6px; }
 .import-dataset-dialog .form-row:last-child { margin-bottom: 0; }
 .tag-picker { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .tag-chip { font-size: 0.76rem; border: 1px solid #cbd5e1; border-radius: 14px; padding: 4px 11px; cursor: pointer; color: #64748b; }

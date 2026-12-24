@@ -54,6 +54,7 @@ export const useUserPermissions = ({ router, route, mode = 'admin' }) => {
   const loadError = ref('');
   const { toast, showToast, closeToast } = useToast();
   const savingUsers = ref(new Set());
+  let loadRequestId = 0;
 
 
   // ── 부서 선택 (주소 쿼리 ?dept= 로 유지, 빈 값 = 전체) ──────────────────────
@@ -101,38 +102,58 @@ export const useUserPermissions = ({ router, route, mode = 'admin' }) => {
     allCollections.value = Array.isArray(res.data) ? res.data : res.data.topics || res.data.items || [];
   };
 
-  const loadDepartments = async () => {
+  const loadDepartments = async (requestId) => {
     if (isAdminMode) {
       const res = await adminApi.departments();
-      departments.value = (res.data || []).map(normalizeDepartment);
+      if (requestId === loadRequestId) departments.value = (res.data || []).map(normalizeDepartment);
     } else {
       const res = await managerApi.department();
-      myDepartment.value = normalizeDepartment(res.data);
+      if (requestId === loadRequestId) myDepartment.value = normalizeDepartment(res.data);
     }
   };
 
-  const loadSummary = async () => {
+  const loadSummary = async (requestId) => {
     const res = await adminApi.summary();
-    serverSummary.value = res.data;
+    if (requestId === loadRequestId) serverSummary.value = res.data;
   };
 
-  const loadUsers = async () => {
-    const res = isAdminMode ? await adminApi.users({ page: 1, size: 100 }) : await managerApi.members({ page: 1, size: 100 });
-    users.value = (res.data.items || []).map(normalizeUser);
+  const loadUsers = async (requestId) => {
+    // 기존 사용자 검색과 운영관리자 변경에 전체 목록을 사용하므로 모든 페이지를 조회한다.
+    const pageSize = 100;
+    const loadedUsers = new Map();
+    let totalPages = 1;
+
+    for (let page = 1; page <= totalPages; page++) {
+      const params = { page, size: pageSize };
+      const res = isAdminMode ? await adminApi.users(params) : await managerApi.members(params);
+      if (requestId !== loadRequestId) return;
+      const items = res.data.items || [];
+      if (items.length === 0) break;
+
+      for (const item of items) {
+        const user = normalizeUser(item);
+        loadedUsers.set(user.user_id, user);
+      }
+      totalPages = Math.ceil((res.data.total ?? items.length) / pageSize);
+    }
+
+    users.value = [...loadedUsers.values()];
   };
 
   const loadAll = async () => {
+    const requestId = ++loadRequestId;
     loading.value = true;
     loadError.value = '';
     try {
-      const tasks = [loadDepartments(), loadUsers()];
-      if (isAdminMode) tasks.push(loadSummary());
+      const tasks = [loadDepartments(requestId), loadUsers(requestId)];
+      if (isAdminMode) tasks.push(loadSummary(requestId));
       await Promise.all(tasks);
     } catch (err) {
+      if (requestId !== loadRequestId) return;
       loadError.value = getErrorMessage(err, '사용자 권한 정보를 불러오지 못했습니다.');
       showToast(loadError.value, 'error');
     } finally {
-      loading.value = false;
+      if (requestId === loadRequestId) loading.value = false;
     }
   };
 

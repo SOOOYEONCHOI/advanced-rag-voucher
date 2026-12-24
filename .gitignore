@@ -125,3 +125,7 @@ docs/design/mockups/
 
 env.sh
 
+
+# claude-security 점검 결과(코드 조각 포함, 커밋 금지)
+CLAUDE-SECURITY-*/
+patches/

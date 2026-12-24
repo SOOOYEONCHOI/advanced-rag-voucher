@@ -90,8 +90,9 @@ export const chatStreamApi = {
     try {
       for await (const event of parseSSEStream(reader)) {
         await onEvent?.(event);
-        if (event.type === 'done') break;
+        if (event.type === 'done') return;
       }
+      throw new Error(TEMPORARY_ERROR_MESSAGE);
     } finally {
       reader.releaseLock();
     }

@@ -6,13 +6,14 @@
       <div class="logo-area">
         <img :src="sidebarLogo" alt="WeRAG" class="sidebar-brand-logo" />
       </div>
-      <button class="btn-close-sidebar" @click="$emit('close')">
+      <button class="btn-close-sidebar" type="button" aria-label="사이드바 닫기" @click="$emit('close')">
         <i class="fa-solid fa-xmark"></i>
       </button>
     </div>
 
     <div class="history-section">
       <div class="history-group-title">대화 주제</div>
+      <div v-if="collectionSelectionDisabled" class="history-empty" role="status">대화 처리가 완료되면 대화 주제를 변경할 수 있습니다.</div>
       <div v-if="!collectionsLoaded" class="history-loading">
         <i class="fa-solid fa-circle-notch fa-spin"></i>
       </div>
@@ -20,10 +21,10 @@
       <div v-else-if="chatCollections.length === 0" class="history-empty">
         {{ authUser?.department_active === false ? '소속 부서가 비활성화되어 사용할 수 있는 대화 주제가 없습니다. 관리자에게 문의하세요.' : '접근 가능한 대화 주제가 없습니다.' }}
       </div>
-      <div v-for="col in chatCollections" :key="col.qdrant_name" class="history-item" :class="{ active: selectedCollection === col.qdrant_name }" @click="$emit('selectCollection', col)">
+      <button v-for="col in chatCollections" :key="col.qdrant_name" type="button" class="history-item" :class="{ active: selectedCollection === col.qdrant_name }" :disabled="collectionSelectionDisabled" @click="$emit('selectCollection', col)">
         <i class="fa-solid fa-comments" style="color: #94a3b8; flex-shrink: 0"></i>
         <span class="history-item-text">{{ col.collection_name }}</span>
-      </div>
+      </button>
     </div>
 
     <div class="auth-card">
@@ -95,6 +96,10 @@ const props = defineProps({
   selectedCollection: {
     type: String,
     default: '',
+  },
+  collectionSelectionDisabled: {
+    type: Boolean,
+    default: false,
   },
   authUser: {
     type: Object,
@@ -181,6 +186,11 @@ const authSub = computed(() => {
   padding: 0.5rem;
 }
 .history-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
   padding: 0.7rem 0.75rem;
   border-radius: 8px;
   cursor: pointer;
@@ -192,9 +202,13 @@ const authSub = computed(() => {
   gap: 8px;
   transition: background 0.15s;
 }
-.history-item:hover {
+.history-item:not(:disabled):hover {
   background: #334155;
   color: white;
+}
+.history-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 .history-item.active {
   background: #334155;

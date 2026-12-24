@@ -315,13 +315,12 @@ import AdminSidebar from '../components/AdminSidebar.vue';
 import AppToast from '../components/AppToast.vue';
 import DepartmentReadOnlyNotice from '../components/DepartmentReadOnlyNotice.vue';
 import DocumentDialog from '../components/DocumentDialog.vue';
-import PageHeader from '../components/PageHeader.vue';
 import { useCollectionSettings } from '../composables/useCollectionSettings';
 import { computed } from 'vue';
 import { useAuthStore } from '../stores/authStore';
 
 export default {
-  components: { AdminSidebar, AppToast, DepartmentReadOnlyNotice, DocumentDialog, PageHeader },
+  components: { AdminSidebar, AppToast, DepartmentReadOnlyNotice, DocumentDialog },
   setup() {
     const router = useRouter();
     const settings = useCollectionSettings({ router });

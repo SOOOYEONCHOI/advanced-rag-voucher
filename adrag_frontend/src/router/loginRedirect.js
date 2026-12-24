@@ -6,8 +6,8 @@ export function resolveLoginRedirect(router, role, redirect) {
 
   const target = router.resolve(redirect);
   const allowed = role === 'admin'
-    ? target.meta.requiresAdminAuth
-    : target.meta.requiresUserAuth || (role === 'manager' && target.meta.requiresManagerAuth);
+    ? target.meta.requiresAdminAuth || target.meta.requiresAdminOrManagerAuth
+    : target.meta.requiresUserAuth || (role === 'manager' && (target.meta.requiresManagerAuth || target.meta.requiresAdminOrManagerAuth));
 
   return allowed ? target.fullPath : home;
 }

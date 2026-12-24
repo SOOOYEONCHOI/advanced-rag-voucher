@@ -4,21 +4,23 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { ADMIN_HOME_PATH, resolveLoginRedirect } from './loginRedirect';
 import { useAuthStore } from '../stores/authStore';
-import ChatView from '../views/ChatView.vue';
-import AdminView from '../views/AdminView.vue';
-import CollectionSettingsView from '../views/CollectionSettingsView.vue';
 import LoginView from '../views/LoginView.vue';
-import UserPermissionsView from '../views/UserPermissionsView.vue';
-import StatisticsView from '../views/StatisticsView.vue';
-import AdminStatisticsView from '../views/AdminStatisticsView.vue';
+
+// 인증 화면 이후 필요한 화면의 코드와 스타일을 해당 경로에서 로딩한다.
+const ChatView = () => import('../views/ChatView.vue');
+const AdminView = () => import('../views/AdminView.vue');
+const CollectionSettingsView = () => import('../views/CollectionSettingsView.vue');
+const UserPermissionsView = () => import('../views/UserPermissionsView.vue');
+const StatisticsView = () => import('../views/StatisticsView.vue');
+const AdminStatisticsView = () => import('../views/AdminStatisticsView.vue');
 // 2026.07.22(sychoi) 추가 - RAG 평가 실행 화면
-import EvalRunView from '../views/EvalRunView.vue';
+const EvalRunView = () => import('../views/EvalRunView.vue');
 // 2026.07.22(sychoi) 추가 - RAG 평가 테스트셋 생성/검수 화면
-import EvalDatasetView from '../views/EvalDatasetView.vue';
+const EvalDatasetView = () => import('../views/EvalDatasetView.vue');
 // 2026.07.22(sychoi) 추가 - RAG 평가 추이/비교 대시보드
-import EvalDashboardView from '../views/EvalDashboardView.vue';
+const EvalDashboardView = () => import('../views/EvalDashboardView.vue');
 // 2026.12.03(woojin.jung) 추가 - 질의 로그 · 피드백 보기 · 엑셀 다운로드
-import QueryLogView from '../views/QueryLogView.vue';
+const QueryLogView = () => import('../views/QueryLogView.vue');
 
 export { ADMIN_HOME_PATH };
 
@@ -42,6 +44,7 @@ const routes = [
   { path: '/admin/eval/dashboard', component: EvalDashboardView, meta: { requiresAdminAuth: true } },
   // 2026.12.03(woojin.jung) 추가 - 질의 로그: 관리자(전체) · 부서 운영관리자(자기 부서, 서버가 범위 강제)
   { path: '/admin/query-logs', component: QueryLogView, meta: { requiresAdminOrManagerAuth: true } },
+  { path: '/:pathMatch(.*)*', redirect: { name: 'login', query: {}, hash: '' } },
 ];
 
 const router = createRouter({

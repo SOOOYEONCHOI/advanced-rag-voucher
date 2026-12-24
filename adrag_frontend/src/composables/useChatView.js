@@ -17,6 +17,8 @@ export const useChatView = ({ router, route }) => {
   const userInput = ref('');
   const messages = ref([]);
   const isLoading = ref(false);
+  const isResettingChat = ref(false);
+  const isChatBusy = computed(() => isLoading.value || isResettingChat.value);
   const isStreaming = ref(false);
   const streamingStage = ref('');
   const isOnline = ref(false);
@@ -26,6 +28,7 @@ export const useChatView = ({ router, route }) => {
   const chatCollections = ref([]);
   const selectedCollection = ref('');
   const collectionsLoaded = ref(false);
+  const isCollectionLoading = ref(false);
   // 2026.11.12(woojin.jung) 추가 - 채팅 시작 화면 질문(추천 질문·많이 찾는 질문)
   const startQuestions = ref({ recommended: [], popular: [] });
 
@@ -40,8 +43,12 @@ export const useChatView = ({ router, route }) => {
   const hasApiKey = ref(false);
   const openaiApiKey = ref('');
   const showApiKeyInput = ref(false);
+  const isSavingModel = ref(false);
+  const modelSaveError = ref('');
 
   let healthCheckTimer = null;
+  // 같은 주제를 다시 선택하더라도 이전 조회 응답을 구분한다.
+  let collectionRequestId = 0;
 
   const authUser = computed(() => authStore.user);
   const currentCollectionName = computed(() => {
@@ -118,9 +125,10 @@ export const useChatView = ({ router, route }) => {
     }
   };
 
-  const loadChatHistory = async (collectionName) => {
+  const loadChatHistory = async (collectionName, requestId) => {
     try {
       const res = await chatApi.history(collectionName);
+      if (requestId !== collectionRequestId) return;
       const history = res.data.history || [];
       // 2026.06.24(woojin.jung) 수정 - 히스토리 응답의 로그 ID와 저장된 피드백 복원
       // 2026.10.26(woojin.jung) 수정 - 참고 문서 컨텍스트에 실제 답변 시각을 표시할 수 있도록 메시지 생성 시각 보존
@@ -139,6 +147,7 @@ export const useChatView = ({ router, route }) => {
         voiceEdited: Boolean(h.voice_edited ?? h.voiceEdited),
       }));
       await scrollToBottom();
+      if (requestId !== collectionRequestId) return;
 
       const lastWithCitations = [...messages.value].reverse().find((m) => m.role === 'assistant' && m.citations?.length > 0);
       if (lastWithCitations) {
@@ -147,39 +156,35 @@ export const useChatView = ({ router, route }) => {
         sourcesPanelOpen.value = true;
       }
     } catch {
-      messages.value = [];
+      if (requestId === collectionRequestId) messages.value = [];
     }
   };
 
   // 2026.11.12(woojin.jung) 추가 - 대화 주제의 시작 화면 질문 조회 (실패하면 질문 없이 기본 시작 화면 표시)
-  const loadStartQuestions = async (collectionName) => {
+  const loadStartQuestions = async (collectionName, requestId) => {
     try {
       const res = await chatApi.startQuestions(collectionName);
-      if (selectedCollection.value !== collectionName) return;
+      if (requestId !== collectionRequestId) return;
       startQuestions.value = { recommended: res.data.recommended || [], popular: res.data.popular || [], popularDays: res.data.popular_days ?? 30 };
     } catch {
-      startQuestions.value = { recommended: [], popular: [] };
+      if (requestId === collectionRequestId) startQuestions.value = { recommended: [], popular: [] };
     }
   };
 
-  const loadModels = async (collectionName) => {
-    availableModels.value = [];
+  const loadModels = async (collectionName, requestId) => {
     try {
       const res = await chatApi.models(collectionName);
+      if (requestId !== collectionRequestId) return;
       availableModels.value = res.data.models || [];
     } catch {
-      availableModels.value = [];
+      if (requestId === collectionRequestId) availableModels.value = [];
     }
   };
 
-  const loadUserLlmSetting = async (collectionName) => {
-    selectedModel.value = null;
-    hasApiKey.value = false;
-    openaiApiKey.value = '';
-    showApiKeyInput.value = false;
-
+  const loadUserLlmSetting = async (collectionName, requestId) => {
     try {
       const res = await chatApi.userLlmSetting(collectionName);
+      if (requestId !== collectionRequestId) return;
       const setting = res.data.setting;
       if (setting) {
         const found = availableModels.value.find((m) => m.model_id === setting.model_id);
@@ -189,58 +194,94 @@ export const useChatView = ({ router, route }) => {
         selectedModel.value = availableModels.value[0] || null;
       }
     } catch {
-      selectedModel.value = availableModels.value[0] || null;
+      if (requestId === collectionRequestId) selectedModel.value = availableModels.value[0] || null;
     }
   };
 
   const selectCollection = async (col) => {
+    if (isChatBusy.value) return;
     if (selectedCollection.value === col.qdrant_name) {
       sidebarOpen.value = false;
       return;
     }
 
+    const requestId = ++collectionRequestId;
+    isCollectionLoading.value = true;
     selectedCollection.value = col.qdrant_name;
     messages.value = [];
     lastError.value = '';
     sourcesPanelOpen.value = false;
+    selectedCitationId.value = null;
+    activeCitations.value = [];
     sidebarOpen.value = false;
     startQuestions.value = { recommended: [], popular: [] }; // 2026.11.12(woojin.jung) 추가 - 이전 대화 주제 질문 노출 방지
+    modelSelectorOpen.value = false;
+    availableModels.value = [];
+    selectedModel.value = null;
+    hasApiKey.value = false;
+    openaiApiKey.value = '';
+    showApiKeyInput.value = false;
+    isSavingModel.value = false;
+    modelSaveError.value = '';
 
     // 2026.11.12(woojin.jung) 수정 - 시작 화면 질문도 함께 조회
-    await Promise.all([loadChatHistory(col.qdrant_name), loadModels(col.qdrant_name), loadStartQuestions(col.qdrant_name)]);
-    await loadUserLlmSetting(col.qdrant_name);
+    try {
+      await Promise.all([
+        loadChatHistory(col.qdrant_name, requestId),
+        loadModels(col.qdrant_name, requestId),
+        loadStartQuestions(col.qdrant_name, requestId),
+      ]);
+      if (requestId !== collectionRequestId) return;
+      await loadUserLlmSetting(col.qdrant_name, requestId);
+    } finally {
+      if (requestId === collectionRequestId) isCollectionLoading.value = false;
+    }
   };
 
   const saveModelSetting = async (model, apiKey) => {
-    if (!authUser.value.user_id) return;
+    const requestId = collectionRequestId;
+    isSavingModel.value = true;
+    modelSaveError.value = '';
 
     try {
-      await chatApi.saveUserLlmSetting({
+      if (!authUser.value.user_id) throw new Error('인증 필요');
+      const { data } = await chatApi.saveUserLlmSetting({
         collection_name: selectedCollection.value,
         model_id: model.model_id,
         api_key: apiKey || undefined,
       });
-    } catch (e) {
-      console.warn('모델 설정 저장 실패:', e);
+      if (requestId !== collectionRequestId) return false;
+      hasApiKey.value = data?.has_api_key === true;
+      if (apiKey && !hasApiKey.value) throw new Error('API 키 저장 미확인');
+      return true;
+    } catch {
+      if (requestId === collectionRequestId) {
+        modelSaveError.value = apiKey ? 'API 키 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.' : '모델 설정 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.';
+      }
+      return false;
+    } finally {
+      if (requestId === collectionRequestId) isSavingModel.value = false;
     }
   };
 
   const selectModel = async (model) => {
-    selectedModel.value = model;
+    if (isCollectionLoading.value || isSavingModel.value || isResettingChat.value) return;
+    modelSaveError.value = '';
     showApiKeyInput.value = false;
 
-    if (!model.requires_api_key) {
-      modelSelectorOpen.value = false;
-      await saveModelSetting(model, null);
-    } else if (hasApiKey.value) {
-      await saveModelSetting(model, null);
+    if (model.requires_api_key && !hasApiKey.value) {
+      selectedModel.value = model;
+      return;
     }
+
+    if (!(await saveModelSetting(model, null))) return;
+    selectedModel.value = model;
+    if (!model.requires_api_key) modelSelectorOpen.value = false;
   };
 
   const saveApiKey = async () => {
-    if (!openaiApiKey.value || !selectedModel.value) return;
-    await saveModelSetting(selectedModel.value, openaiApiKey.value);
-    hasApiKey.value = true;
+    if (isCollectionLoading.value || isSavingModel.value || isResettingChat.value || !openaiApiKey.value.trim() || !selectedModel.value) return;
+    if (!(await saveModelSetting(selectedModel.value, openaiApiKey.value))) return;
     showApiKeyInput.value = false;
     openaiApiKey.value = '';
     modelSelectorOpen.value = false;
@@ -248,7 +289,7 @@ export const useChatView = ({ router, route }) => {
 
   const sendMessage = async () => {
     const text = userInput.value.trim();
-    if (!text || isLoading.value || !selectedCollection.value) return;
+    if (!text || isChatBusy.value || isCollectionLoading.value || isSavingModel.value || !selectedCollection.value) return;
 
     if (selectedModel.value?.requires_api_key && !hasApiKey.value) {
       lastError.value = 'API 키를 먼저 저장해주세요. (+ 버튼 → 저장)';
@@ -308,7 +349,7 @@ export const useChatView = ({ router, route }) => {
   const sendMessageStream = async (messageOptions = null) => {
     const options = messageOptions?.inputMode ? messageOptions : {};
     const text = String(options.text ?? userInput.value).trim();
-    if (!text || isLoading.value || !selectedCollection.value) return;
+    if (!text || isChatBusy.value || isCollectionLoading.value || isSavingModel.value || !selectedCollection.value) return;
 
     if (selectedModel.value?.requires_api_key && !hasApiKey.value) {
       lastError.value = 'API 키를 먼저 저장해주세요. (+ 버튼 → 저장)';
@@ -330,6 +371,9 @@ export const useChatView = ({ router, route }) => {
     });
     messages.value.push({ role: 'assistant', content: '', citations: [], images: [], createdAt: new Date().toISOString(), isStage: true, stage: 'searching', isStreaming: true });
     const idx = messages.value.length - 1;
+    const replyMessage = messages.value[idx];
+    const requestId = collectionRequestId;
+    const isCurrentReply = () => requestId === collectionRequestId && messages.value[idx] === replyMessage;
 
     userInput.value = '';
     isLoading.value = true;
@@ -346,7 +390,8 @@ export const useChatView = ({ router, route }) => {
 
     const renderStreamingReply = async () => {
       renderFrame = null;
-      messages.value[idx].content = rawReply;
+      if (!isCurrentReply()) return;
+      replyMessage.content = rawReply;
       await scrollToBottom({ force: false });
     };
 
@@ -373,17 +418,14 @@ export const useChatView = ({ router, route }) => {
         if (voiceTranscriptionId !== null && voiceTranscriptionId !== '') payload.voice_transcription_id = voiceTranscriptionId;
       }
 
-      if (openaiApiKey.value) {
-        payload.openai_api_key = openaiApiKey.value;
-      }
-
       await chatStreamApi.send(payload, {
         onEvent: async (event) => {
+          if (!isCurrentReply()) return;
           if (event.type === 'progress') {
             streamingStage.value = event.stage || '';
             if (!rawReply) {
-              messages.value[idx].isStage = true;
-              messages.value[idx].stage = event.stage || 'searching';
+              replyMessage.isStage = true;
+              replyMessage.stage = event.stage || 'searching';
             }
             await scrollToBottom({ force: false });
             return;
@@ -399,30 +441,30 @@ export const useChatView = ({ router, route }) => {
           if (event.type === 'token') {
             streamingStage.value = '';
             rawReply += event.content || '';
-            messages.value[idx].isStage = false;
+            replyMessage.isStage = false;
             scheduleStreamingRender();
             return;
           }
 
           if (event.type === 'citations') {
             citations = normalizeCitations(event.data || []);
-            messages.value[idx].citations = citations;
+            replyMessage.citations = citations;
             return;
           }
 
           // 2026.10.22(woojin.jung) 수정 - SSE images 이벤트를 현재 답변에 연결해 즉시 갤러리 표시
           if (event.type === 'images') {
             images = normalizeImages(event.data || []);
-            messages.value[idx].images = images;
+            replyMessage.images = images;
             // 2026.11.06(sooyeon.choi) 추가 - images 이벤트 total(출처 사진 전체 장수)
             imagesTotal = normalizeImagesTotal(event.total, images);
-            messages.value[idx].imagesTotal = imagesTotal;
+            replyMessage.imagesTotal = imagesTotal;
             return;
           }
 
           // 2026.06.19(sooyeon.choi) 추가 - 스트리밍 로그 ID를 피드백 대상 메시지에 연결
           if (event.type === 'meta') {
-            messages.value[idx].logId = event.log_id || null;
+            replyMessage.logId = event.log_id || null;
             return;
           }
 
@@ -440,30 +482,36 @@ export const useChatView = ({ router, route }) => {
         window.cancelAnimationFrame(renderFrame);
         renderFrame = null;
       }
-      messages.value[idx].content = rawReply;
-      messages.value[idx].isStage = false;
-      messages.value[idx].isStreaming = false;
-      messages.value[idx].citations = citations;
-      messages.value[idx].images = images;
-      messages.value[idx].imagesTotal = imagesTotal; // 2026.11.06(sooyeon.choi) 추가
+      if (!isCurrentReply()) return;
+      replyMessage.content = rawReply;
+      replyMessage.isStage = false;
+      replyMessage.isStreaming = false;
+      replyMessage.citations = citations;
+      replyMessage.images = images;
+      replyMessage.imagesTotal = imagesTotal; // 2026.11.06(sooyeon.choi) 추가
 
       if (citations.length > 0) {
         activeCitations.value = citations;
         sourcesPanelOpen.value = true;
         await nextTick();
-        citationPanelRef.value?.setShowAll(true);
+        if (isCurrentReply()) citationPanelRef.value?.setShowAll(true);
       }
     } catch (err) {
       console.error('스트리밍 질의 요청 실패:', err);
-      lastError.value = TEMPORARY_ERROR_MESSAGE;
       if (renderFrame !== null) {
         window.cancelAnimationFrame(renderFrame);
         renderFrame = null;
       }
-      messages.value[idx].isStage = false;
-      messages.value[idx].isStreaming = false;
-      messages.value[idx].content = TEMPORARY_ERROR_MESSAGE;
-      messages.value[idx].isError = true;
+      if (!isCurrentReply()) return;
+      lastError.value = TEMPORARY_ERROR_MESSAGE;
+      replyMessage.isStage = false;
+      replyMessage.isStreaming = false;
+      replyMessage.content = TEMPORARY_ERROR_MESSAGE;
+      replyMessage.isError = true;
+      replyMessage.citations = [];
+      replyMessage.images = [];
+      replyMessage.imagesTotal = 0;
+      replyMessage.logId = null;
     } finally {
       isLoading.value = false;
       isStreaming.value = false;
@@ -511,19 +559,24 @@ export const useChatView = ({ router, route }) => {
   };
 
   const newChat = async () => {
-    if (!selectedCollection.value) return;
+    if (!selectedCollection.value || isChatBusy.value || isCollectionLoading.value || isSavingModel.value) return;
+    const requestId = collectionRequestId;
+    isResettingChat.value = true;
+    lastError.value = '';
     try {
       await chatApi.reset(selectedCollection.value);
+      if (requestId !== collectionRequestId) return;
+      messages.value = [];
+      sourcesPanelOpen.value = false;
+      selectedCitationId.value = null;
+      activeCitations.value = [];
+      // 2026.11.12(woojin.jung) 추가 - 새 대화 시작 화면에 최신 시작 화면 질문 표시
+      await loadStartQuestions(selectedCollection.value, requestId);
     } catch {
-      /* ignore */
+      if (requestId === collectionRequestId) lastError.value = '대화 초기화에 실패했습니다. 잠시 후 다시 시도해 주세요.';
+    } finally {
+      if (requestId === collectionRequestId) isResettingChat.value = false;
     }
-    messages.value = [];
-    lastError.value = '';
-    sourcesPanelOpen.value = false;
-    selectedCitationId.value = null;
-    activeCitations.value = [];
-    // 2026.11.12(woojin.jung) 추가 - 새 대화 시작 화면에 최신 시작 화면 질문 표시
-    await loadStartQuestions(selectedCollection.value);
   };
 
   const logoutUser = async () => {
@@ -557,6 +610,7 @@ export const useChatView = ({ router, route }) => {
   });
 
   onUnmounted(() => {
+    collectionRequestId++;
     if (healthCheckTimer) window.clearInterval(healthCheckTimer);
   });
 
@@ -568,6 +622,8 @@ export const useChatView = ({ router, route }) => {
     userInput,
     messages,
     isLoading,
+    isResettingChat,
+    isChatBusy,
     isStreaming,
     streamingStage,
     streamingStatusText,
@@ -579,6 +635,7 @@ export const useChatView = ({ router, route }) => {
     chatCollections,
     selectedCollection,
     collectionsLoaded,
+    isCollectionLoading,
     currentCollectionName,
     startQuestions, // 2026.11.12(woojin.jung) 추가
     sourcesPanelOpen,
@@ -591,6 +648,8 @@ export const useChatView = ({ router, route }) => {
     hasApiKey,
     openaiApiKey,
     showApiKeyInput,
+    isSavingModel,
+    modelSaveError,
     selectCollection,
     selectModel,
     saveApiKey,

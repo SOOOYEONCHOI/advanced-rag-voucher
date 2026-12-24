@@ -34,6 +34,25 @@ let activeTarget = null
 let mutationObserver = null
 let showTimer = null
 let hideTimer = null
+const generatedLabels = new WeakMap()
+
+function preserveAccessibleName(element, text) {
+  if (!element.matches('button, a[href], [role="button"], [role="link"]')) return
+
+  const previous = generatedLabels.get(element)
+  const label = element.getAttribute('aria-label')
+  const hasOwnName = (label && label !== previous) || element.getAttribute('aria-labelledby') || element.textContent.trim() || element.querySelector('img[alt]:not([alt=""])')
+
+  if (hasOwnName || !text) {
+    if (previous && label === previous) element.removeAttribute('aria-label')
+    generatedLabels.delete(element)
+    return
+  }
+
+  // Preserve the title's accessible name when replacing the native tooltip.
+  element.setAttribute('aria-label', text)
+  generatedLabels.set(element, text)
+}
 
 function prepareElement(element) {
   if (!(element instanceof HTMLElement)) return
@@ -44,6 +63,7 @@ function prepareElement(element) {
   const text = nativeTitle.trim()
   if (text) element.dataset.appTooltip = text
   else delete element.dataset.appTooltip
+  preserveAccessibleName(element, text)
 
   // Remove the native browser bubble after preserving its content for our UI.
   element.removeAttribute('title')

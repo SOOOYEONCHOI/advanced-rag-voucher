@@ -20,7 +20,7 @@
           <div class="input-wrap">
             <i class="fa-solid fa-lock"></i>
             <input id="password" v-model="password" :type="showPassword ? 'text' : 'password'" placeholder="비밀번호" autocomplete="current-password" :disabled="isLoading" required />
-            <button type="button" class="btn-toggle-pw" @click="showPassword = !showPassword" tabindex="-1">
+            <button type="button" class="btn-toggle-pw" :aria-label="showPassword ? '비밀번호 숨기기' : '비밀번호 표시'" :disabled="isLoading" @click="showPassword = !showPassword">
               <i :class="showPassword ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'"></i>
             </button>
           </div>

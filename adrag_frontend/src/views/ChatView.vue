@@ -43,6 +43,7 @@
       :collectionsLoaded="collectionsLoaded"
       :chatCollections="chatCollections"
       :selectedCollection="selectedCollection"
+      :collectionSelectionDisabled="isChatBusy"
       :authUser="authUser"
       @close="
         sidebarOpen = false;
@@ -69,9 +70,9 @@
           <template #actions>
             <div class="header-actions">
               <div class="header-model">{{ displayModelName }}</div>
-              <button v-if="selectedCollection" class="btn-reset-chat" @click="requestNewChat" :disabled="isLoading || messages.length === 0" title="현재 대화를 초기화하고 새로 시작합니다">
+              <button v-if="selectedCollection" class="btn-reset-chat" @click="requestNewChat" :disabled="isChatBusy || isCollectionLoading || isSavingModel || messages.length === 0" title="현재 대화를 초기화하고 새로 시작합니다">
                 <i class="fa-solid fa-rotate-right"></i>
-                <span>새 대화</span>
+                <span>{{ isResettingChat ? '초기화 중...' : '새 대화' }}</span>
               </button>
             </div>
           </template>
@@ -100,8 +101,12 @@
 
           <!-- 메시지 목록 -->
           <template v-else>
+            <div v-if="(isCollectionLoading || isResettingChat) && messages.length === 0" class="welcome" role="status">
+              <div class="welcome-icon"><i class="fa-solid fa-circle-notch fa-spin"></i></div>
+              <p>{{ isResettingChat ? '대화를 초기화하는 중입니다.' : '대화 주제를 불러오는 중입니다.' }}</p>
+            </div>
             <!-- 2026.11.12(woojin.jung) 수정 - 시작 화면에 추천 질문(대화 주제 설정 등록)·많이 찾는 질문(질의 로그 집계) 표시, 클릭 시 바로 질문 -->
-            <div v-if="messages.length === 0 && !isLoading" class="welcome faq-welcome">
+            <div v-else-if="messages.length === 0 && !isChatBusy" class="welcome faq-welcome">
               <div class="welcome-icon"><i class="fa-solid fa-robot"></i></div>
               <h2>무엇을 도와드릴까요?</h2>
               <p>
@@ -112,7 +117,7 @@
                 <section v-if="startQuestions.recommended.length" class="faq-group registered" aria-label="추천 질문">
                   <div class="faq-group-head"><i class="fa-solid fa-thumbtack"></i><strong>추천 질문</strong></div>
                   <div class="faq-list">
-                    <button v-for="question in startQuestions.recommended" :key="question" type="button" class="faq-item" @click="sendStartQuestion(question, 'recommended')">
+                    <button v-for="question in startQuestions.recommended" :key="question" type="button" class="faq-item" :disabled="isSavingModel" @click="sendStartQuestion(question, 'recommended')">
                       <span class="faq-pin"><i class="fa-solid fa-circle"></i></span>
                       <span class="faq-q">{{ question }}</span>
                       <i class="fa-solid fa-arrow-right go"></i>
@@ -122,7 +127,7 @@
                 <section v-if="startQuestions.popular.length" class="faq-group popular" aria-label="많이 찾는 질문">
                   <div class="faq-group-head"><i class="fa-solid fa-arrow-trend-up"></i><strong>많이 찾는 질문</strong><span>최근 {{ startQuestions.popularDays }}일</span></div>
                   <div class="faq-list">
-                    <button v-for="(item, pIdx) in startQuestions.popular" :key="item.question" type="button" class="faq-item" @click="sendStartQuestion(item.question, 'popular')">
+                    <button v-for="(item, pIdx) in startQuestions.popular" :key="item.question" type="button" class="faq-item" :disabled="isSavingModel" @click="sendStartQuestion(item.question, 'popular')">
                       <span class="faq-rank">{{ pIdx + 1 }}</span>
                       <span class="faq-q">{{ item.question }}</span>
                       <span class="faq-cnt">{{ item.count }}회</span>
@@ -183,7 +188,7 @@
                     <button class="message-action-btn" @click="copyMessage(msg)" title="Copy">
                       <i class="fa-regular fa-copy"></i>
                     </button>
-                    <button class="message-action-btn" @click="retryMessage(idx)" :disabled="isLoading" title="Retry">
+                    <button class="message-action-btn" @click="retryMessage(idx)" :disabled="isChatBusy || isCollectionLoading || isSavingModel" title="Retry">
                       <i class="fa-solid fa-rotate-right"></i>
                     </button>
                     <div class="action-divider"></div>
@@ -250,7 +255,7 @@
 
         <!-- 입력 영역 -->
         <div ref="inputWrapperRef" class="input-wrapper" v-if="selectedCollection">
-          <div v-if="lastError" class="collection-notice error"><i class="fa-solid fa-circle-exclamation"></i> {{ lastError }}</div>
+          <div v-if="lastError" class="collection-notice error" role="alert"><i class="fa-solid fa-circle-exclamation"></i> {{ lastError }}</div>
 
           <!-- 2026.10.14(woojin.jung) 추가 - 음성 녹음 중·완료·오류 상태 UI 및 녹음 파일 미리듣기 -->
           <section v-if="voiceState !== 'idle'" class="voice-preview" :class="voiceState" role="status" aria-live="polite">
@@ -358,7 +363,7 @@
                   v-if="hasTranscription"
                   type="button"
                   class="voice-control-btn send"
-                  :disabled="isTranscribing || isLoading || isVoiceSubmitting || !voiceTranscript.trim()"
+                  :disabled="isTranscribing || isChatBusy || isCollectionLoading || isSavingModel || isVoiceSubmitting || !voiceTranscript.trim()"
                   @click="submitVoiceQuestion"
                 >
                   <i :class="isVoiceSubmitting ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-paper-plane'"></i>
@@ -385,12 +390,12 @@
           </section>
 
           <!-- 모델 선택 팝업 -->
-          <div ref="modelSelectorPopupRef" v-if="modelSelectorOpen" class="model-selector-popup" :style="modelSelectorPopupStyle" @click.self="modelSelectorOpen = false">
+          <div ref="modelSelectorPopupRef" v-if="modelSelectorOpen" class="model-selector-popup" :style="modelSelectorPopupStyle" @click.self="!isSavingModel && (modelSelectorOpen = false)">
             <div class="model-selector-card">
               <div class="model-selector-title"><i class="fa-solid fa-microchip"></i> MODEL</div>
 
               <div v-if="availableModels.length === 0" class="model-loading"><i class="fa-solid fa-circle-notch fa-spin"></i> 로딩 중...</div>
-              <div v-for="m in availableModels" :key="m.model_id" class="model-option" :class="{ active: selectedModel && selectedModel.model_id === m.model_id }" @click="selectModel(m)">
+              <div v-for="m in availableModels" :key="m.model_id" class="model-option" :class="{ active: selectedModel && selectedModel.model_id === m.model_id }" :aria-disabled="isSavingModel" @click="selectModel(m)">
                 {{ m.model_name }}
                 <i v-if="selectedModel && selectedModel.model_id === m.model_id" class="fa-solid fa-check model-check"></i>
               </div>
@@ -402,16 +407,17 @@
                   <span v-if="hasApiKey" class="api-key-saved-badge"> <i class="fa-solid fa-check"></i> 저장됨 </span>
                 </label>
                 <div v-if="!hasApiKey || showApiKeyInput" class="api-key-input-row">
-                  <input v-model="openaiApiKey" type="password" placeholder="sk-..." class="api-key-input" @click.stop />
-                  <button class="api-key-save-btn" @click.stop="saveApiKey" :disabled="!openaiApiKey">저장</button>
+                  <input v-model="openaiApiKey" type="password" placeholder="sk-..." class="api-key-input" aria-label="OpenAI API Key" :disabled="isSavingModel" @click.stop />
+                  <button class="api-key-save-btn" @click.stop="saveApiKey" :disabled="isSavingModel || !openaiApiKey.trim()">{{ isSavingModel ? '저장 중...' : '저장' }}</button>
                 </div>
-                <button v-else class="api-key-change-btn" @click.stop="showApiKeyInput = true"><i class="fa-solid fa-pen"></i> 변경</button>
+                <button v-else class="api-key-change-btn" :disabled="isSavingModel" @click.stop="showApiKeyInput = true"><i class="fa-solid fa-pen"></i> 변경</button>
               </div>
+              <p v-if="modelSaveError" class="model-save-error" role="alert">{{ modelSaveError }}</p>
             </div>
           </div>
 
           <div class="input-bar">
-            <button ref="modelButtonRef" class="icon-btn model-btn" @click="toggleModelSelector" :title="selectedModel ? selectedModel.model_name : '모델 선택'">
+            <button ref="modelButtonRef" class="icon-btn model-btn" @click="toggleModelSelector" :disabled="isCollectionLoading || isSavingModel || isResettingChat" aria-label="모델 선택" :title="selectedModel ? selectedModel.model_name : '모델 선택'">
               <i class="fa-solid fa-plus"></i>
             </button>
             <!-- 2026.10.14(woojin.jung) 추가 - 음성 녹음 시작 및 완료 마이크 버튼 -->
@@ -419,23 +425,24 @@
               type="button"
               class="icon-btn voice-btn"
               :class="{ recording: isVoiceRecording, requesting: isVoiceRequesting }"
-              :disabled="isLoading || !isVoiceSupported || isVoiceRequesting"
+              :disabled="isChatBusy || isCollectionLoading || isSavingModel || !isVoiceSupported || isVoiceRequesting"
               :aria-pressed="String(isVoiceRecording)"
               :title="voiceButtonTitle"
               @click="toggleVoiceRecording"
             >
               <i :class="isVoiceRequesting ? 'fa-solid fa-circle-notch fa-spin' : isVoiceRecording ? 'fa-solid fa-stop' : 'fa-solid fa-microphone'"></i>
             </button>
-            <input v-model="userInput" @keyup.enter="sendMessageStream" placeholder="질문을 입력하세요.." :disabled="isVoiceRecording" />
+            <input v-model="userInput" @keyup.enter="sendMessageStream" placeholder="질문을 입력하세요.." :disabled="isVoiceRecording || isCollectionLoading || isResettingChat" />
             <!-- <button v-if="isStreaming" class="icon-btn stop" @click="stopStreaming" title="Stop">
               <i class="fa-solid fa-stop"></i>
             </button> -->
-            <button class="icon-btn send" @click="sendMessageStream" :disabled="isLoading || !userInput.trim()">
+            <button class="icon-btn send" aria-label="질문 전송" @click="sendMessageStream" :disabled="isChatBusy || isCollectionLoading || isSavingModel || !userInput.trim()">
               <i class="fa-solid fa-arrow-up"></i>
             </button>
           </div>
           <div class="input-hint">
-            <span v-if="selectedModel" class="selected-model-badge">
+            <span v-if="isCollectionLoading" style="color: #94a3b8">대화 주제 설정을 불러오는 중입니다.</span>
+            <span v-else-if="selectedModel" class="selected-model-badge">
               <i class="fa-solid fa-microchip"></i>
               {{ selectedModel.model_name }}
               <span v-if="selectedModel.requires_api_key && hasApiKey" style="color: #22c55e">
@@ -661,6 +668,7 @@ export default {
     };
 
     const toggleModelSelector = async () => {
+      if (chatView.isCollectionLoading.value || chatView.isSavingModel.value || chatView.isResettingChat.value) return;
       chatView.modelSelectorOpen.value = !chatView.modelSelectorOpen.value;
       if (chatView.modelSelectorOpen.value) {
         await nextTick();
@@ -669,7 +677,7 @@ export default {
     };
 
     const requestNewChat = () => {
-      if (chatView.isLoading.value || chatView.messages.value.length === 0) return;
+      if (chatView.isChatBusy.value || chatView.isCollectionLoading.value || chatView.isSavingModel.value || chatView.messages.value.length === 0) return;
       showNewChatConfirm.value = true;
     };
 
@@ -808,7 +816,7 @@ export default {
     // 2026.10.21(woojin.jung) 수정 - 편집한 음성 인식 결과를 채팅 입력창을 거치지 않고 즉시 질문 전송
     const submitVoiceQuestion = async () => {
       const text = voiceRecorder.transcript.value.trim();
-      if (!text || chatView.isLoading.value || voiceRecorder.isTranscribing.value || isVoiceSubmitting.value) return;
+      if (!text || chatView.isChatBusy.value || chatView.isCollectionLoading.value || chatView.isSavingModel.value || voiceRecorder.isTranscribing.value || isVoiceSubmitting.value) return;
 
       const originalText = voiceRecorder.originalTranscript.value.trim();
       const request = chatView.sendMessageStream({
@@ -861,7 +869,7 @@ export default {
     };
 
     const retryMessage = async (messageIndex) => {
-      if (chatView.isLoading.value) return;
+      if (chatView.isChatBusy.value || chatView.isCollectionLoading.value || chatView.isSavingModel.value) return;
       const previousUserMessage = [...chatView.messages.value]
         .slice(0, messageIndex)
         .reverse()
@@ -926,7 +934,7 @@ export default {
     };
 
     const handleModelSelectorOutsideClick = (event) => {
-      if (!chatView.modelSelectorOpen.value) return;
+      if (!chatView.modelSelectorOpen.value || chatView.isSavingModel.value) return;
 
       const target = event.target;
       const popupEl = modelSelectorPopupRef.value;
@@ -2021,6 +2029,16 @@ export default {
   background: #eff6ff;
   color: #2563eb;
   font-weight: 600;
+}
+.model-option[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.model-save-error {
+  color: #b91c1c;
+  font-size: 0.8rem;
+  max-width: 300px;
+  padding: 0 0.75rem;
 }
 .model-check {
   font-size: 0.8rem;

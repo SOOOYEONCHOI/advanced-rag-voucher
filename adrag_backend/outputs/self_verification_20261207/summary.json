@@ -1,0 +1,14 @@
+{
+  "user_id": "yest_test",
+  "collection": "AIE_NEOCON C2",
+  "queryset": "/app/outputs/self_verification_20261207/queries.json",
+  "query_count": 100,
+  "rounds": 3,
+  "total_requests": 300,
+  "failed": 1,
+  "started_at": "2026-12-07T09:09:13+09:00",
+  "finished_at": "2026-12-07T09:42:09+09:00",
+  "avg_elapsed_ms": 6586.5,
+  "min_elapsed_ms": 110.6,
+  "max_elapsed_ms": 136600.4
+}

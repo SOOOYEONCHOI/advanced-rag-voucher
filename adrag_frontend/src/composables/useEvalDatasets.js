@@ -577,8 +577,13 @@ export const useEvalDatasets = () => {
   const importInfo = (dataset) => datasetConfig(dataset).import || {};
 
   const setImportFile = (file) => {
+    if (isImporting.value) return;
     importError.value = '';
     importErrors.value = [];
+    const previousFile = importForm.value.file;
+    if (previousFile && importForm.value.name === previousFile.name.replace(IMPORT_FILE_PATTERN, '').slice(0, 100)) {
+      importForm.value.name = '';
+    }
     if (!file) {
       importForm.value.file = null;
       return;
